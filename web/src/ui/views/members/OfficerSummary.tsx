@@ -6,7 +6,7 @@ import { ErrorState, Loading } from '../../components/states';
 import { LinkMember } from './LinkMember';
 
 /** An officer without a membership record, opened from Members: edits stay on Officers, except the link to their record. */
-export function OfficerSummaryDrawer({ officer: o, onClose, onLinked }: { officer: ResponseOf<"membersList">["officers"][number]; onClose: () => void; onLinked: (message: string) => void }) {
+export function OfficerSummaryDrawer({ officer: o, onClose, onLinked, onStale }: { officer: ResponseOf<"membersList">["officers"][number]; onClose: () => void; onLinked: (message: string) => void; onStale: () => void }) {
   const { data: activity, error, reload } = useApi("officerActivity", { params: { id: o.id } });
   const num = (n: number | undefined) => (n === undefined ? (error ? "—" : "…") : String(n));
   const profile = `/officers?person=${encodeURIComponent(o.id)}`;
@@ -45,7 +45,7 @@ export function OfficerSummaryDrawer({ officer: o, onClose, onLinked }: { office
                   ]}
                 />
               </PersonSection>
-              <LinkMember officer={o} onLinked={onLinked} />
+              <LinkMember officer={o} onLinked={onLinked} onStale={onStale} />
             </>
           ),
         },

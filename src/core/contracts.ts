@@ -2083,8 +2083,8 @@ export const Member = z.object({
 });
 export type Member = z.infer<typeof Member>;
 export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).optional(),offset:QueryInt.min(0).max(1000000).default(0)});
-/** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
-export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional()});
+/** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). `rows=members`: without the officers who are no member. */
+export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional(),rows:z.enum(['members']).optional()});
 /** An active officer listed with the members. memberId is the member they are: the only one that their emails are, by a member record or confirmed. Several officers can have the same one. */
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable(),isOwner:z.boolean().default(false)});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
@@ -2107,7 +2107,7 @@ export const MemberResponse = z.object({member:Member});
 /** An officer account that is only linked to a member. */
 export const LinkedAccount = z.object({id:Id,name:z.string(),email:z.string()});
 export type LinkedAccount = z.infer<typeof LinkedAccount>;
-/** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. `linkedAccounts`: those that are only linked to the member and stay on, for the same people. */
+/** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. `linkedAccounts`: those that are only linked to the member and stay on, for Edit officers. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([]),linkedAccounts:z.array(LinkedAccount).default([])});
 /** POST /api/members/:id/remove. `registeredAgain`: only for a removal Cloudflare never confirmed, when they registered again since; that registration is removed too, and Undo brings back the earlier details. */
 export const MemberRemoveRequest = z.object({registeredAgain:z.boolean().optional()});
@@ -2158,10 +2158,10 @@ export type OfficerLink = z.infer<typeof OfficerLink>;
 /** What removing the member does to the account: turns it off, or leaves it on, because its email is on another member's record too or because no email is exactly the same. */
 export const LinkRemoveEffect = z.enum(['turns_off', 'shared', 'stays']);
 const LinkedPerson = z.object({ id: MemberId, name: z.string(), joinDate: z.string() });
-/** An officer whose emails name two members, or whose link is paused (`link`, and `member` while they are one). `claims`: each email that names a member; `email` is null for an old sign-in email that isn't shown. */
-export const OfficerReview = z.object({ id: Id, name: z.string(), title: z.string().nullable(), isOwner: z.boolean(), active: z.boolean(), claims: z.array(z.object({ field: z.enum(['school', 'personal', 'sign_in']), email: z.string().nullable(), member: LinkedPerson })), link: OfficerLink.nullable(), member: LinkedPerson.nullable() });
+/** An officer whose emails name two members, or whose link is paused (`link`; `member` has its ID in the directory now, `removal` is the one whose Undo brings them back, `match` is whose line the officer is on by an email). `claims`: each email that names a member; `email` is null for an old sign-in email that isn't shown. */
+export const OfficerReview = z.object({ id: Id, name: z.string(), title: z.string().nullable(), isOwner: z.boolean(), active: z.boolean(), claims: z.array(z.object({ field: z.enum(['school', 'personal', 'sign_in']), email: z.string().nullable(), member: LinkedPerson })), match: LinkedPerson.nullable(), link: OfficerLink.nullable(), member: LinkedPerson.nullable(), removal: z.object({ name: z.string(), undoUntil: IsoDateTime }).nullable() });
 export type OfficerReview = z.infer<typeof OfficerReview>;
-/** GET /api/people/officer-links — what only a correction or a new decision settles. */
+/** GET /api/people/officer-links — `conflicts`: officers whose emails name two members. `paused`: every paused link, whatever paused it. */
 export const OfficerLinksResponse = z.object({ conflicts: z.array(OfficerReview), paused: z.array(OfficerReview) });
 export const CurrentOfficerLinkQuery = z.object({ userId: z.string().min(1).max(64) });
 /** GET /api/people/officer-links/current — the link an account has, paused or not and also when the account is off, with the `revision` that ends it. `member`: who has that ID in the directory now. */

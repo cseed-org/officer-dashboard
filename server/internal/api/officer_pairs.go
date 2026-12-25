@@ -25,21 +25,19 @@ func shownEmails(u *store.User, hasProfile, editor bool) []string {
 	return written(u.Email)
 }
 
-// reviewedLink says whether a paused link waits for an officer. One that a removal paused doesn't:
-// the Undo or the end of the 30 days settles it. Nor does one whose officer is a member by an email:
-// it does nothing while that holds.
-func reviewedLink(l store.OfficerLink, m store.OfficerMatch, removed map[string]bool) bool {
-	if l.Paused == nil || m.MemberID != "" {
-		return false
-	}
-	return *l.Paused != store.LinkRemoved || !removed[l.MemberID]
+// waitsForAnswer says whether a paused link needs an officer's decision, so that nothing else is
+// suggested for the account meanwhile. One that a removal paused doesn't: the Undo or the end of the
+// 30 days settles it.
+func waitsForAnswer(l store.OfficerLink, removed map[string]store.MemberStatus) bool {
+	_, gone := removed[l.MemberID]
+	return l.Paused != nil && (*l.Paused != store.LinkRemoved || !gone)
 }
 
-func removedMembers(ctx context.Context, q *store.Queries) (map[string]bool, error) {
+func removedMembers(ctx context.Context, q *store.Queries) (map[string]store.MemberStatus, error) {
 	list, err := q.RemovedMembers(ctx)
-	out := make(map[string]bool, len(list))
+	out := make(map[string]store.MemberStatus, len(list))
 	for _, m := range list {
-		out[m.PersonID] = true
+		out[m.PersonID] = m
 	}
 	return out, err
 }
@@ -72,7 +70,7 @@ func (c *Ctx) pairOfficers(ctx context.Context, q *store.Queries) ([]*store.Dupl
 	for i := range users {
 		u := &users[i]
 		l, linked := links[u.ID]
-		if !u.Active || !matches[u.ID].None() || linked && reviewedLink(l, matches[u.ID], removed) {
+		if !u.Active || !matches[u.ID].None() || linked && waitsForAnswer(l, removed) {
 			continue
 		}
 		p, has := profiles[u.ID]
@@ -120,25 +118,41 @@ type officerReviewDTO struct {
 	IsOwner bool            `json:"isOwner"`
 	Active  bool            `json:"active"` // a conflict of an account that is off isn't listed
 	Claims  []emailClaimDTO `json:"claims"`
-	// Link and Member are set for a paused link.
-	Link   *officerLinkDTO  `json:"link"`
-	Member *linkedPersonDTO `json:"member"`
+	// Match is the member whose line the account is on now, by its emails.
+	Match *linkedPersonDTO `json:"match"`
+	// Link is set for a paused link, with who has its member ID now, or else the removal whose Undo
+	// brings them back.
+	Link    *officerLinkDTO  `json:"link"`
+	Member  *linkedPersonDTO `json:"member"`
+	Removal *linkRemovalDTO  `json:"removal"`
 }
 
-// reviewLink adds the paused link, and its member while they are one.
-func (c *Ctx) reviewLink(ctx context.Context, q *store.Queries, d *officerReviewDTO, l *store.OfficerLink) (err error) {
+type linkRemovalDTO struct {
+	Name      string `json:"name"`
+	UndoUntil string `json:"undoUntil"`
+}
+
+// reviewLink adds the paused link, and its member or their removal.
+func (c *Ctx) reviewLink(ctx context.Context, q *store.Queries, d *officerReviewDTO, l *store.OfficerLink, removed map[string]store.MemberStatus) (err error) {
 	m, err := q.Member(ctx, l.MemberID)
 	if err == nil {
 		who := linkedPerson(m)
 		d.Member = &who
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
+	} else if st, gone := removed[l.MemberID]; gone && stillKept(st, c.S.nowMs()) {
+		_, p, err := snapshotOf(st)
+		if err != nil {
+			return err
+		}
+		d.Removal = &linkRemovalDTO{Name: memberName(p), UndoUntil: isoMs(st.UndoUntil)}
 	}
 	d.Link, err = c.officerLinkDTO(ctx, q, l)
 	return err
 }
 
-// officerLinksList is what only a correction, or a new decision, settles.
+// officerLinksList has the emails that name two members, and every paused link: this is where one is
+// ended, whatever paused it.
 func (c *Ctx) officerLinksList() error {
 	if err := c.linkAccess(c.S.db.Read()); err != nil {
 		return err
@@ -173,8 +187,8 @@ func (c *Ctx) officerLinksList() error {
 		for i := range users {
 			u := &users[i]
 			l, linked := links[u.ID]
-			waits := linked && reviewedLink(l, matches[u.ID], removed)
-			if !waits && (!u.Active || !matches[u.ID].Conflict) {
+			isPaused := linked && l.Paused != nil
+			if !isPaused && (!u.Active || !matches[u.ID].Conflict) {
 				continue
 			}
 			p, has := profiles[u.ID]
@@ -185,11 +199,14 @@ func (c *Ctx) officerLinksList() error {
 			if d.Claims, err = emailClaims(ctx, q, u, shownEmails(u, has, true), member); err != nil {
 				return err
 			}
-			if !waits {
+			if !isPaused {
 				conflicts = append(conflicts, d)
 				continue
 			}
-			if err := c.reviewLink(ctx, q, &d, &l); err != nil {
+			if k := slices.IndexFunc(d.Claims, func(e emailClaimDTO) bool { return e.Member.ID == matches[u.ID].MemberID }); k >= 0 {
+				d.Match = &d.Claims[k].Member
+			}
+			if err := c.reviewLink(ctx, q, &d, &l, removed); err != nil {
 				return err
 			}
 			paused = append(paused, d)
@@ -317,10 +334,10 @@ type linkedAccountDTO struct {
 }
 
 // onlyLinked are the active accounts linked to a member that Remove doesn't touch, for those who may
-// remove. touched are the ones it does.
+// link: Admin by itself opens a removed member, and learns of no link. touched are the ones it does.
 func (c *Ctx) onlyLinked(ctx context.Context, q *store.Queries, memberID string, touched []MemberAccountDTO) ([]linkedAccountDTO, error) {
 	out := []linkedAccountDTO{}
-	if c.canSeeRemoved() != nil {
+	if c.Agent != "" || !c.has(auth.EditOfficers) {
 		return out, nil
 	}
 	links, err := q.OfficerLinks(ctx)
@@ -338,7 +355,7 @@ func (c *Ctx) onlyLinked(ctx context.Context, q *store.Queries, memberID string,
 			continue
 		}
 		d := linkedAccountDTO{ID: u.ID, Name: u.Name}
-		if shown := written(u.SchoolEmail, u.PersonalEmail, u.Email); len(shown) > 0 {
+		if shown := shownEmails(u, false, true); len(shown) > 0 {
 			d.Email = shown[0]
 		}
 		out = append(out, d)

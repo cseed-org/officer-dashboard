@@ -60,7 +60,7 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
     };
   }, [profile?.name]);
 
-  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} onLinked={officers.reload} />;
+  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} onLinked={officers.reload} onStale={officers.reload} />;
   return (
     <div class="profile" data-profile={profile?.id}>
       <nav class="record-bar" aria-label="Page">
@@ -100,7 +100,7 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
             setUndone({ text, personId: null, name: '' });
             state.reload();
           }}
-          onFailed={state.reload}
+          onStale={state.reload}
         />
       ) : state.status === 'error' && !(missing && officers.status === 'loading') ? (
         missing && officers.status === 'error' ? (
@@ -145,14 +145,14 @@ function Said({ children, onDismiss }: { children: ComponentChildren; onDismiss:
   );
 }
 
-function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onFailed }: {
+function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onStale }: {
   me: CurrentUser;
   p: PersonProfile;
   titleRef: { current: HTMLHeadingElement | null };
   menu: MenuItem[];
   onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void;
   onUnlinked: (message: string) => void;
-  onFailed: () => void;
+  onStale: () => void;
 }) {
   const m = p.member;
   const facts = m
@@ -199,7 +199,7 @@ function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onFailed }: {
         ]}
       />
       <Timeline events={p.events} />
-      <About me={me} p={p} onUndone={onUndone} onUnlinked={onUnlinked} onFailed={onFailed} />
+      <About me={me} p={p} onUndone={onUndone} onUnlinked={onUnlinked} onStale={onStale} />
     </>
   );
 }
@@ -270,7 +270,7 @@ function TimelineRow({ e }: { e: PersonEvent }) {
 const SOURCE: Record<PersonEmail['source'], string> = { uw: 'UW email', cs: 'CS email', personal: 'Personal email', confirmed: 'Confirmed as theirs', luma: 'From an event RSVP' };
 const sourceOf = (e: PersonEmail) => [e.confirmedBy ? `Confirmed by ${e.confirmedBy}` : SOURCE[e.source], e.confirmedAt && fmtDate(e.confirmedAt)].filter(Boolean).join(', ');
 
-function About({ me, p, onUndone, onUnlinked, onFailed }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onUnlinked: (message: string) => void; onFailed: () => void }) {
+function About({ me, p, onUndone, onUnlinked, onStale }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onUnlinked: (message: string) => void; onStale: () => void }) {
   const [asking, setAsking] = useState<PersonMerge | null>(null);
   const m = p.member;
   const canUndo = can(me, 'edit_officers');
@@ -300,7 +300,7 @@ function About({ me, p, onUndone, onUnlinked, onFailed }: { me: CurrentUser; p: 
             </ul>
           )}
           <PersonFacts facts={facts} />
-          {p.officers.length + p.offOfficers.length > 0 && <ProfileOfficers officers={p.officers} off={p.offOfficers} owner={me.isOwner} onUnlinked={onUnlinked} onFailed={onFailed} />}
+          {p.officers.length + p.offOfficers.length > 0 && <ProfileOfficers officers={p.officers} off={p.offOfficers} owner={me.isOwner} onUnlinked={onUnlinked} onStale={onStale} />}
           {p.merges.length > 0 && (
             <section class="profile-merges" aria-labelledby="profile-merges">
               <h3 id="profile-merges">Linked guests</h3>
@@ -329,7 +329,7 @@ function About({ me, p, onUndone, onUnlinked, onFailed }: { me: CurrentUser; p: 
           name={p.name}
           merge={asking}
           onClose={() => setAsking(null)}
-          onFailed={onFailed}
+          onStale={onStale}
           onDone={(r) => {
             setAsking(null);
             onUndone(asking, r);
@@ -340,7 +340,7 @@ function About({ me, p, onUndone, onUnlinked, onFailed }: { me: CurrentUser; p: 
   );
 }
 
-function UndoMerge({ name, merge: g, onClose, onDone, onFailed }: { name: string; merge: PersonMerge; onClose: () => void; onDone: (r: ResponseOf<'mergeUndo'>) => void; onFailed: () => void }) {
+function UndoMerge({ name, merge: g, onClose, onDone, onStale }: { name: string; merge: PersonMerge; onClose: () => void; onDone: (r: ResponseOf<'mergeUndo'>) => void; onStale: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const undo = async () => {
@@ -352,7 +352,7 @@ function UndoMerge({ name, merge: g, onClose, onDone, onFailed }: { name: string
       setError(errorMessage(e));
       setBusy(false);
       // What is behind the dialog may be out of date: someone else undid it, or the answer was lost.
-      onFailed();
+      onStale();
     }
   };
   const guest = guestName(g, name);

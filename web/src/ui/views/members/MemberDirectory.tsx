@@ -346,6 +346,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
         <OfficerSummaryDrawer
           officer={openOfficer}
           onClose={person.close}
+          onStale={retry}
           // The list as it is now has them on the member's line, and the member opens instead.
           onLinked={(message) => {
             setStatus(message);

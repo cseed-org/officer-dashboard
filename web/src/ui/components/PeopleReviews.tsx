@@ -256,7 +256,10 @@ export function NeedsReview({ version = 0, onLinks }: { version?: number; onLink
         {paused.length > 0 && (
           <PausedLinks
             items={paused}
-            onFailed={links.reload}
+            onStale={() => {
+              settled.current = true;
+              onLinks();
+            }}
             onDone={(text) => {
               settled.current = true;
               say({ text });

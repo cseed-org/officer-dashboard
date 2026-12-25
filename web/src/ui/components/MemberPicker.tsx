@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../../lib/api/client";
 import type { Member } from "../../lib/contracts";
 import { errorMessage } from "./states";
@@ -26,6 +26,14 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
   const [dismissed, setDismissed] = useState(false);
   /** The words in the field now, before any render: an answer to other words is dropped. */
   const words = useRef("");
+  const field = useRef<HTMLInputElement>(null);
+  const clear = useRef<HTMLButtonElement>(null);
+  /** Choosing takes the search away and Clear takes itself away: the focus goes to what comes instead. */
+  const moved = useRef(false);
+  useLayoutEffect(() => {
+    if (moved.current) (id ? clear : field).current?.focus();
+    moved.current = false;
+  }, [id]);
   const listId = useRef(`member-picker-${Math.random().toString(36).slice(2)}`).current;
   useEffect(() => {
     if (!initial) return;
@@ -50,7 +58,7 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
     if (term.length < 2) return;
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      api("membersList", { query: { q: term, limit: 8 }, signal: ctrl.signal })
+      api("membersList", { query: { q: term, limit: 8, rows: "members" }, signal: ctrl.signal })
         .then((r) => {
           if (ctrl.signal.aborted || words.current !== term) return;
           setResults(r.items);
@@ -70,6 +78,7 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
     };
   }, [term, attempt]);
   const pick = (m: Member) => {
+    moved.current = true;
     setId(m.person_id);
     setLabel(`${memberName(m)}${m.uw_email ? ` · ${m.uw_email}` : ""}`);
     search("");
@@ -84,7 +93,7 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
             <span class="field-label">Member record</span>
             <strong>{label}</strong>
           </span>
-          <button type="button" class="btn btn--small" onClick={() => { setId(null); setLabel(""); onPick?.(null); }}>
+          <button ref={clear} type="button" class="btn btn--small" onClick={() => { moved.current = true; setId(null); setLabel(""); onPick?.(null); }}>
             Clear
           </button>
         </div>
@@ -94,6 +103,7 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
             Member record
           </span>
           <input
+            ref={field}
             class="input"
             type="search"
             role="combobox"
@@ -119,7 +129,7 @@ export function MemberPicker({ initial = null, onPick, accounts }: { initial?: s
         </label>
       )}
       {!id && shown && (
-        <ul class="lp-picker-list" role="listbox" id={listId}>
+        <ul class="lp-picker-list" role="listbox" aria-label="Members" id={listId}>
           {shown.length ? (
             shown.map((m, i) => (
               <li

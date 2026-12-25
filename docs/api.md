@@ -728,7 +728,7 @@ calendar](calendar-widget.md).
 
 `GET /api/members` pages in SQL (50 by default, at most 200) with exact campus, graduation and officer
 filters; `total` counts the matches. Officers without a member record come first, in `officerRows`, and
-count in `total`. A search (`q`) also finds a member by the name and emails of their officer account, but
+count in `total`; `rows=members` leaves them out. A search (`q`) also finds a member by the name and emails of their officer account, but
 only by emails the viewer may see. The CSV export holds only real member records: every match, or the
 page `limit` and `offset` ask for, counted without the officer-only rows, so the same page can hold other people than the
 directory's. It refuses `removed=yes` (400) and neutralizes spreadsheet formulas. Reading past the first
@@ -957,8 +957,8 @@ directory, search, the export, profiles, host credit and Analytics. It has no sa
 and turning accounts off go by the exact emails on the member's own record, a link is no confirmed email, and guests,
 Luma hosts and the names of former hosts don't follow it.
 
-- `GET /api/people/officer-links` lists what the emails can't settle: officers whose emails name two members, and paused
-  links. A link paused for a removal isn't there, because the Undo settles it.
+- `GET /api/people/officer-links` lists officers whose emails name two members, and every paused link, whatever paused it
+  and also when the account is off, so that it can be ended.
 - `GET /api/people/officer-links/current?userId=…` is the link an account has, with the `revision` that ends it, also when
   it is paused, the account is off or no new link would be allowed.
 - `GET /api/people/officer-links/preview?userId=…&memberId=…` shows both, how many events the account hosted and what

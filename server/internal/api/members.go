@@ -30,6 +30,7 @@ func (c *Ctx) memberFilter() (store.MemberFilter, error) {
 		f.GradYear = r.Str("gradYear", validate.S{Max: 20}).V
 		f.Officer = r.Str("officer", validate.S{Enum: []string{"yes", "no"}}).V
 		f.Removed = r.Str("removed", validate.S{Enum: []string{"yes"}}).V == "yes"
+		f.MembersOnly = r.Str("rows", validate.S{Enum: []string{"members"}}).V != ""
 		f.Limit = int(r.Int("limit", validate.I{Min: validate.Lo(1), Max: validate.Lo(200), HasDef: true, Def: 50}).V)
 		f.Offset = int(r.Int("offset", validate.I{Min: validate.Lo(0), Max: validate.Lo(1000000), HasDef: true, Def: 0}).V)
 	})
@@ -61,7 +62,7 @@ func (c *Ctx) membersList() error {
 	// The directory is the officer-only rows (no member row shares their email) followed by the
 	// mirror rows, paged together: offset and total count both. Display only.
 	extras := officerOnlyRows(officers, f)
-	if f.Removed {
+	if f.Removed || f.MembersOnly {
 		extras = []MemberOfficerDTO{}
 	}
 	e := len(extras)

@@ -116,7 +116,11 @@ export function useDuplicates(say: (said: Said) => void) {
       const { answerId } = await api('duplicateDismiss', { body: { kind: officer ? 'officer_member' : 'members', personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
       settled(pair, 'Two different people', { text: `${names} stay two ${officer ? 'people' : 'members'}. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
     });
-  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answerOf, next: next?.fingerprint, notSame, settled };
+  /** A dialog about this pair was refused, and the list is read again: the focus stays near the pair. */
+  const refused = (pair: DuplicatePair) => {
+    back.current = { pair, at: placeOf(pair) };
+  };
+  return { data, refused, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answerOf, next: next?.fingerprint, notSame, settled };
 }
 
 /** To the heading of Needs review, or when nothing waits any more, to what was said about the last answer. */
@@ -274,9 +278,13 @@ export function DuplicateMembers({ duplicates, message, onLinked }: { duplicates
           officer={linking.people[0]!}
           member={linking.people[1]!}
           onClose={() => setLinking(null)}
-          onDone={() => {
+          onStale={() => {
+            duplicates.refused(linking);
+            onLinked();
+          }}
+          onDone={(as) => {
             setLinking(null);
-            settled(linking, 'Linked', { text: `${linking.people[0]!.name} is linked to ${sameName(linking.people[0]!.name, linking.people[1]!.name) ? 'their member record' : linking.people[1]!.name}. You can unlink them on the member’s profile.` });
+            settled(linking, 'Linked', { text: `${as.officer} is linked to ${sameName(as.officer, as.member) ? 'their member record' : as.member}. You can unlink them on the member’s profile.` });
             onLinked();
           }}
         />

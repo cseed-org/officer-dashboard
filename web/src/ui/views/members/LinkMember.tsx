@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Member } from '../../../lib/contracts';
+import { useApi, useLastData } from '../../../lib/api/useApi';
 import { can, useMe } from '../../../lib/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DrawerBody, DrawerFoot } from '../../components/Drawer';
 import { MemberPicker } from '../../components/MemberPicker';
 import { LinkOfficer, ownersOnly } from '../../components/OfficerLink';
+import { claimed, ConflictLines, WhyPaused } from '../../components/OfficerLinkReviews';
 import { PersonSection } from '../../components/PersonDrawer';
+import { ErrorState } from '../../components/states';
 
-/** In the officer's panel: linking them to a member that nothing suggested. */
-export function LinkMember({ officer, onLinked }: { officer: { id: string; name: string; isOwner: boolean }; onLinked: (message: string) => void }) {
+/**
+ * In the officer's panel: linking them to a member that nothing suggested, or why that isn't possible.
+ * While an email names a member the server refuses every link, so there is no button then.
+ */
+export function LinkMember({ officer, onLinked, onStale }: { officer: { id: string; name: string; isOwner: boolean }; onLinked: (message: string) => void; onStale: () => void }) {
   const me = useMe();
+  const links = useApi('officerLinksList', {}, null, me.status === 'ready' && can(me.user, 'edit_officers'));
+  const lists = useLastData(links);
   const [step, setStep] = useState<'' | 'choose' | 'confirm'>('');
   const [member, setMember] = useState<Member | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -32,12 +40,29 @@ export function LinkMember({ officer, onLinked }: { officer: { id: string; name:
   const may = me.user.isOwner || !officer.isOwner;
   const name = member ? `${member.first_name} ${member.last_name}`.trim() : '';
   const title = `Link ${officer.name} to a member`;
+  const review = lists && [...lists.conflicts, ...lists.paused].find((o) => o.id === officer.id);
+  const known = claimed(review ?? { claims: [] });
   return (
     <PersonSection title="Member record">
-      <p class="muted small" data-no-member-record>
-        {may ? 'No member record matches this officer’s emails. If they registered with another one, link it here.' : `No member record matches this officer’s emails. ${ownersOnly('link it')}`}
-      </p>
-      {may && <p><button ref={button} type="button" class="btn btn--small" onClick={() => setStep('choose')}>Link to a member…</button></p>}
+      {known.length > 1 ? (
+        <div data-no-member-record>
+          <p class="muted small">This officer’s emails point to two member records, so they can’t be linked by hand.</p>
+          <ConflictLines o={review!} />
+        </div>
+      ) : review?.link ? (
+        <div data-no-member-record>
+          <p class="muted small">The link to their member record is paused.</p>
+          <ul class="dup-people"><WhyPaused o={review} /></ul>
+          <p class="muted small">{known.length ? 'Correct the email that is wrong, or end the link under Needs review on the Members page.' : 'It can be ended under Needs review on the Members page.'}</p>
+        </div>
+      ) : links.status === 'error' && !lists ? (
+        <ErrorState error={links.error} onRetry={links.reload} title="Couldn't load the links between officers and members" />
+      ) : (
+        <p class="muted small" data-no-member-record>
+          {!lists ? 'Looking for their member record…' : may ? 'No member record matches this officer’s emails. If they registered with another one, link it here.' : `No member record matches this officer’s emails. ${ownersOnly('link it')}`}
+        </p>
+      )}
+      {lists && may && !known.length && <p><button ref={button} type="button" class="btn btn--small" onClick={() => setStep('choose')}>Link to a member…</button></p>}
       {step === 'choose' && (
         <ConfirmDialog label={title} title={title} busy={false} onClose={close}>
           <DrawerBody>
@@ -59,9 +84,13 @@ export function LinkMember({ officer, onLinked }: { officer: { id: string; name:
           chosen
           onBack={() => setStep('choose')}
           onClose={close}
-          onDone={() => {
+          onStale={() => {
+            links.reload();
+            onStale();
+          }}
+          onDone={(as) => {
             close();
-            onLinked(`${officer.name} is linked to ${name}. You can unlink them on the member’s profile.`);
+            onLinked(`${as.officer} is linked to ${as.member}. You can unlink them on the member’s profile.`);
           }}
         />
       )}

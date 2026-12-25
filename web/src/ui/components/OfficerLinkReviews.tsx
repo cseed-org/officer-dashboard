@@ -14,6 +14,23 @@ const OpenOfficer = ({ o }: { o: OfficerReview }) => (
   <a class="btn btn--small" href={`/officers?person=${encodeURIComponent(o.id)}`} aria-label={`Open officer: ${o.name}`}>Open officer</a>
 );
 
+/** The members that an officer's emails name, each once: two can have one name. */
+export const claimed = (o: Pick<OfficerReview, 'claims'>) => o.claims.map((c) => c.member).filter((m, i, all) => all.findIndex((x) => x.id === m.id) === i);
+
+/** Which email is on which member record, one line each, and what settles it. */
+export function ConflictLines({ o }: { o: OfficerReview }) {
+  return (
+    <ul class="dup-people">
+      {o.claims.map((c) => (
+        <li key={c.field}>
+          {emailOf(c)[0]!.toUpperCase() + emailOf(c).slice(1)} is on <Record to={c.member} /> · joined {fmtDate(c.member.joinDate.slice(0, 10))}
+        </li>
+      ))}
+      <li>The dashboard doesn’t choose between them, so {o.name} has a line of their own. Correct the email that is wrong, on the officer account or on the member record.</li>
+    </ul>
+  );
+}
+
 /** Officers whose emails name two members. Only a corrected email settles it, so there is no Link. */
 export function OfficerConflicts({ items }: { items: OfficerReview[] }) {
   return (
@@ -24,14 +41,7 @@ export function OfficerConflicts({ items }: { items: OfficerReview[] }) {
           <li class="guest-review-row" key={o.id} data-officer={o.id}>
             <div class="guest-review-text">
               <strong>{titled(o)}</strong> <span class="badge badge--attention">Not linked</span>
-              <ul class="dup-people">
-                {o.claims.map((c) => (
-                  <li key={c.field}>
-                    {emailOf(c)[0]!.toUpperCase() + emailOf(c).slice(1)} is on <Record to={c.member} /> · joined {fmtDate(c.member.joinDate.slice(0, 10))}
-                  </li>
-                ))}
-                <li>The dashboard doesn’t choose between them, so {o.name} has a line of their own. Correct the email that is wrong, on the officer account or on the member record.</li>
-              </ul>
+              <ConflictLines o={o} />
             </div>
             <div class="action-row"><OpenOfficer o={o} /></div>
           </li>
@@ -42,15 +52,22 @@ export function OfficerConflicts({ items }: { items: OfficerReview[] }) {
 }
 
 const PAUSED = { emails: 'Emails point to someone else', registered_again: 'Member registered again', returned: 'Member came back to the list', removed: 'Member left the list' };
+const elsewhere = (o: OfficerReview) => o.claims.filter((c) => c.member.id !== o.link!.memberId);
+function pausedFor(o: OfficerReview) {
+  if (o.link!.paused === 'emails' && !elsewhere(o).length) return 'Emails changed';
+  return o.link!.paused === 'removed' && o.removal ? 'Member removed' : PAUSED[o.link!.paused!];
+}
 
-/** Why a link waits, one line each. */
-function Why({ o, link }: { o: OfficerReview; link: NonNullable<OfficerReview['link']> }) {
+/** Why a link is paused, and where the officer is meanwhile, one line each. */
+export function WhyPaused({ o }: { o: OfficerReview }) {
+  const link = o.link!;
   const since = link.pausedAt ? fmtShort(link.pausedAt) : '';
-  const others = o.claims.filter((c) => c.member.id !== link.memberId);
+  const others = elsewhere(o);
+  const was = o.removal ? { id: link.memberId, name: o.removal.name } : link.paused !== 'registered_again' ? o.member : null;
   return (
     <>
       <li>
-        Linked {o.member && link.paused !== 'registered_again' && <>to <Record to={o.member} /> </>}{linkedBy(link)}
+        Linked {was && <>to <Record to={was} /> </>}{linkedBy(link)}
       </li>
       {others.map((c) => (
         <li key={c.field}>{link.paused === 'emails' && since ? `Since ${since} the` : 'The'} officer’s {emailOf(c)} is on <Record to={c.member} /> instead</li>
@@ -60,14 +77,17 @@ function Why({ o, link }: { o: OfficerReview; link: NonNullable<OfficerReview['l
         <li>That record was removed. <a href={href.person(o.member.id)}>A new registration</a> on {fmtDate(o.member.joinDate.slice(0, 10))} uses the same ID</li>
       )}
       {link.paused === 'returned' && <li>Their record left the member list and returned on {fmtDate(link.pausedAt)}.</li>}
-      {!o.member && <li>That record isn’t in the member list now</li>}
-      {!o.active && <li>The officer account is off</li>}
+      {o.removal && (
+        <li>That member was removed. {link.paused === 'removed' && !others.length && 'Undoing that brings the link back. '}The link is erased with their saved copy on {fmtDate(o.removal.undoUntil)}</li>
+      )}
+      {!o.member && !o.removal && <li>That record isn’t in the member list now</li>}
+      {!o.active ? <li>The officer account is off</li> : o.match && <li>By their emails they are one line in Members with <Record to={o.match} /></li>}
     </>
   );
 }
 
-/** Paused links. None comes back by itself: an officer links again, or ends it. */
-export function PausedLinks({ items, onDone, onFailed }: { items: OfficerReview[]; onDone: (message: string) => void; onFailed: () => void }) {
+/** Every paused link. An officer links again or ends it; only the Undo of a removal brings one back. */
+export function PausedLinks({ items, onDone, onStale }: { items: OfficerReview[]; onDone: (message: string) => void; onStale: () => void }) {
   const me = useMe();
   const owner = me.status === 'ready' && me.user.isOwner;
   const [asking, setAsking] = useState<{ what: 'link' | 'unlink'; o: OfficerReview } | null>(null);
@@ -75,21 +95,19 @@ export function PausedLinks({ items, onDone, onFailed }: { items: OfficerReview[
     setAsking(null);
     onDone(message);
   };
-  const one = asking && [...new Set(asking.o.claims.map((c) => c.member.name))];
   return (
     <div class="guest-review-section" data-paused-links>
       <h3>Links that need another look</h3>
-      <p class="muted small flush">Each link is paused: the officer has a line of their own again, and nothing links by itself.</p>
+      <p class="muted small flush">These links are paused: they have no say over whose line the officer is on.</p>
       <ul class="guest-review-list">
         {items.map((o) => {
-          const link = o.link!;
           const may = owner || !o.isOwner;
           return (
             <li class="guest-review-row" key={o.id} data-officer={o.id}>
               <div class="guest-review-text">
-                <strong>{titled(o)}</strong> <span class="badge badge--attention">{!o.claims.length && link.paused === 'emails' ? 'Emails changed' : PAUSED[link.paused!]}</span>
+                <strong>{titled(o)}</strong> <span class="badge badge--attention">{pausedFor(o)}</span>
                 <ul class="dup-people">
-                  <Why o={o} link={link} />
+                  <WhyPaused o={o} />
                   {!may && <li>{ownersOnly('link or unlink it')}</li>}
                 </ul>
               </div>
@@ -105,18 +123,24 @@ export function PausedLinks({ items, onDone, onFailed }: { items: OfficerReview[
         })}
       </ul>
       {asking?.what === 'link' && (
-        <LinkOfficer officer={asking.o} member={asking.o.member!} chosen onClose={() => setAsking(null)} onDone={() => done(`${asking.o.name} is linked to ${asking.o.member!.name} again.`)} />
+        <LinkOfficer officer={asking.o} member={asking.o.member!} chosen onClose={() => setAsking(null)} onStale={onStale} onDone={(as) => done(`${as.officer} is linked to ${as.member} again.`)} />
       )}
       {asking?.what === 'unlink' && (
-        <UnlinkOfficer officer={asking.o} revision={asking.o.link!.revision} onClose={() => setAsking(null)} onFailed={onFailed} onDone={() => done(`${asking.o.name} is unlinked.`)}>
+        <UnlinkOfficer officer={asking.o} revision={asking.o.link!.revision} onClose={() => setAsking(null)} onStale={onStale} onDone={() => done(`${asking.o.name} is unlinked.`)}>
           <li>The paused link ends, and nobody is asked about it again.</li>
-          {one!.length === 1 ? (
-            <li>Their emails decide from then on: they become one line in Members with {one![0]}.</li>
-          ) : (
-            <li>The officer keeps a line of their own in Members. If the two have the same name or UW NetID, they may be suggested again in Needs review.</li>
-          )}
+          {asking.o.removal && <li>Undoing the removal no longer links them.</li>}
+          {asking.o.active && <li>{afterwards(asking.o)}</li>}
         </UnlinkOfficer>
       )}
     </div>
   );
+}
+
+/** Whose line the officer is on once the paused link is gone. */
+function afterwards(o: OfficerReview) {
+  const members = claimed(o);
+  if (members.length > 1) return 'Their emails still name two members, so they keep a line of their own until the wrong one is corrected.';
+  if (o.match) return `They stay one line in Members with ${o.match.name}, because of their emails.`;
+  if (members.length) return `Their emails decide from then on: they become one line in Members with ${members[0]!.name}.`;
+  return 'The officer keeps a line of their own in Members. If they have the same name or UW NetID as a member, that pair may be suggested in Needs review.';
 }

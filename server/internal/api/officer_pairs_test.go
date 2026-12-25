@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"officerdashboard/internal/auth"
 )
 
 // pairsEnv has two officers who have the name of a member: u-1 with the member's NetID at the other
@@ -195,8 +198,102 @@ func TestWhatNeedsAnotherLook(t *testing.T) {
 	if r := look("the member vanished", "", "u-1"); r.at("paused", 0, "member") != nil {
 		t.Errorf("a member who is gone: %s", r.Raw)
 	}
-	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('m-1','removed',1,2,'{}')`)
-	look("a removal's Undo settles it", "", "")
+	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('m-1','removed',1,?,'{"person":{"person_id":"m-1","first_name":"First","last_name":"Sample"},"submissions":[]}')`, e.clock.Add(time.Hour).UnixMilli())
+	r = look("a removal's Undo settles it, and it can be ended meanwhile", "", "u-1")
+	if r.at("paused", 0, "member") != nil || r.str("paused", 0, "removal", "name") != "First Sample" {
+		t.Errorf("a removed member: %s", r.Raw)
+	}
+}
+
+// Whatever paused a link and whatever the emails say, the list has it, with what ends it.
+func TestEveryPausedLinkIsListedAndCanBeEnded(t *testing.T) {
+	t.Parallel()
+	for emails, change := range map[string]string{
+		"name nobody":            `school_email='nobody@uw.example',personal_email=NULL,email=NULL`,
+		"name another member":    `school_email='second@uw.example',personal_email=NULL,email=NULL`,
+		"name the same member":   `school_email='first@uw.example',personal_email=NULL,email=NULL`,
+		"name two members":       `school_email='first@uw.example',personal_email='second@uw.example',email=NULL`,
+		"are off, and nobody's":  `active=0,school_email='nobody@uw.example',personal_email=NULL,email=NULL`,
+		"are off, and another's": `active=0,school_email='second@uw.example',personal_email=NULL,email=NULL`,
+	} {
+		for _, paused := range []string{"emails", "removed", "registered_again", "returned"} {
+			if paused == "removed" && strings.Contains(emails, "another") {
+				continue // becomes "emails" when that is written, as the member is listed here
+			}
+			t.Run(paused+", the emails "+emails, func(t *testing.T) {
+				t.Parallel()
+				e, who := matchEnv(t, plainLink)
+				e.linkOfficer("u-1", "m-1")
+				e.exec(`UPDATE users SET ` + change + ` WHERE id='u-1'`)
+				e.exec(`UPDATE officer_links SET paused=?,paused_at=1`, paused)
+				r := e.mustOK(e.get(linksPath, who))
+				if len(r.list("paused")) != 1 || len(r.list("conflicts")) != 0 {
+					t.Fatalf("listed: %s", r.Raw)
+				}
+				match := map[string]string{"name the same member": "m-1", "name another member": "m-2", "are off, and another's": "m-2"}[emails]
+				if paused == "emails" && match == "m-2" { // the emails and the link disagree
+					match = ""
+				}
+				if got := r.str("paused", 0, "match", "id"); got != match {
+					t.Errorf("one line with %q, want %q", got, match)
+				}
+				e.mustOK(e.post(unlinkPath, map[string]any{"userId": "u-1", "revision": r.str("paused", 0, "link", "revision")}, who))
+				if r := e.mustOK(e.get(linksPath, who)); len(r.list("paused")) != 0 {
+					t.Errorf("after Unlink: %s", r.Raw)
+				}
+			})
+		}
+	}
+}
+
+// Each permission by itself: only Edit officers learns of a link, or of an email through one.
+func TestOnlyEditOfficersLearnsOfALink(t *testing.T) {
+	t.Parallel()
+	const hidden = "desk@mail.example"
+	e, _ := matchEnv(t, matchCase{one: [3]string{matchSchool}, two: [3]string{"second@uw.example"}, accounts: []matchAccount{{school: hidden}, {school: "other.desk@mail.example"}}, link: "m-1"})
+	e.exec(`INSERT INTO officer_links(user_id,person_id,join_date,linked_by,linked_at,revision,paused,paused_at) SELECT 'u-2','m-2',join_date,NULL,1,'waiting','returned',1 FROM members_mirror WHERE person_id='m-2' ON CONFLICT(user_id) DO UPDATE SET paused='returned',paused_at=1`)
+	for _, held := range auth.Permissions() {
+		id := "only-" + string(held)
+		e.exec(`INSERT INTO users(id,discord_id,name) VALUES(?,?,?)`, id, id, id)
+		e.exec(`INSERT INTO subteams(id,name) VALUES(?,?)`, id, id)
+		e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES(?,?)`, id, id)
+		e.exec(`INSERT INTO team_permissions(subteam_id,permission) VALUES(?,?)`, id, held)
+		who, editor := e.as(id), held == auth.EditOfficers
+		member := e.mustOK(e.get("/api/members/m-1", who))
+		if got := len(member.list("linkedAccounts")); (got == 1) != editor {
+			t.Errorf("%s: %d linked accounts", held, got)
+		}
+		profile := e.mustOK(e.get("/api/people/m-1", who))
+		if got := profile.at("officers", 0, "match") != nil; got != editor {
+			t.Errorf("%s: says how the account matches: %v", held, got)
+		}
+		status := 403
+		if editor {
+			status = 200
+		}
+		expectStatus(t, string(held)+", the list", e.get(linksPath, who), status)
+		if editor {
+			continue
+		}
+		for _, path := range []string{"/api/members/m-1", "/api/people/m-1", "/api/members", duplicatesPath} {
+			if raw := string(e.mustOK(e.get(path, who)).Raw); strings.Contains(raw, "desk@mail.example") || strings.Contains(raw, "revision") {
+				t.Errorf("%s learns of the link from %s: %s", held, path, raw)
+			}
+		}
+	}
+}
+
+func TestMembersWithoutTheOfficerRows(t *testing.T) {
+	t.Parallel()
+	e, who := pairsEnv(t)
+	r := e.mustOK(e.get("/api/members?q=marlo&limit=1", who))
+	if len(r.list("items")) != 0 || len(r.list("officerRows")) != 1 || r.num("total") != 2 {
+		t.Fatalf("setup, the officer comes first: %s", r.Raw)
+	}
+	r = e.mustOK(e.get("/api/members?q=marlo&limit=1&rows=members", who))
+	if len(r.list("items")) != 1 || len(r.list("officerRows")) != 0 || r.num("total") != 1 || r.str("items", 0, "person_id") != "m-1" {
+		t.Errorf("members only: %s", r.Raw)
+	}
 }
 
 // How an account is a member's, on the profile, and what Remove says about it.

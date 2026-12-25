@@ -4,7 +4,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { api } from '../../lib/api/client';
+import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { OfficerLink, OfficerLinkPreview } from '../../lib/contracts';
 import { fmtDate } from '../../lib/format';
@@ -66,30 +66,43 @@ function Side({ kind, name, lines }: { kind: 'Officer' | 'Member'; name: string;
   );
 }
 
-/** Asks before linking. `chosen`: an officer picked the member by hand, so nothing suggested the two. */
-export function LinkOfficer({ officer, member, chosen, onBack, onClose, onDone }: { officer: Named; member: Named; chosen?: boolean; onBack?: () => void; onClose: () => void; onDone: () => void }) {
+/**
+ * Asks before linking. `chosen`: an officer picked the member by hand, so nothing suggested the two.
+ * `onDone` gets the names as the dialog had them last. `onStale`: it closes after a refusal, so what is
+ * behind it is out of date. Not earlier: reading that again can take the dialog away with its message.
+ */
+export function LinkOfficer({ officer, member, chosen, onBack, onClose, onDone, onStale }: { officer: Named; member: Named; chosen?: boolean; onBack?: () => void; onClose: () => void; onDone: (names: { officer: string; member: string }) => void; onStale: () => void }) {
   const state = useApi('officerLinkPreview', { query: { userId: officer.id, memberId: member.id } });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const p = state.data;
+  /** What was refused. Nothing can be sent until both were read again. */
+  const [refusedOn, setRefusedOn] = useState<OfficerLinkPreview | null>(null);
+  const reading = !p || p === refusedOn;
+  const leave = (how: () => void) => () => {
+    how();
+    if (refusedOn || state.status === 'error') onStale();
+  };
   const link = async () => {
-    if (!p || busy) return;
+    if (reading || busy) return;
     setBusy(true);
     setError('');
     try {
       await api('officerLink', { body: { userId: officer.id, memberId: member.id, fingerprint: p.fingerprint } });
-      onDone();
+      onDone({ officer: p.officer.name, member: p.member.name });
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
+      setRefusedOn(p);
       // One of the two changed, or the answer was lost: show them as they are now.
       state.reload();
     }
   };
-  const title = sameName(officer.name, member.name) ? `Link ${officer.name} to their member record?` : `Link ${officer.name} to ${member.name}?`;
+  const [a, b] = [p?.officer.name ?? officer.name, p?.member.name ?? member.name];
+  const title = sameName(a, b) ? `Link ${a} to their member record?` : `Link ${a} to ${b}?`;
   const refused = state.status === 'error' ? errorMessage(state.error) : '';
   return (
-    <ConfirmDialog label={title} title={title} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={title} title={title} busy={busy} onClose={leave(onClose)}>
       <DrawerBody>
         <div class="link-body" data-link-officer>
           {p ? (
@@ -130,17 +143,23 @@ export function LinkOfficer({ officer, member, chosen, onBack, onClose, onDone }
       </DrawerBody>
       <DrawerFoot>
         {error && error !== refused && <p class="notice notice--negative" role="alert">{error}</p>}
-        <button type="button" class="btn" disabled={busy} onClick={onBack ?? onClose}>{onBack ? 'Back' : 'Cancel'}</button>
-        <button type="button" class="btn btn--primary" disabled={busy || !p} onClick={() => void link()}>{busy ? 'Linking…' : 'Link'}</button>
+        <button type="button" class="btn" disabled={busy} onClick={leave(onBack ?? onClose)}>{onBack ? 'Back' : 'Cancel'}</button>
+        <button type="button" class="btn btn--primary" disabled={busy || reading} onClick={() => void link()}>{busy ? 'Linking…' : 'Link'}</button>
       </DrawerFoot>
     </ConfirmDialog>
   );
 }
 
-/** Asks before ending a link. The children are the lines about what that does here. */
-export function UnlinkOfficer({ officer, revision, children, onClose, onDone, onFailed }: { officer: Named; revision: string; children: ComponentChildren; onClose: () => void; onDone: () => void; onFailed: () => void }) {
+/** Asks before ending a link. The children are the lines about what that does here. `onStale` as for LinkOfficer. */
+export function UnlinkOfficer({ officer, revision, children, onClose, onDone, onStale }: { officer: Named; revision: string; children: ComponentChildren; onClose: () => void; onDone: () => void; onStale: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** The link was changed or ended since: trying again can't work. */
+  const [over, setOver] = useState(false);
+  const leave = () => {
+    onClose();
+    if (error) onStale();
+  };
   const unlink = async () => {
     if (busy) return;
     setBusy(true);
@@ -151,13 +170,12 @@ export function UnlinkOfficer({ officer, revision, children, onClose, onDone, on
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
-      // What is behind the dialog may be out of date.
-      onFailed();
+      setOver(e instanceof ApiCallError && e.status === 409);
     }
   };
   const title = `Unlink ${officer.name}?`;
   return (
-    <ConfirmDialog label={title} title={title} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={title} title={title} busy={busy} onClose={leave}>
       <DrawerBody>
         <ul class="members-consequences" data-unlink-officer>
           {children}
@@ -166,8 +184,8 @@ export function UnlinkOfficer({ officer, revision, children, onClose, onDone, on
       </DrawerBody>
       <DrawerFoot>
         {error && <p class="notice notice--negative" role="alert">{error}</p>}
-        <button type="button" class="btn" disabled={busy} onClick={onClose}>{error ? 'Close' : 'Cancel'}</button>
-        <button type="button" class="btn btn--primary" disabled={busy} onClick={() => void unlink()}>{busy ? 'Unlinking…' : 'Unlink'}</button>
+        <button type="button" class="btn" disabled={busy} onClick={leave}>{error ? 'Close' : 'Cancel'}</button>
+        <button type="button" class="btn btn--primary" disabled={busy || over} onClick={() => void unlink()}>{busy ? 'Unlinking…' : 'Unlink'}</button>
       </DrawerFoot>
     </ConfirmDialog>
   );

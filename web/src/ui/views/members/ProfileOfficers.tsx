@@ -10,7 +10,7 @@ function matchText({ byEmail, email, link, remove }: NonNullable<PersonOfficer['
 }
 
 /** The officer accounts of a member, under About. Whoever may link sees how each matches, and Unlink. */
-export function ProfileOfficers({ officers, off, owner, onUnlinked, onFailed }: { officers: PersonOfficer[]; off: PersonOfficer[]; owner: boolean; onUnlinked: (message: string) => void; onFailed: () => void }) {
+export function ProfileOfficers({ officers, off, owner, onUnlinked, onStale }: { officers: PersonOfficer[]; off: PersonOfficer[]; owner: boolean; onUnlinked: (message: string) => void; onStale: () => void }) {
   const [asking, setAsking] = useState<PersonOfficer | null>(null);
   return (
     <section class="profile-merges" aria-labelledby="profile-officers">
@@ -33,7 +33,7 @@ export function ProfileOfficers({ officers, off, owner, onUnlinked, onFailed }: 
           officer={asking}
           revision={asking.match.link.revision}
           onClose={() => setAsking(null)}
-          onFailed={onFailed}
+          onStale={onStale}
           onDone={() => {
             setAsking(null);
             onUnlinked(`${asking.name} is unlinked.`);
