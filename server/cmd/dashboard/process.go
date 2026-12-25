@@ -27,13 +27,10 @@ type process struct {
 	// whether it finished (api.Server.WaitBackgroundFor).
 	deliveries func(time.Duration) bool
 	// alerts ends the alert retries and waits the same way (notify.Alerter.Stop).
-	alerts func(time.Duration) bool
-	db     interface {
-		Close()
-		CloseNow() // doesn't wait for a write that still runs
-	}
-	log  *slog.Logger
-	jobs []job
+	alerts  func(time.Duration) bool
+	closeDB func()
+	log     *slog.Logger
+	jobs    []job
 }
 
 type job struct {
@@ -73,7 +70,7 @@ func (p *process) run(ctx context.Context, startJobs func(context.Context), list
 	}
 }
 
-// stop finishes what is under way and closes the database last. One deadline covers the whole wait, so
+// stop finishes what is under way, then closes the database if everything ended. One deadline covers the whole wait, so
 // it fits inside the service manager's timeout. The order matters: a request can still queue a
 // delivery, and so can a job, and each of them can raise an alert. It returns the error of draining HTTP.
 func (p *process) stop() error {
@@ -105,11 +102,14 @@ func (p *process) stop() error {
 	if !p.alerts(time.Until(deadline)) {
 		finished = false
 	}
-	if finished {
-		p.db.Close()
-	} else {
-		p.db.CloseNow()
+	if !finished {
+		// Closing waits for reads and writes that still run, so leave it: the process exits next, and
+		// nothing after this uses the database. That is safe, as after a crash: every committed write is
+		// in SQLite's log, which the next start recovers, and an unfinished one is rolled back.
+		p.log.Warn("database left open at shutdown; the next start recovers its log")
+		return err
 	}
+	p.closeDB()
 	return err
 }
 

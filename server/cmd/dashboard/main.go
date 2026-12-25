@@ -496,7 +496,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	httpSrv.RegisterOnShutdown(srv.CloseLive)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	p := &process{http: httpSrv, deliveries: srv.WaitBackgroundFor, alerts: srv.Alerts().Stop, db: db, log: log}
+	p := &process{http: httpSrv, deliveries: srv.WaitBackgroundFor, alerts: srv.Alerts().Stop, closeDB: db.Close, log: log}
 	return p.run(ctx, func(ctx context.Context) {
 		startJobs(ctx, p, s, db, srv)
 		log.Info("listening", "addr", s.Addr, "db", s.DBPath, "app_url", s.AppURL, "version", version, "dev_build", api.DevBuild, "startup_ms", time.Since(started).Milliseconds())

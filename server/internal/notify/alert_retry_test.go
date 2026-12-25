@@ -183,3 +183,27 @@ func stopDuringRetries(t *testing.T, tc stopCase) {
 		t.Errorf("an alert after the stop: %d posts\n%s", n, logs.String())
 	}
 }
+
+// A retry that failed has planned the next try, but hasn't ended yet when Stop comes. The test sets
+// up that moment itself, since it lasts only from one lock to the next.
+func TestStopLogsWhatAnEndingRetryLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		a := NewAlerter("https://discord.test/hook", slog.New(slog.NewTextHandler(&logs, nil)))
+		ending := make(chan struct{})
+		a.waiting = []waitingAlert{{id: "one", key: "one", msg: "first", since: time.Now()}}
+		a.timer = time.AfterFunc(retryEvery, func() { t.Error("another try after the stop") })
+		a.retried = ending
+		ended := make(chan bool, 1)
+		go func() { ended <- a.Stop(10 * time.Second) }()
+		synctest.Wait()
+		close(ending)
+		if !<-ended {
+			t.Error("Stop reported that the retry still ran")
+		}
+		if strings.Count(logs.String(), "given up: the server is stopping\" key=one") != 1 || len(a.waiting) != 0 {
+			t.Errorf("%d alerts left, log:\n%s", len(a.waiting), logs.String())
+		}
+		time.Sleep(time.Hour)
+	})
+}

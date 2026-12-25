@@ -213,6 +213,10 @@ func (a *Alerter) Stop(d time.Duration) bool {
 	}
 	select {
 	case <-running:
+		// It may have failed and planned another try just before it saw the stop.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.giveUpLocked()
 		return true
 	case <-time.After(d):
 	}
