@@ -639,12 +639,11 @@ func TestMergeSaysWhenD1CantBeRead(t *testing.T) {
 	t.Run("a read that is always refused", func(t *testing.T) {
 		l := mergeStep{kind: mergeKinds[1], k: 1}.lost(t)
 		l.d1.refuse, l.d1.reason = "SELECT * FROM People WHERE person_id IN", "no such column"
-		looks := 0
-		for ; looks < 30 && l.merges()[0].Problem == nil; looks++ {
+		for look := 0; look <= 13; look++ { // the first try was look 0
+			if asked := l.merges()[0].Problem != nil; asked != (look >= 12) || l.auditCount("member.merge_unfinished", keptID) != map[bool]int64{true: 1}[asked] {
+				t.Fatalf("after %d looks: asked is %v", look, asked)
+			}
 			l.settle()
-		}
-		if looks < 3 || looks == 30 || l.auditCount("member.merge_unfinished", keptID) != 1 {
-			t.Fatalf("a person was asked after %d looks", looks)
 		}
 		if n, err := l.db.Read().StuckMerges(t.Context()); err != nil || n != 1 || l.state() != store.MergeMerging {
 			t.Fatalf("%d stuck, %v, state %q", n, err, l.state())

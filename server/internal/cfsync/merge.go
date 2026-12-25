@@ -37,8 +37,9 @@ const (
 	// match again.
 	mergeDeadline = 5 * time.Minute
 	mergeMargin   = time.Minute
-	// mergeTries is how many looks in a row, five minutes apart, may stay without a decision before
-	// a person is asked. The looks go on after that.
+	// mergeTries is how many recovery looks in a row may stay without a decision before a person is
+	// asked. It counts looks, not time: the officer's own try isn't one, the upkeep makes one every
+	// five minutes, and each sync makes one too. The looks go on after that.
 	mergeTries = 12
 )
 
@@ -523,10 +524,12 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 // unconfirmed leaves it for later, and asks for a person when that has been so for long. The log
 // says it for the officer's own try and when a person is asked, not for each look.
 func (s *Service) unconfirmed(ctx context.Context, m store.MemberMerge, actor *string, begin bool) error {
-	m.Tries++
+	if !begin {
+		m.Tries++
+	}
 	ask := m.Tries >= mergeTries && m.Problem == nil
 	if ask {
-		problem := "D1 hasn't given an answer that settles it for about an hour"
+		problem := fmt.Sprintf("D1 gave no answer that settles it, %d looks in a row", mergeTries)
 		m.Problem = &problem
 	}
 	action := "member.merge_unfinished"

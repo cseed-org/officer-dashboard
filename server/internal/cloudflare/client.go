@@ -100,10 +100,13 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		}
 		return fmt.Errorf("Cloudflare returned HTTP %d", res.StatusCode)
 	}
-	answer := &io.LimitedReader{R: res.Body, N: mostAnswer + 1}
+	answer := &io.LimitedReader{R: res.Body, N: mostAnswer}
 	if err = json.NewDecoder(answer).Decode(out); err != nil {
-		if answer.N <= 0 {
-			return ErrUnreadable
+		// Cut off at the limit: there is more after it.
+		if errors.Is(err, io.ErrUnexpectedEOF) && answer.N == 0 {
+			if _, end := io.ReadFull(res.Body, make([]byte, 1)); end == nil {
+				return ErrUnreadable
+			}
 		}
 		return errors.New("Cloudflare returned an invalid response")
 	}

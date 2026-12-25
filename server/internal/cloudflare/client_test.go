@@ -217,3 +217,31 @@ func TestRequestTimeoutIsNotARejection(t *testing.T) {
 		t.Fatalf("408: %v", err)
 	}
 }
+
+// An answer may have 16 MiB. One byte more is cut off, which asking again wouldn't change; an answer
+// that is broken by itself isn't that.
+func TestAnswerSizeLimit(t *testing.T) {
+	const limit = 16 << 20
+	const start, end = `{"success":true,"result":[{"success":true,"results":["`, `"]}]}`
+	body := func(n int) string { return start + strings.Repeat("x", n-len(start)-len(end)) + end }
+	for name, c := range map[string]struct {
+		body             string
+		read, unreadable bool
+	}{
+		"exactly the limit":               {body(limit), true, false},
+		"the limit and a new line":        {body(limit) + "\n", true, false},
+		"one byte more":                   {body(limit + 1), false, true},
+		"broken off, exactly the limit":   {body(limit + 1)[:limit], false, false},
+		"broken off, under the limit":     {body(limit)[:limit-1], false, false},
+		"broken from the start, and long": {"?" + body(limit+1), false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(c.body)) }))
+		client := New(Config{Token: "t", AccountID: "a", DatabaseID: "d"})
+		client.BaseURL = srv.URL
+		_, err := client.Query(context.Background(), "SELECT 1")
+		srv.Close()
+		if (err == nil) != c.read || errors.Is(err, ErrUnreadable) != c.unreadable {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

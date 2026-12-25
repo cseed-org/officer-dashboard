@@ -41,6 +41,9 @@ func (s schema) text() string {
 // unique rule that the order of a MergePlan wasn't made for. Text comes from the very rows that are
 // looked at here. The keys and indexes are read after them, and ReadMerge after those reads the
 // text again: a plan needs both to be the same.
+//
+// Nobody may change the database's structure by hand while a merge is being planned: a key or an
+// index that changes and changes back between these reads isn't noticed.
 func (c *Client) MergeStructure(ctx context.Context) (Structure, error) {
 	s, err := c.schema(ctx)
 	if err != nil {

@@ -39,7 +39,7 @@ type MemberMerge struct {
 	ExpiresAt *int64
 	// Revision goes up with every change of the row.
 	Revision int64
-	// Tries counts the looks since D1 last answered one that could be decided.
+	// Tries counts the recovery looks since D1 last answered one that could be decided.
 	Tries int
 	// Problem is why a person has to look at it, nil when nobody has to.
 	Problem *string
