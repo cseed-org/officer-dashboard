@@ -265,6 +265,64 @@ func TestAnUndoThatKeepsANewerRegistrationPausesTheLink(t *testing.T) {
 	e.wantLinked("synced", "user-ava", "m-priya registered_again")
 }
 
+// The newer registration is gone again when the officer accepts it: the saved one is back, and so is
+// its link.
+func TestAnUndoThatFindsNoNewerRegistrationRestoresTheLink(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	e.linkOfficer("user-ava", "m-priya")
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()))
+	d1.exec(priyaElsewhere)
+	expectStatus(t, "without accepting it", e.post("/api/members/m-priya/restore", map[string]any{}, e.owner()), 409)
+	d1.exec(`DELETE FROM People WHERE person_id='m-priya'`)
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{"registeredAgain": true}, e.owner()))
+	e.wantLinked("undone", "user-ava", "m-priya")
+	syncMembers(t, e)
+	e.wantLinked("synced", "user-ava", "m-priya")
+}
+
+// Whatever state a link is in, whoever may end it finds its revision, and ends it.
+func TestEveryLinkCanBeEnded(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ what, change, paused, member string }{
+		{"it counts, after a reload", ``, "", "m-1"},
+		{"the account is off", `UPDATE users SET active=0 WHERE id='u-1'`, "", "m-1"},
+		{"the email is another member's", `UPDATE users SET school_email='second@uw.example' WHERE id='u-1'`, "emails", "m-1"},
+		{"the emails are on two members", `UPDATE users SET school_email='second@uw.example',personal_email='first@uw.example' WHERE id='u-1'`, "emails", "m-1"},
+		{"the member is gone", `DELETE FROM members_mirror WHERE person_id='m-1'`, "removed", ""},
+		{"registered again", `UPDATE members_mirror SET join_date='2026-02-02',record_json=json_set(record_json,'$.join_date','2026-02-02') WHERE person_id='m-1'`, "registered_again", "m-1"},
+		{"the member came back", `UPDATE officer_links SET paused='returned',paused_at=1`, "returned", "m-1"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			e, who := matchEnv(t, plainLink)
+			e.linkOfficer("u-1", "m-1")
+			if c.change != "" {
+				if err := e.db.Write(context.Background(), func(q *store.Queries) error { return q.Exec(context.Background(), c.change) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := e.mustOK(e.get(linksPath+"/current?userId=u-1", who))
+			if r.str("link", "paused") != c.paused || r.str("link", "memberId") != "m-1" || r.str("member", "id") != c.member || r.num("hostedEvents") != 1 {
+				t.Errorf("current: %s", r.Raw)
+			}
+			e.mustOK(e.post(unlinkPath, map[string]any{"userId": "u-1", "revision": r.str("link", "revision")}, who))
+			if r := e.mustOK(e.get(linksPath+"/current?userId=u-1", who)); r.at("link") != nil || r.at("member") != nil {
+				t.Errorf("after Unlink: %s", r.Raw)
+			}
+		})
+	}
+	t.Run("who may read it", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		refused(t, "without Edit officers", e.get(linksPath+"/current?userId=user-priya", e.plainOfficer()), "edit_officers")
+		wantRefusal(t, "an owner's", e.get(linksPath+"/current?userId=user-leadership", e.director()), 403, "only an owner")
+		expectStatus(t, "nobody's", e.get(linksPath+"/current?userId=nope", e.owner()), 404)
+		expectStatus(t, "signed out", e.get(linksPath+"/current?userId=user-priya", anon), 401)
+	})
+}
+
 // Two officers look at the same two. One links them and thinks better of it: the other's answer is
 // from before that.
 func TestAConfirmationFromBeforeALinkIsRefused(t *testing.T) {
@@ -368,6 +426,7 @@ func TestAgentsAndServicesDoNotLink(t *testing.T) {
 		method, path string
 		body         any
 	}{
+		{"GET", linksPath + "/current?userId=user-priya", nil},
 		{"GET", linksPath + "/preview?userId=user-priya&memberId=m-1", nil},
 		{"POST", linksPath, linkBody("user-priya", "m-1", seen)},
 		{"POST", unlinkPath, map[string]any{"userId": "user-priya", "revision": "x"}},

@@ -186,6 +186,34 @@ func TestAStaleRevisionDoesNotUnlink(t *testing.T) {
 	e.wantLink("the member is deleted", "no link, is m-2")
 }
 
+// A link to a registration that a newer one replaced has no say, also when it was paused for the
+// emails before.
+func TestAReplacedRegistrationHasNoSayOverTheEmails(t *testing.T) {
+	t.Parallel()
+	for what, first := range map[string]string{"the email changed before the removal": "before", "the email changed while the member was away": "after"} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			e := linkEnv(t)
+			change := func() { e.change(`UPDATE users SET school_email='two@uw.example' WHERE id='u-1'`) }
+			if first == "before" {
+				change()
+			}
+			e.write(func(q *Queries) error { return q.DeleteMember(e.ctx, "m-1") })
+			if first == "after" {
+				change()
+			}
+			e.wantLink("away", "emails m-1, is m-2")
+			e.write(func(q *Queries) error {
+				if err := q.Exec(e.ctx, `INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-1','Newer','Person','newer@uw.example','2025-01-01',0,'{}')`); err != nil {
+					return err
+				}
+				return q.ResumeOfficerLinks(e.ctx, "m-1", true)
+			})
+			e.wantLink("a newer registration stayed", "registered_again m-1, is m-2")
+		})
+	}
+}
+
 // The note that links have to be looked at can be missing. Then they are looked at, and no write
 // that has nothing to do with them fails.
 func TestAMissingCheckRowCountsAsDue(t *testing.T) {

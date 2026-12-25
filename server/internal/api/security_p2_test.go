@@ -72,7 +72,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 		}
 		return true
 	})
-	if n != 229 { // current inventory of private literal registrations
+	if n != 230 { // current inventory of private literal registrations
 		t.Fatalf("route enumeration unexpectedly incomplete: %d registrations", n)
 	}
 	// Mounted in server.go, not routes.go: a delivery carries Luma's signature, not a session.

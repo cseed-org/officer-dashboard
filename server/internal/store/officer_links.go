@@ -83,12 +83,13 @@ func (q *Queries) DeleteOfficerLink(ctx context.Context, userID, revision string
 }
 
 // ResumeOfficerLinks brings back the links that a member's removal paused, once its Undo put the
-// same registration back. newer: the Undo kept a newer registration, so the links stay paused.
+// same registration back. newer: a newer registration stayed instead, so every link to the old one is
+// paused for that, also one that was paused for the emails: it has no say over them any more.
 // settleOfficerLinks then looks at them before this transaction commits, and pauses those whose
 // account has another member's address by now.
 func (q *Queries) ResumeOfficerLinks(ctx context.Context, memberID string, newer bool) error {
 	if newer {
-		return q.Exec(ctx, `UPDATE officer_links SET paused=?,paused_at=CAST(unixepoch('subsec')*1000 AS INTEGER),revision=`+newRevision+` WHERE person_id=? AND paused='removed'`, LinkRegisteredAgain, memberID)
+		return q.Exec(ctx, `UPDATE officer_links SET paused=?,paused_at=CAST(unixepoch('subsec')*1000 AS INTEGER),revision=`+newRevision+` WHERE person_id=? AND paused<>?`, LinkRegisteredAgain, memberID, LinkRegisteredAgain)
 	}
 	return q.Exec(ctx, `UPDATE officer_links SET paused=NULL,paused_at=NULL,revision=`+newRevision+`
  WHERE person_id=? AND paused='removed' AND join_date=(SELECT join_date FROM members_mirror m WHERE m.person_id=officer_links.person_id)`, memberID)

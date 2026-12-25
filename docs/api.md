@@ -241,6 +241,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/people/holds/:id` | officer | `EventHoldDecision` | `CsvImportResponse` |  |
 | POST | `/api/people/merges/:id/undo` | `edit_officers` |  | `MergeUndoneResponse` | agents refused |
 | POST | `/api/people/officer-links` | `edit_officers` | `OfficerLinkRequest` | `OfficerLinkedResponse` | browser only; owner for an owner's account |
+| GET | `/api/people/officer-links/current` | `edit_officers` | query `CurrentOfficerLinkQuery` | `CurrentOfficerLink` | browser only; owner for an owner's account |
 | GET | `/api/people/officer-links/preview` | `edit_officers` | query `OfficerLinkQuery` | `OfficerLinkPreview` | browser only; owner for an owner's account |
 | POST | `/api/people/officer-links/unlink` | `edit_officers` | `OfficerUnlinkRequest` | `OkResponse` | browser only; owner for an owner's account |
 | GET | `/api/people/reviews` | officer |  | `PeopleReviewsResponse` |  |
@@ -950,25 +951,28 @@ directory, search, the export, profiles, host credit and Analytics. It has no sa
 and turning accounts off go by the exact emails on the member's own record, a link is no confirmed email, and guests,
 Luma hosts and the names of former hosts don't follow it.
 
+- `GET /api/people/officer-links/current?userId=…` is the link an account has, with the `revision` that ends it, also when
+  it is paused, the account is off or no new link would be allowed.
 - `GET /api/people/officer-links/preview?userId=…&memberId=…` shows both, how many events the account hosted and what
   Remove would do to the account. 409 when they can't be linked: the account is off or linked already, the member
   isn't in the directory or is part of an unfinished merge, or one of the account's emails names a member.
 - `POST /api/people/officer-links` links them, with the preview's `fingerprint`; everything in it is looked at again.
 - `POST /api/people/officer-links/unlink` ends a link, with its `revision`. It waits, as linking does, while a merge of the member isn't settled.
-- All three need `edit_officers`, and an owner when the account is an owner's. Agents are refused.
+- All four need `edit_officers`, and an owner when the account is an owner's. Agents are refused.
 
 A link is **paused** as soon as it is in doubt, and stays paused when the reason goes away:
 
 | `paused` | Since then | The officer |
 | --- | --- | --- |
-| `emails` | the account's emails name another member, or different ones | is nobody's while they do, then goes by the emails |
+| `emails` | the account's emails name another member, or different ones; or they changed, or named somebody else for a while, while the member was away | is nobody's while the emails and the link disagree, then goes by the emails |
 | `removed` | the member was removed, or is gone from the member list | goes by the emails |
-| `registered_again` | the member's ID has another join date | goes by the emails |
+| `registered_again` | the member's ID has another join date, or an Undo kept a newer registration | goes by the emails |
 | `returned` | the member was gone and is listed again without an Undo | goes by the emails |
 
-Only linking again ends a pause, with one exception: the Undo of a removal brings back the links that the removal
-paused, unless the join date differs or the account has another member's email by then. Delete and the end of the 30
-days erase a member's links.
+Only linking again ends a pause, with one exception: the Undo of a removal brings back the links that are still paused
+for `removed`. So a link stays paused when the officer's emails changed meanwhile, even if they were changed back, and
+when the Undo kept a newer registration, even one with the same join date. Any link can be ended at any time, except
+while a merge of its member isn't settled. Delete and the end of the 30 days erase a member's links.
 
 ## People analytics
 

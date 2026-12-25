@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -212,6 +213,66 @@ func (c *Ctx) officerLinkDTO(ctx context.Context, q *store.Queries, l *store.Off
 	who := userSummary(by)
 	out.By = &who
 	return out, nil
+}
+
+type linkedPersonDTO struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	JoinDate string `json:"joinDate"`
+}
+
+func linkedPerson(p cloudflare.Person) linkedPersonDTO {
+	return linkedPersonDTO{ID: p.ID, Name: memberName(p), JoinDate: p.JoinDate}
+}
+
+// officerLinkCurrent is the link an account has, whatever its state and whether or not a new one
+// would be allowed, so that whoever may end it always can.
+func (c *Ctx) officerLinkCurrent() error {
+	if err := c.linkAccess(c.S.db.Read()); err != nil {
+		return err
+	}
+	var user string
+	if err := c.query(func(r *validate.Reader) {
+		user = r.Str("userId", validate.S{Req: true, Min: 1, Max: 64}).V
+	}); err != nil {
+		return err
+	}
+	var out struct {
+		Link *officerLinkDTO `json:"link"`
+		// Member is the one with the link's ID now; null when nobody in the directory has it.
+		Member       *linkedPersonDTO `json:"member"`
+		HostedEvents int              `json:"hostedEvents"`
+	}
+	ctx := c.Context()
+	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
+		if err := c.linkAccess(q); err != nil {
+			return err
+		}
+		if _, err := c.linkAccount(ctx, q, user); err != nil {
+			return err
+		}
+		link, err := q.OfficerLink(ctx, user)
+		if err != nil || link == nil {
+			return err
+		}
+		if out.Link, err = c.officerLinkDTO(ctx, q, link); err != nil {
+			return err
+		}
+		m, err := q.Member(ctx, link.MemberID)
+		if err == nil {
+			who := linkedPerson(m)
+			out.Member = &who
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		out.HostedEvents, err = q.HostedEvents(ctx, user)
+		return err
+	}); err != nil {
+		return err
+	}
+	c.W.Header().Set("Cache-Control", "no-store")
+	writeJSON(c.W, 200, out)
+	return nil
 }
 
 func (c *Ctx) officerLinkPreview() error {

@@ -952,6 +952,8 @@ await call('officerLink',{who:directorA,body:{...linkThem,fingerprint:'old'},exp
 const linkedOfficer = await call('officerLink',{who:directorA,body:linkThem});
 must((await call('membersList',{who:officer,query:{q:'Ada'}})).json.officers.find((o) => o.id === 'user-priya')?.memberId === secondAda.person_id, 'a linked officer is on the line of the member');
 await call('officerLinkPreview',{who:directorA,query:toLink,expect:409});
+await call('officerLinkCurrent',{who:officer,query:{userId:'user-priya'},expect:403});
+must((await call('officerLinkCurrent',{who:directorA,query:{userId:'user-priya'}})).json.link?.revision === linkedOfficer.json.revision, 'the link an account has can always be read');
 const unlinkThem = {userId:'user-priya',revision:linkedOfficer.json.revision};
 await call('officerUnlink',{who:officer,body:unlinkThem,expect:403});
 await call('officerUnlink',{who:directorA,body:unlinkThem});

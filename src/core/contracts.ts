@@ -2151,6 +2151,11 @@ export type OfficerLinkPause = z.infer<typeof OfficerLinkPause>;
 /** The member an officer was linked to by hand. `revision` is for Unlink. */
 export const OfficerLink = z.object({ memberId: MemberId, by: UserSummary.nullable(), at: IsoDateTime, paused: OfficerLinkPause.nullable(), pausedAt: IsoDateTime.nullable(), revision: z.string() });
 export type OfficerLink = z.infer<typeof OfficerLink>;
+const LinkedPerson = z.object({ id: MemberId, name: z.string(), joinDate: z.string() });
+export const CurrentOfficerLinkQuery = z.object({ userId: z.string().min(1).max(64) });
+/** GET /api/people/officer-links/current — the link an account has, paused or not and also when the account is off, with the `revision` that ends it. `member`: who has that ID in the directory now. */
+export const CurrentOfficerLink = z.object({ link: OfficerLink.nullable(), member: LinkedPerson.nullable(), hostedEvents: z.number().int() });
+export type CurrentOfficerLink = z.infer<typeof CurrentOfficerLink>;
 export const OfficerLinkQuery = z.object({ userId: z.string().min(1).max(64), memberId: MemberId.max(500) });
 /** GET /api/people/officer-links/preview — both sides of a link, and what Remove would do to the account: turn it off, leave it on because its email is on another member's record too, or leave it on. `link`: the paused one this would replace. 409 when they can't be linked. */
 export const OfficerLinkPreview = z.object({
@@ -2702,6 +2707,7 @@ export const ENDPOINTS = {
   duplicatesList: { method: 'GET', path: '/api/people/duplicates', auth: 'officer', query: DuplicatesQuery, response: DuplicatesResponse },
   duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: DuplicateDismissedResponse },
   duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo', auth: 'edit_officers', body: DuplicateUndoRequest, response: OkResponse },
+  officerLinkCurrent: { method: 'GET', path: '/api/people/officer-links/current', auth: 'edit_officers', query: CurrentOfficerLinkQuery, response: CurrentOfficerLink },
   officerLinkPreview: { method: 'GET', path: '/api/people/officer-links/preview', auth: 'edit_officers', query: OfficerLinkQuery, response: OfficerLinkPreview },
   officerLink: { method: 'POST', path: '/api/people/officer-links', auth: 'edit_officers', body: OfficerLinkRequest, response: OfficerLinkedResponse },
   officerUnlink: { method: 'POST', path: '/api/people/officer-links/unlink', auth: 'edit_officers', body: OfficerUnlinkRequest, response: OkResponse },
