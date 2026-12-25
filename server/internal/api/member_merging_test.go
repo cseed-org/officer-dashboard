@@ -281,7 +281,7 @@ func TestMergeKeepsAlumMarksToAdmin(t *testing.T) {
 		"looking": l.get(mergePath+"/undo", editor),
 		"undoing": l.post(mergePath+"/undo", map[string]any{"fingerprint": "x"}, editor),
 	} {
-		wantRefusal(t, name, r, 409, "ask an admin")
+		wantRefusal(t, name, r, 409, "An admin can see why")
 		if strings.Contains(strings.ToLower(string(r.Raw)), "alum") {
 			t.Errorf("%s: %s", name, r.Raw)
 		}

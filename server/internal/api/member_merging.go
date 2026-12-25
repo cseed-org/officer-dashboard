@@ -325,7 +325,7 @@ func errMergeChanged() error {
 }
 
 const (
-	mergeHidden      = "This merge can't be undone as it is now. Someone with more access has to review it first: ask an admin to open this member and choose Undo."
+	mergeHidden      = "This merge can't be undone any more. An admin can see why."
 	mergeUnconfirmed = "Cloudflare hasn't confirmed this yet. It may be done, partly done or not done. Both original records are saved, so nothing is lost. The dashboard checks again by itself. Don't try again: look at the member in 20 minutes."
 	mergeStuck       = "This stopped half way, because Cloudflare had something unexpected. Both original records are saved, so nothing is lost. Someone who looks after the dashboard has to settle it."
 )
