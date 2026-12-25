@@ -1,6 +1,5 @@
 {
   "scripts/setup": 1070,
-  "server/cmd/dashboard/main.go": 853,
   "server/internal/accounting/reports.go": 954,
   "server/internal/api/connections.go": 803,
   "server/internal/api/design.go": 1003,

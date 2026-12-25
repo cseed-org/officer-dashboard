@@ -103,71 +103,69 @@ func (s *Service) Kick() {
 	}
 }
 
-// Start runs the worker until ctx ends: a pass now, after each nudge, when the roster's
+// Run runs the worker until ctx ends: a pass now, after each nudge, when the roster's
 // generation moves (checked every 30 seconds), hourly (invites expire on their own), and
 // when a backoff ends: the pass's, a queued revoke's or the token check's.
-func (s *Service) Start(ctx context.Context) {
-	go func() {
-		hourly := time.NewTicker(time.Hour)
-		poll := time.NewTicker(30 * time.Second)
-		defer hourly.Stop()
-		defer poll.Stop()
-		var seen int64 = -1
-		var began time.Time
-		run := func() {
-			began = time.Now()
-			if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil {
-				seen = g
-			}
-			s.safeRun(ctx)
+func (s *Service) Run(ctx context.Context) {
+	hourly := time.NewTicker(time.Hour)
+	poll := time.NewTicker(30 * time.Second)
+	defer hourly.Stop()
+	defer poll.Stop()
+	var seen int64 = -1
+	var began time.Time
+	run := func() {
+		began = time.Now()
+		if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil {
+			seen = g
 		}
-		run()
-		retry := time.NewTimer(time.Hour)
-		defer retry.Stop()
-		for {
-			s.mu.Lock()
-			ends := []time.Time{s.retryAt, s.tokenNext}
-			s.mu.Unlock()
-			if rs, err := s.DB.Read().AccessRevocations(ctx); err == nil {
-				for _, r := range rs {
-					ends = append(ends, time.UnixMilli(r.NextAttemptAt))
-				}
+		s.safeRun(ctx)
+	}
+	run()
+	retry := time.NewTimer(time.Hour)
+	defer retry.Stop()
+	for {
+		s.mu.Lock()
+		ends := []time.Time{s.retryAt, s.tokenNext}
+		s.mu.Unlock()
+		if rs, err := s.DB.Read().AccessRevocations(ctx); err == nil {
+			for _, r := range rs {
+				ends = append(ends, time.UnixMilli(r.NextAttemptAt))
 			}
-			wait := time.Hour
-			for _, at := range ends {
-				// One that ended while the last run was busy is due now; an older one, that run saw.
-				if at.After(began) {
-					wait = min(wait, time.Until(at))
-				}
+		}
+		wait := time.Hour
+		for _, at := range ends {
+			// One that ended while the last run was busy is due now; an older one, that run saw.
+			if at.After(began) {
+				wait = min(wait, time.Until(at))
 			}
-			if !retry.Stop() {
-				select {
-				case <-retry.C:
-				default:
-				}
+		}
+		if !retry.Stop() {
+			select {
+			case <-retry.C:
+			default:
 			}
-			retry.Reset(wait)
+		}
+		retry.Reset(wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.kick:
 			select {
 			case <-ctx.Done():
 				return
-			case <-s.kick:
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(s.Debounce):
-				}
-				run()
-			case <-poll.C:
-				if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil && g != seen {
-					run()
-				}
-			case <-hourly.C:
-				run()
-			case <-retry.C:
+			case <-time.After(s.Debounce):
+			}
+			run()
+		case <-poll.C:
+			if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil && g != seen {
 				run()
 			}
+		case <-hourly.C:
+			run()
+		case <-retry.C:
+			run()
 		}
-	}()
+	}
 }
 
 // safeRun is one scheduled run: a pass, then the token check. A panic anywhere in it pauses
