@@ -513,8 +513,15 @@ func TestApplyFlagsAreUsageErrorsWithDryRun(t *testing.T) {
 func TestApplyTokenPermissionsCoverWhatTheEngineCalls(t *testing.T) {
 	quoted := regexp.MustCompile(`"((?:Access: )?[A-Z][A-Za-z ]+ (?:Edit|Read))"`)
 	found := map[string]bool{}
-	for _, name := range []string{"apply.go", "backup.go", "discover.go"} {
-		raw, err := os.ReadFile(filepath.Join("cfprovision", name))
+	files, err := filepath.Glob(filepath.Join("cfprovision", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
