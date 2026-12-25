@@ -390,42 +390,59 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 		}
 	}
 	d.CanEdit = viewer != nil && viewer.ID == r.RequesterID && r.Status == "draft"
+	if viewer == nil {
+		return d, nil
+	}
 	for _, to := range purchases.NextStatuses(r.Type, r.Status) {
-		ok := false
-		switch {
-		case viewer == nil:
-		case to == "submitted":
-			ok = viewer.ID == r.RequesterID
-		case to == "approved":
-			ok = approver && viewer.ID != r.RequesterID
-		case paysOut(to):
-			ok = approver && viewer.ID != r.RequesterID
-		default:
-			ok = approver
+		move := decideMove(r, viewer, approver, to, tol)
+		if move.Refusal != purchases.Allowed {
+			continue
 		}
-		if ok {
-			d.AllowedTransitions = append(d.AllowedTransitions, to)
-			if to == "fulfilled" || to == "reimbursed" {
-				d.MaxSettlementCents = settlementCeiling(viewer, r, tol)
-			}
+		d.AllowedTransitions = append(d.AllowedTransitions, to)
+		if move.MaxCents != nil {
+			d.MaxSettlementCents = move.MaxCents
 		}
 	}
 	return d, nil
 }
 
-// paysOut reports whether moving a request to `to` books or pays out money: settling a
-// purchase or reimbursement, or closing it (which pays a reimbursement). The requester may
-// never make these moves on their own request, whatever their role.
-func paysOut(to string) bool { return to == "fulfilled" || to == "reimbursed" || to == "closed" }
-
-// settlementCeiling is the most a viewer may record as the actual total: purchase approvers
-// get the approved estimate plus the agent tolerance, owners are uncapped (nil).
-func settlementCeiling(viewer *store.User, r *store.Request, tol purchases.Tolerance) *int64 {
-	if viewer.IsOwner {
-		return nil
+// savedRequest is a purchase write's answer: the request, with the moves its officer has now. They
+// may have lost some since they sent it.
+func (c *Ctx) savedRequest(w *store.Queries, r *store.Request) (RequestDetail, error) {
+	cat, err := loadCatalog(c.Context(), w, true)
+	if err != nil {
+		return RequestDetail{}, err
 	}
-	c := purchases.MaxAgentSettlementCents(r.TotalCents, tol)
-	return &c
+	u, err := cat.user(c.User.ID)
+	if err != nil {
+		return RequestDetail{}, err
+	}
+	return requestDetail(c.Context(), w, cat, r, u, c.S.cfg.Tolerance)
+}
+
+func decideMove(r *store.Request, u *store.User, approver bool, to string, tol purchases.Tolerance) purchases.Decision {
+	return purchases.Decide(purchases.Request{Type: r.Type, Status: r.Status, RequesterID: r.RequesterID, TotalCents: r.TotalCents},
+		purchases.Officer{ID: u.ID, Approver: approver, Owner: u.IsOwner}, to, tol)
+}
+
+// moveRefused is the answer to a move that purchases.Decide refuses.
+func moveRefused(why purchases.Refusal, action, from, to string) error {
+	switch why {
+	case purchases.Allowed:
+		return nil
+	case purchases.NotRequester:
+		return forbidden("Only requester may submit")
+	case purchases.NotApprover:
+		return forbidden("Requires permission: " + string(auth.ApprovePurchases))
+	case purchases.OwnApproval:
+		if action == "transition" {
+			return forbidden("Another purchase approver must send your request back")
+		}
+		return forbidden("You cannot approve your own request")
+	case purchases.OwnPayout:
+		return forbidden("Another purchase approver must settle or close your request")
+	}
+	return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", from, to))
 }
 
 // requestSnapshot is the audit image of a request (camelCase, like the v1 rows), and what
