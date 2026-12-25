@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestOwnersRequireOwnershipAndProtectOwnerAccounts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	nonowner := e.as("user-ava")
@@ -26,6 +27,7 @@ func TestOwnersRequireOwnershipAndProtectOwnerAccounts(t *testing.T) {
 }
 
 func TestOwnershipTransferIsAtomicAndFormerOwnerRemainsSignedIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	// Force a failure after both ownership writes: the entire transaction must roll back.
@@ -60,6 +62,7 @@ func TestOwnershipTransferIsAtomicAndFormerOwnerRemainsSignedIn(t *testing.T) {
 }
 
 func TestOwnerCanRemoveCoownerButCannotRemoveLastOwner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	e.mustOK(e.post("/api/admin/owners/user-priya", nil, owner))
@@ -76,6 +79,7 @@ func TestOwnerCanRemoveCoownerButCannotRemoveLastOwner(t *testing.T) {
 }
 
 func TestDeactivationPermissionAppliesToAnyNonOwner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	t.Run("non-owner with permissions", func(t *testing.T) {
 		owner := e.as("user-leadership")

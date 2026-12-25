@@ -12,6 +12,7 @@ import (
 // self-typed profile emails unconfirmed) is listed for Approve sign-in changes, an admin confirms it by
 // saving the same school email, and a verified sign-in with it enrols it.
 func TestRereview151UnconfirmedSchoolEmailIsListedAndConfirmed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	e.exec(`UPDATE users SET school_email='priya@school.edu', access_email=NULL WHERE id='user-priya'`)
@@ -32,6 +33,7 @@ func TestRereview151UnconfirmedSchoolEmailIsListedAndConfirmed(t *testing.T) {
 }
 
 func TestRereview151CaptureEnrolsAnUnconfirmedPersonalEmail(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	e.exec(`UPDATE users SET school_email='riley@school.edu', access_email=NULL WHERE id='user-riley'`)
@@ -44,6 +46,7 @@ func TestRereview151CaptureEnrolsAnUnconfirmedPersonalEmail(t *testing.T) {
 // N2: a profile save never enrols an address, and does not fail because the unconfirmed
 // school email is held by someone else.
 func TestRereview151ProfileSaveNeverEnrols(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	off := e.officer() // user-priya
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"schoolEmail": "held@school.edu"}, e.director()))
@@ -66,6 +69,7 @@ func TestRereview151ProfileSaveNeverEnrols(t *testing.T) {
 // their own school email and choice (an install may have one owner and no other admin);
 // with Access verification on, only to the address they are signed in with.
 func TestRereview151OnlyOwnersChangeTheirOwnSignInAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamIds": []string{"team-coordination"}, "schoolEmail": "lee@school.edu"}, owner)).str("user", "id")
@@ -87,6 +91,7 @@ func TestRereview151OnlyOwnersChangeTheirOwnSignInAddress(t *testing.T) {
 }
 
 func TestRereview151OwnersOwnChangeNeedsProofWhenVerified(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	as := func(email string) actor { return through(e.as("user-leadership"), a.person(email)) }

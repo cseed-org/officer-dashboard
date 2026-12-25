@@ -18,6 +18,7 @@ type accessTransport func(*http.Request) (*http.Response, error)
 func (f accessTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestAccessRecoversFromInitialSigningKeyFetchFailure(t *testing.T) {
+	t.Parallel()
 	signer := newAccessSigner(t)
 	upstream := signer.verifier.client.Transport
 	fetches := 0
@@ -66,6 +67,7 @@ func TestAccessRecoversFromInitialSigningKeyFetchFailure(t *testing.T) {
 }
 
 func TestCancelledRequestDoesNotDelaySigningKeyFetch(t *testing.T) {
+	t.Parallel()
 	signer := newAccessSigner(t)
 	upstream := signer.verifier.client.Transport
 	signer.verifier.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
@@ -86,6 +88,7 @@ func TestCancelledRequestDoesNotDelaySigningKeyFetch(t *testing.T) {
 
 // One request reads the keys; the rest go on with the keys read earlier, and wait only without one.
 func TestAccessKeyRefreshHoldsUpOnlyWhoNeedsIt(t *testing.T) {
+	t.Parallel()
 	signer := newAccessSigner(t)
 	v, upstream := signer.verifier, signer.verifier.client.Transport
 	log := slog.New(slog.DiscardHandler)
@@ -151,6 +154,7 @@ func TestAccessKeyRefreshHoldsUpOnlyWhoNeedsIt(t *testing.T) {
 }
 
 func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) {
+	t.Parallel()
 	signer := newAccessSigner(t)
 	verifier, upstream := signer.verifier, signer.verifier.client.Transport
 	fetches := 0
@@ -245,6 +249,7 @@ func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) 
 }
 
 func TestAccessConfigRejectsPartialAndUntrustedKeyOrigins(t *testing.T) {
+	t.Parallel()
 	for _, config := range [][3]string{{"", "aud", "service"}, {"team.cloudflareaccess.com", "", "service"}, {"team.cloudflareaccess.com", "aud", ""}, {"", "", "service"}, {"https://team.cloudflareaccess.com", "aud", "service"}, {"evil.example", "aud", "service"}, {"team.cloudflareaccess.com.evil.example", "aud", "service"}} {
 		if _, err := NewAccessVerifier(config[0], config[1], config[2]); err == nil {
 			t.Fatal("invalid Access config accepted")
@@ -256,6 +261,7 @@ func TestAccessConfigRejectsPartialAndUntrustedKeyOrigins(t *testing.T) {
 }
 
 func TestOrgCalendarIgnoresLegacySessionRole(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	e.exec(`PRAGMA ignore_check_constraints=ON`)

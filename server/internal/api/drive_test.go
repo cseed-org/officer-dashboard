@@ -96,6 +96,7 @@ func connectDrive(t *testing.T, e *testEnv) actor {
 }
 
 func TestDriveConnectIsOwnerOnlyAndChecksStatePKCEAndScope(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	for _, who := range []string{"user-priya", "user-director"} { // neither has Manage connections
 		a := e.as(who)
@@ -161,6 +162,7 @@ func TestDriveConnectIsOwnerOnlyAndChecksStatePKCEAndScope(t *testing.T) {
 }
 
 func TestDriveConnectWithoutTheDriveScopeIsRejected(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	fake.GrantScope = "openid https://www.googleapis.com/auth/userinfo.email"
 	owner := e.as("user-leadership")
@@ -182,6 +184,7 @@ func TestDriveConnectWithoutTheDriveScopeIsRejected(t *testing.T) {
 // When Google doesn't confirm that it forgot the grant, the disconnect still works here, and
 // the answer and the audit log say so without the token or Google's answer.
 func TestDriveSaysWhenGoogleKeepsTheGrant(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	owner := connectDrive(t, e)
 	fake.Fail = func(r *http.Request) *http.Response {
@@ -216,6 +219,7 @@ func TestDriveSaysWhenGoogleKeepsTheGrant(t *testing.T) {
 }
 
 func TestDriveStatusRootAndDisconnectNeverExposeTokens(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	owner := e.as("user-leadership")
 	st := e.mustOK(e.get("/api/settings/drive/status", owner))
@@ -269,6 +273,7 @@ func putReceipt(t *testing.T, e *testEnv) (requestID string, att reply) {
 }
 
 func TestDriveReceiptsAreStreamedOnlyAfterTheReceiptCheck(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	connectDrive(t, e)
 	id, att := putReceipt(t, e)
@@ -312,6 +317,7 @@ func TestDriveReceiptsAreStreamedOnlyAfterTheReceiptCheck(t *testing.T) {
 }
 
 func TestEventDesignUploadsGoUnderTheEventFolder(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	connectDrive(t, e)
 	priya := e.officer()
@@ -340,6 +346,7 @@ func TestEventDesignUploadsGoUnderTheEventFolder(t *testing.T) {
 }
 
 func TestAFullDriveRefusesTheUploadWith507AndAlertsOnce(t *testing.T) {
+	t.Parallel()
 	e, fake, alerts := driveEnv(t)
 	connectDrive(t, e)
 	fake.Fail = drivefake.Times(99, func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/upload/") },
@@ -359,6 +366,7 @@ func TestAFullDriveRefusesTheUploadWith507AndAlertsOnce(t *testing.T) {
 }
 
 func TestARevokedGrantDisconnectsAlertsAndAnswers503(t *testing.T) {
+	t.Parallel()
 	e, fake, alerts := driveEnv(t)
 	owner := connectDrive(t, e)
 	// The access token has expired and Google refuses the refresh token.
@@ -387,6 +395,7 @@ func TestARevokedGrantDisconnectsAlertsAndAnswers503(t *testing.T) {
 }
 
 func TestWithoutAConnectionUploadsAnswer503AndDownloadsOfAnotherBackendAreRefused(t *testing.T) {
+	t.Parallel()
 	e, _, _ := driveEnv(t)
 	_, att := putReceipt(t, e)
 	if att.Status != 503 || att.str("error", "code") != "not_configured" {
@@ -403,6 +412,7 @@ func TestWithoutAConnectionUploadsAnswer503AndDownloadsOfAnotherBackendAreRefuse
 }
 
 func TestADownloadWithoutItsStorageNamesTheFix(t *testing.T) {
+	t.Parallel()
 	for _, u := range uploads {
 		t.Run(u.create, func(t *testing.T) {
 			e, _, _ := driveEnv(t)
@@ -437,6 +447,7 @@ func TestADownloadWithoutItsStorageNamesTheFix(t *testing.T) {
 }
 
 func TestTheDailyQuotaCheckAlertsAtSeventyPercent(t *testing.T) {
+	t.Parallel()
 	e, fake, alerts := driveEnv(t)
 	e.srv.cfg.DriveQuotaBytes = 10_000
 	connectDrive(t, e)
@@ -451,6 +462,7 @@ func TestTheDailyQuotaCheckAlertsAtSeventyPercent(t *testing.T) {
 }
 
 func TestDriveStatusServesCachedUsageUntilRefreshedOrADayOld(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	owner := connectDrive(t, e) // the root PUT's status measured once
 	fake.Add(drivefake.File{Name: "a.pdf", Body: make([]byte, 500)})
@@ -484,6 +496,7 @@ func TestDriveStatusServesCachedUsageUntilRefreshedOrADayOld(t *testing.T) {
 }
 
 func TestDeletedDesignRequestsTrashTheirDriveFilesOrAuditThem(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	owner := connectDrive(t, e)
 	priya := e.officer()
@@ -512,6 +525,7 @@ func TestDeletedDesignRequestsTrashTheirDriveFilesOrAuditThem(t *testing.T) {
 }
 
 func TestADisconnectedAccountsFilesAreTrashedThroughTheServiceAccountFallback(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	_, acct := newServiceAccount(t)
 	sa, err := files.NewDrive(acct, driveRootID, fake)
@@ -535,6 +549,7 @@ func TestADisconnectedAccountsFilesAreTrashedThroughTheServiceAccountFallback(t 
 }
 
 func TestAServiceAccountsFilesAreTrashedAfterAnotherAccountIsConnected(t *testing.T) {
+	t.Parallel()
 	e, _, _ := driveEnv(t)
 	_, acct := newServiceAccount(t)
 	old := drivefake.New()
@@ -583,6 +598,7 @@ func newServiceAccount(t *testing.T) (*rsa.PrivateKey, string) {
 }
 
 func TestFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
+	t.Parallel()
 	for _, u := range uploads {
 		t.Run(u.create, func(t *testing.T) {
 			e, fake, _ := driveEnv(t)
@@ -607,6 +623,7 @@ func TestFilesOfAnEarlierStorageDownloadWhileItIsSetUp(t *testing.T) {
 }
 
 func TestFilesOfTheServiceAccountDownloadAfterAnAccountIsConnected(t *testing.T) {
+	t.Parallel()
 	_, acct := newServiceAccount(t)
 	serviceAccount := func(fake *drivefake.Fake) files.Store {
 		d, err := files.NewDrive(acct, fake.RootID, fake)
@@ -643,6 +660,7 @@ func TestFilesOfTheServiceAccountDownloadAfterAnAccountIsConnected(t *testing.T)
 }
 
 func TestARefusedUploadIsRemovedFromTheStorageThatTookIt(t *testing.T) {
+	t.Parallel()
 	_, acct := newServiceAccount(t)
 	for _, u := range uploads {
 		for _, storage := range []string{"local disk", "service account"} {

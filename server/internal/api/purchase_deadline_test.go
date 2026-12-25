@@ -10,6 +10,7 @@ import (
 // Deadlines are date-only: "today" is the officer's effective wall-clock date, so the
 // same instant allows or rejects a date depending on the time zone in Settings.
 func TestPurchaseDeadlineCreateRejectsPastDatesInOfficerTimezone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	// 05:00Z on Nov 1 is still Oct 31 in Los Angeles but already Nov 1 in Tokyo.
@@ -38,6 +39,7 @@ func TestPurchaseDeadlineCreateRejectsPastDatesInOfficerTimezone(t *testing.T) {
 }
 
 func TestPurchaseDeadlineEditFollowsDraftPermissionsAndIsAudited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	id := e.mustOK(e.post("/api/requests", with(purchase, "neededBy", "2026-11-20"), who)).str("request", "id")
@@ -72,6 +74,7 @@ func TestPurchaseDeadlineEditFollowsDraftPermissionsAndIsAudited(t *testing.T) {
 }
 
 func TestPurchaseRequestListSortsByDeadline(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	for _, d := range []string{"2026-12-05", "2026-11-02", "2026-11-02"} {
@@ -119,6 +122,7 @@ func TestPurchaseRequestListSortsByDeadline(t *testing.T) {
 }
 
 func TestPurchaseDeadlineCalendarSource(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya, marcus, director := e.officer(), e.as("user-marcus"), e.director()
 	mk := func(who actor, title, date string, submit bool) string {

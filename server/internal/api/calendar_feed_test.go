@@ -8,6 +8,7 @@ import (
 )
 
 func TestCalendarFeedRangesSourcesAndTimezones(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	// Fall-back day in LA is 25 hours: both 01:30 occurrences belong to Nov 1.
@@ -66,6 +67,7 @@ func TestCalendarFeedRangesSourcesAndTimezones(t *testing.T) {
 }
 
 func TestCalendarFeedSpringForwardAndExclusiveEnd(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	for i, stamp := range []string{"2027-03-14T00:00:00-08:00", "2027-03-14T23:59:00-07:00", "2027-03-15T00:00:00-07:00"} {
@@ -83,6 +85,7 @@ func TestCalendarFeedSpringForwardAndExclusiveEnd(t *testing.T) {
 }
 
 func TestCalendarWidgetSettingsArePrivateAndValidated(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := map[string]any{"view": "month", "colourBy": "type", "showWeekends": false, "events": false, "design": true}
 	e.mustOK(e.do("PUT", "/api/me/calendar-widget", body, e.officer()))

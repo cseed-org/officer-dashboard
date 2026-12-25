@@ -89,6 +89,7 @@ func removeZelda(t *testing.T, e *testEnv, days int) {
 // Her father uses a family address she once registered with. His visit is his, however long ago
 // she was removed, and her own rows don't read as somebody else's.
 func TestMemberDeleteLeavesSomeoneElseUnderAnOldAddress(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"a member", "removed", "30 days"} {
 		for _, how := range []string{"changed on Luma", "taken off the record"} {
 			t.Run(mode+"/"+how, func(t *testing.T) {
@@ -130,6 +131,7 @@ func TestMemberDeleteLeavesSomeoneElseUnderAnOldAddress(t *testing.T) {
 // When the copy goes, only rows with her name or none are filed under her: the names on those are
 // all that says who she is afterwards.
 func TestMemberExpiryFilesOnlyTheirOwnNames(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@uw.example,approved,2026-10-11T02:00:00Z\n")
@@ -160,6 +162,7 @@ func TestMemberExpiryFilesOnlyTheirOwnNames(t *testing.T) {
 
 // A guest list that a removed member's visit is on stays known by its email, whoever's name it has.
 func TestMemberDeleteNamesOwnAddressAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Z. Quill,zelda@uw.example,approved,\n")
@@ -169,6 +172,7 @@ func TestMemberDeleteNamesOwnAddressAfterThirtyDays(t *testing.T) {
 
 // An address an officer once confirmed doesn't say whose a later guest is either.
 func TestMemberDeleteConfirmedAddressAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zal@mail.example,approved,\n")
@@ -186,6 +190,7 @@ func TestMemberDeleteConfirmedAddressAfterThirtyDays(t *testing.T) {
 // Somebody took another Zelda for her, and it was undone. Whatever happens to her afterwards, the
 // other one keeps their visits.
 func TestMemberDeleteAfterUndoItsThem(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"a member", "removed", "30 days"} {
 		t.Run(mode, func(t *testing.T) {
 			e := newEnv(t)
@@ -222,6 +227,7 @@ func TestMemberDeleteAfterUndoItsThem(t *testing.T) {
 
 // Their record has no name, so no name on a row can be called a different one.
 func TestMemberDeleteMarksNoNameWithoutOneToCompare(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	d1.exec(`UPDATE People SET first_name='', last_name='', preferred_name=NULL WHERE person_id='m-zelda'`)
@@ -236,6 +242,7 @@ func TestMemberDeleteMarksNoNameWithoutOneToCompare(t *testing.T) {
 // Her old address becomes somebody else's after the 30 days. Her visit doesn't become his with it,
 // and Delete still finds it.
 func TestMemberExpiredRowsStayWhenTheAddressMoves(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@uw.example,approved,\n")
@@ -250,6 +257,7 @@ func TestMemberExpiredRowsStayWhenTheAddressMoves(t *testing.T) {
 
 // Someone removed long ago shares her address, and nobody knows any more what they were called.
 func TestMemberDeleteSharedWithANameNobodyKnows(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	d1.exec(`UPDATE People SET personal_email='flat@mail.example' WHERE person_id IN ('m-zelda','m-ben')`)
@@ -263,6 +271,7 @@ func TestMemberDeleteSharedWithANameNobodyKnows(t *testing.T) {
 }
 
 func TestMemberDeleteNeedsTheListItShowed(t *testing.T) {
+	t.Parallel()
 	body := map[string]any{"confirmName": "Zelda Quillfeather"}
 	setup := func(t *testing.T) (*testEnv, *fakeD1) {
 		e := newEnv(t)
@@ -391,6 +400,7 @@ func TestMemberDeleteNeedsTheListItShowed(t *testing.T) {
 
 // Wherever their name stays, the page says so before Delete, and the answer says it after.
 func TestMemberDeleteSaysWhereTheirNameStays(t *testing.T) {
+	t.Parallel()
 	waiting := []string{"lumaEventId", "evt-copy", "eventName", "Evening 10", "eventStartsAt", "2026-10-10T18:00:00-07:00"}
 	for _, tc := range []struct {
 		name, email, want string
@@ -459,6 +469,7 @@ func TestMemberDeleteSaysWhereTheirNameStays(t *testing.T) {
 // Two members' addresses changed places in D1. Ben's checked-in visit is under hers now, with his
 // name on it: it stays, and the list says so.
 func TestMemberDeleteKeepsARowNamedAfterAnotherMember(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	swap := func(zelda, ben string) {
@@ -488,6 +499,7 @@ func TestMemberDeleteKeepsARowNamedAfterAnotherMember(t *testing.T) {
 // An address two members share: the row says who it is. Hers go, Ben's are his, and a third
 // person's stays but isn't put in his history, then or at the next sync.
 func TestMemberDeleteUnderASharedAddress(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"a member", "removed", "30 days"} {
 		for _, whose := range []string{"nobody's", "his", "hers"} {
 			t.Run(mode+"/"+whose, func(t *testing.T) {
@@ -561,6 +573,7 @@ func TestMemberDeleteUnderASharedAddress(t *testing.T) {
 // Once Zelda is deleted, the address is Ben's alone. Delete knew that Grace isn't Ben, so deleting
 // him later leaves her visit, and everything else with her name under that address, and says so.
 func TestMemberDeleteKeepsWhoWasSetApart(t *testing.T) {
+	t.Parallel()
 	for _, days := range []int{0, 31} {
 		t.Run(fmt.Sprint(days, " days"), func(t *testing.T) {
 			e := newEnv(t)
@@ -599,6 +612,7 @@ func TestMemberDeleteKeepsWhoWasSetApart(t *testing.T) {
 
 // "Left as they are" names everybody whose rows stay under an address.
 func TestMemberDeleteNamesWhoStays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	d1.exec(`UPDATE People SET personal_email='flat@mail.example' WHERE person_id IN ('m-zelda','m-ben')`)
@@ -617,6 +631,7 @@ func TestMemberDeleteNamesWhoStays(t *testing.T) {
 // Long after Zelda was removed, Luma has Paul on her registration, with his own address. It is
 // his now: Delete leaves it, and the event shows his name.
 func TestMemberExpiredRegistrationPassedOn(t *testing.T) {
+	t.Parallel()
 	const paul = "Paul Moss,paul@mail.example,approved,2026-10-11T02:00:00Z\n"
 	for _, tc := range []struct{ name, before, after, filed string }{
 		{"hers alone", "gst-1,Zelda Quillfeather,zelda@home.example,approved,\n", "gst-1," + paul, ""},
@@ -662,6 +677,7 @@ func TestMemberExpiredRegistrationPassedOn(t *testing.T) {
 
 // Before the 30 days are over Undo can still bring her back, so the visit stays hers as it always did.
 func TestMemberRemovedRegistrationPassedOn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@home.example,approved,\n")
@@ -675,6 +691,7 @@ func TestMemberRemovedRegistrationPassedOn(t *testing.T) {
 
 // A person who registers again under a new ID, long after being removed, gets their visits back.
 func TestMemberExpiredHistoryFollowsThePerson(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Zee Quillfeather,zelda@uw.example,approved,2026-10-11T02:00:00Z\n")
@@ -688,6 +705,7 @@ func TestMemberExpiredHistoryFollowsThePerson(t *testing.T) {
 
 // A survey answer has a line of its own, also beside a guest row with the same email.
 func TestMemberDeleteListsSurveyAnswers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	event := e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@uw.example,approved,\n")
@@ -700,6 +718,7 @@ func TestMemberDeleteListsSurveyAnswers(t *testing.T) {
 
 // The way out the dialog names: take the email off the record, then delete.
 func TestMemberDeleteAfterTakingAnEmailOff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	e.lumaEvent(10, "gst-1,Grace Okafor,zelda@home.example,approved,2026-10-11T02:00:00Z\ngst-2,Zelda Quillfeather,zelda@uw.example,approved,\n")
@@ -744,6 +763,7 @@ func (e *testEnv) places() []place {
 // Random histories of two members and two strangers who share addresses, with something changing
 // between the list and Delete. MEMBER_DELETE_SEEDS runs more of them.
 func TestMemberDeleteRandomHistories(t *testing.T) {
+	t.Parallel()
 	seeds := 24
 	if n, err := strconv.Atoi(os.Getenv("MEMBER_DELETE_SEEDS")); err == nil {
 		seeds = n

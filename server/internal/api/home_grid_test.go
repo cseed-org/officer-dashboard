@@ -9,6 +9,7 @@ import (
 // V0.4 Home block grid: W×H sizes round-trip, the default is block-sized, and V0.3 S/M/L
 // layouts stay readable and writable so the web client can migrate them.
 func TestHomeGridBlockSizes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	def := e.mustOK(e.get("/api/me/prefs", e.officer()))
 	if !strings.Contains(string(def.Raw), `{"id":"kpi-upcoming","size":"1x1"}`) || strings.Contains(string(def.Raw), `"kpis"`) {
@@ -34,6 +35,7 @@ func TestHomeGridBlockSizes(t *testing.T) {
 }
 
 func TestDashboardTutorialAndLinks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	initial := e.mustOK(e.get("/api/me/prefs", e.officer()))
 	if !strings.Contains(string(initial.Raw), `"dashboardTutorialSeen":false`) || !strings.Contains(string(initial.Raw), `"id":"links","size":"2x1"`) {
@@ -76,6 +78,7 @@ func TestDashboardTutorialAndLinks(t *testing.T) {
 }
 
 func TestPrivateClubLinksAreExplicitSettings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	initial := e.mustOK(e.get("/api/club/settings", e.officer()))
 	if initial.str("notionUrl") != "" || initial.str("driveUrl") != "" {
@@ -97,6 +100,7 @@ func TestPrivateClubLinksAreExplicitSettings(t *testing.T) {
 }
 
 func TestSidebarWidthPref(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if got := e.mustOK(e.get("/api/me/prefs", e.officer())); !strings.Contains(string(got.Raw), `"sidebarWidth":0`) {
 		t.Fatal("default width", string(got.Raw))

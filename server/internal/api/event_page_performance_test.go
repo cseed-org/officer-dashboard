@@ -15,6 +15,7 @@ import (
 )
 
 func TestEventListDTOParityWithReferenceCatalog(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	q := e.db.Read()
@@ -42,6 +43,7 @@ func TestEventListDTOParityWithReferenceCatalog(t *testing.T) {
 }
 
 func TestEventSQLPageParityAcrossOffsetsAndDST(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	who := e.officer()

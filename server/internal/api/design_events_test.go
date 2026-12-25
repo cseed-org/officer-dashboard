@@ -22,6 +22,7 @@ func upcomingByID(r reply) map[string]map[string]any {
 // The Design page's rail: events being planned in the next six weeks, each with a design
 // indicator derived from design_need and the linked requests.
 func TestDesignUpcomingEvents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya, ava, designer := e.officer(), e.as("user-ava"), e.as("user-riley")
 
@@ -97,6 +98,7 @@ func TestDesignUpcomingEvents(t *testing.T) {
 // The board shows six delivered requests per event; the answer to a saved need has them all,
 // and only the event's own.
 func TestDesignNeedAnswerListsEveryRequestOfTheEvent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -128,6 +130,7 @@ func TestDesignNeedAnswerListsEveryRequestOfTheEvent(t *testing.T) {
 // Home's Upcoming tile counts what is on the calendar: drafts and cancelled events are left out,
 // as on the Events page.
 func TestOverviewUpcomingSkipsDraftsAndCancelled(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	count := func() float64 {

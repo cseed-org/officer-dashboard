@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildspaceHistoryPagesBoundBodiesAndRetainSignals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -93,6 +94,7 @@ func TestBuildspaceHistoryPagesBoundBodiesAndRetainSignals(t *testing.T) {
 }
 
 func TestBuildspaceLastActivitySurvivesHistoryPaging(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	person := "quiet-person"
@@ -154,6 +156,7 @@ func TestBuildspaceLastActivitySurvivesHistoryPaging(t *testing.T) {
 }
 
 func TestBuilderPreloadedRegisterNeedsNoQueries(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	q := e.db.Read()
@@ -180,6 +183,7 @@ func TestBuilderPreloadedRegisterNeedsNoQueries(t *testing.T) {
 }
 
 func TestPrivateWeeklyCompletionSurvivesPortalHistoryFilter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	person := "bs-person-01"
@@ -196,6 +200,7 @@ func TestPrivateWeeklyCompletionSurvivesPortalHistoryFilter(t *testing.T) {
 }
 
 func TestOnboardingHasNoOtherProjectsHistoryCursor(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	e.exec(`UPDATE buildspace_launchpad_accounts SET person_id=NULL,onboarded_at=NULL WHERE id='lp-account-alex'`)

@@ -13,6 +13,7 @@ import (
 )
 
 func TestParseAccessMode(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]cloudflare.AccessMode{
 		"": cloudflare.AccessEnforce, "  ": cloudflare.AccessEnforce, "enforce": cloudflare.AccessEnforce,
 		"report": cloudflare.AccessReport, " Report ": cloudflare.AccessReport, "OFF": cloudflare.AccessOff,
@@ -31,6 +32,7 @@ func TestParseAccessMode(t *testing.T) {
 // Off ignores the three settings entirely, even a partial or malformed set, so a key that
 // `scripts/setup apply` writes back cannot turn verification on.
 func TestAccessModeOffIgnoresTheSettings(t *testing.T) {
+	t.Parallel()
 	for _, config := range [][3]string{{"test-team.cloudflareaccess.com", "aud", "service"}, {"team.cloudflareaccess.com", "", "service"}, {"evil.example", "aud", "aud"}, {"", "", ""}} {
 		v, err := NewAccessVerifierMode(cloudflare.AccessOff, config[0], config[1], config[2])
 		if v != nil || err != nil {
@@ -47,6 +49,7 @@ func TestAccessModeOffIgnoresTheSettings(t *testing.T) {
 
 // Enforce and report validate the settings exactly as before; enforce is NewAccessVerifier.
 func TestAccessModeEnforceAndReportValidateTheSettings(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []cloudflare.AccessMode{cloudflare.AccessEnforce, cloudflare.AccessReport} {
 		if _, err := NewAccessVerifierMode(mode, "team.cloudflareaccess.com", "", "service"); err == nil {
 			t.Errorf("%s accepted a partial set", mode)
@@ -76,6 +79,7 @@ func TestAccessModeEnforceAndReportValidateTheSettings(t *testing.T) {
 // mode=report, but lets the request through. A valid assertion's email is still captured;
 // a refused one's never is.
 func TestAccessReportModeLogsRefusalsButRefusesNothing(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	a.verifier.mode = cloudflare.AccessReport
 	var logs bytes.Buffer
@@ -147,6 +151,7 @@ func TestAccessReportModeLogsRefusalsButRefusesNothing(t *testing.T) {
 
 // Enforce is unchanged: the same refusal is a 401, logged with mode=enforce.
 func TestAccessEnforceModeStillRefuses(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	var logs bytes.Buffer
 	e := newEnv(t, func(c *Config) {
@@ -168,6 +173,7 @@ func TestAccessEnforceModeStillRefuses(t *testing.T) {
 // (orgSetupSignInEmailPut), and an owner may change their own sign-in email to an address
 // no assertion proved (userEmailPatch). Enforce refuses both.
 func TestReportModeEmailRulesBehaveAsOff(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []cloudflare.AccessMode{cloudflare.AccessReport, cloudflare.AccessEnforce} {
 		t.Run(string(mode), func(t *testing.T) {
 			a := newAccessSigner(t)

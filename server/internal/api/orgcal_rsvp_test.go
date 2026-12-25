@@ -12,6 +12,7 @@ import (
 // Guests' answers come back from Google and are never overwritten by a dashboard write.
 
 func TestOrgRSVPRoundTripRefreshesTheGuestList(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
@@ -49,6 +50,7 @@ func TestOrgRSVPRoundTripRefreshesTheGuestList(t *testing.T) {
 
 // The bug this design fixes: an answer given after the last pull must survive an edit.
 func TestOrgRSVPEditKeepsAnAnswerGivenSinceTheLastPull(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -72,6 +74,7 @@ func TestOrgRSVPEditKeepsAnAnswerGivenSinceTheLastPull(t *testing.T) {
 }
 
 func TestOrgRSVPAnswerBetweenReadAndWriteRetries(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -103,6 +106,7 @@ func TestOrgRSVPAnswerBetweenReadAndWriteRetries(t *testing.T) {
 // An edit made in Google while only a guest list refresh is queued is kept, whether the pull or
 // the refresh meets it first, and the refresh emails nobody.
 func TestOrgRSVPRefreshKeepsAnEditMadeInGoogle(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		// between runs after the edit in Google, before the refresh is due.
@@ -161,6 +165,7 @@ func TestOrgRSVPRefreshKeepsAnEditMadeInGoogle(t *testing.T) {
 
 // A meeting cancelled in Google while a refresh is queued stays cancelled.
 func TestOrgRSVPRefreshDoesNotReviveADeletedMeeting(t *testing.T) {
+	t.Parallel()
 	for _, pullFirst := range []bool{true, false} {
 		e, f := orgGoogleEnv(t)
 		id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
@@ -187,6 +192,7 @@ func TestOrgRSVPRefreshDoesNotReviveADeletedMeeting(t *testing.T) {
 
 // A dashboard edit still wins over an edit made in Google before it was sent.
 func TestOrgRSVPDashboardEditStillWinsOverGoogle(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -219,6 +225,7 @@ func refreshQueued(t *testing.T) (*testEnv, *orgFake, string, string) {
 // The first pass after a start checks every meeting's guest list and makes every job due: an
 // edit or deletion made in Google since the last pull is still kept.
 func TestOrgRSVPRefreshOverARestart(t *testing.T) {
+	t.Parallel()
 	restart := func(e *testEnv) {
 		e.exec(`UPDATE org_cal_outbox SET next_attempt_at=0`)
 		e.srv.orgInvitesChecked, e.srv.orgNextPull = false, time.Time{}
@@ -251,6 +258,7 @@ func TestOrgRSVPRefreshOverARestart(t *testing.T) {
 
 // A full resync that no longer lists the meeting drops its refresh: nothing is deleted in Google.
 func TestOrgRSVPRefreshEndsWithAFullResync(t *testing.T) {
+	t.Parallel()
 	e, f, id, gid := refreshQueued(t)
 	f.mu.Lock()
 	f.events["internal"] = nil
@@ -270,6 +278,7 @@ func TestOrgRSVPRefreshEndsWithAFullResync(t *testing.T) {
 // A row without an etag has nothing to compare Google's copy with: its refresh is sent, it
 // doesn't wait for a pull.
 func TestOrgRSVPRefreshWithoutAnEtagIsSent(t *testing.T) {
+	t.Parallel()
 	e, f, id, gid := refreshQueued(t)
 	e.exec(`UPDATE org_cal_events SET google_etag=NULL WHERE id=?`, id)
 	e.srv.orgNextPull = e.clock.Add(time.Hour)
@@ -281,6 +290,7 @@ func TestOrgRSVPRefreshWithoutAnEtagIsSent(t *testing.T) {
 
 // Repairing a locked calendar's copy is no guest list refresh, also when one was queued before.
 func TestOrgRepairIsNoRefresh(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	id := "event-" + e.newEvent("Demo night")
 	e.srv.WaitBackground()
@@ -305,6 +315,7 @@ func TestOrgRepairIsNoRefresh(t *testing.T) {
 
 // Someone who joins the team while a refresh waits is invited, and the team stays invited.
 func TestOrgRSVPRefreshDoesNotHoldBackTheRoster(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
 	e.exec(`DELETE FROM officer_subteams WHERE subteam_id=? AND user_id<>'user-priya'`, team)
@@ -332,6 +343,7 @@ func TestOrgRSVPRefreshDoesNotHoldBackTheRoster(t *testing.T) {
 // Another Google account gets every meeting anew: one that had a refresh queued is no refresh
 // any more, so a failed insert keeps it.
 func TestOrgRSVPRefreshOverAnAccountChange(t *testing.T) {
+	t.Parallel()
 	e, f, id, _ := refreshQueued(t)
 	if err := e.db.Write(t.Context(), func(q *store.Queries) error { return q.ResetOrgGoogle(t.Context()) }); err != nil {
 		t.Fatal(err)

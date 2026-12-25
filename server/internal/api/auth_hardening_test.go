@@ -11,6 +11,7 @@ import (
 // F1: over https the short-lived OAuth cookies are __Host- prefixed so a sibling subdomain
 // or a plain-http attacker cannot plant them; on http://localhost they keep the plain names.
 func TestRT_OAuthTempCookiesHostPrefixedOverHTTPS(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		secure bool
@@ -43,6 +44,7 @@ func TestRT_OAuthTempCookiesHostPrefixedOverHTTPS(t *testing.T) {
 
 // F1: the callback reads and clears the prefixed names, and ignores a planted plain-named state.
 func TestRT_CallbackUsesHostPrefixedTempCookies(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
 	e.srv.secure = true
 	cs, state := startLogin(t, e, "/")
@@ -71,6 +73,7 @@ func TestRT_CallbackUsesHostPrefixedTempCookies(t *testing.T) {
 
 // F3: an officer never reaches admin data through non-canonical paths.
 func TestRT_PathTricks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	paths := []string{
@@ -99,6 +102,7 @@ func TestRT_PathTricks(t *testing.T) {
 
 // F3: withAuth refuses or redirects a non-canonical API path; no handler runs.
 func TestRT_NonCanonicalAPIPathsNeverReachHandlers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, p := range []string{"//api/admin/users", "/./api/admin/users"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch} {
@@ -111,6 +115,7 @@ func TestRT_NonCanonicalAPIPathsNeverReachHandlers(t *testing.T) {
 }
 
 func TestWithAuthRejectsNonCanonicalAPIPathsBeforeRouting(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	h := e.srv.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -129,6 +134,7 @@ func TestWithAuthRejectsNonCanonicalAPIPathsBeforeRouting(t *testing.T) {
 }
 
 func TestCleanPathCanonicalizes(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"/api//admin/users":     "/api/admin/users",
 		"/api/./admin/users":    "/api/admin/users",

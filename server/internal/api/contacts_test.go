@@ -7,6 +7,7 @@ import (
 )
 
 func TestContactLifecycleAndOutreach(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "anonymous", e.get("/api/contacts", actor{}), 401)
 	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "org": "Climate Lab", "type": "both", "topics": []string{"Climate tech", " climate TECH ", "R&D"}, "notes": "General context"}, e.officer()))
@@ -78,6 +79,7 @@ func TestContactLifecycleAndOutreach(t *testing.T) {
 }
 
 func TestContactSpeakingHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Spoken contact", "type": "speaker", "hasSpokenForUs": true}, e.officer()))
 	var v struct {
@@ -129,6 +131,7 @@ func TestContactSpeakingHistory(t *testing.T) {
 }
 
 func TestLegacySpeakersRedirect(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, path := range []string{"/speakers?id=contact-1", "/speakers/?id=contact-1"} {
 		r := e.get(path, e.officer())
@@ -140,6 +143,7 @@ func TestLegacySpeakersRedirect(t *testing.T) {
 }
 
 func TestContactClubSupportFlagAndFilter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	post := func(name string, extra map[string]any) string {
 		b := map[string]any{"name": name, "type": "mentor"}
@@ -187,6 +191,7 @@ func contactRows(e *testEnv, contactID, accountID string) int64 {
 }
 
 func TestContactDeleteWithPortalAccountNeedsManageLaunchpad(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id, account := mentorWithAccount(t, e, "Mira Mentor", "discord-mira")
 	deletions := `SELECT count(*) FROM audit_log WHERE entity_id IN (?,?) AND action LIKE '%.deleted'`
@@ -232,6 +237,7 @@ func TestContactDeleteWithPortalAccountNeedsManageLaunchpad(t *testing.T) {
 
 // Roster settings alone are no account: they go with the contact, whoever deletes it.
 func TestContactDeleteWithoutPortalAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Omar Mentor", "type": "mentor"}, e.officer())).str("contact", "id")
 	e.mustOK(e.do("PUT", contactMentors+id+"/settings", map[string]any{"available": false, "maxProjects": nil}, e.director()))

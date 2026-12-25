@@ -22,6 +22,7 @@ func sessionFrom(e *testEnv, r reply) actor {
 }
 
 func TestDevLoginNeedsTheDevBuildAndDEV_AUTH(t *testing.T) {
+	t.Parallel()
 	if !DevBuild {
 		t.Fatal("DevBuild must be true with -tags dev")
 	}
@@ -52,6 +53,7 @@ func TestDevLoginNeedsTheDevBuildAndDEV_AUTH(t *testing.T) {
 // A GET never signs anyone in: a link (or an <img> on another site) only shows a
 // confirmation page whose button posts the form.
 func TestDevLoginGETOnlyConfirms(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed)
 	r := e.get("/auth/dev?as=officer&key="+testDevKey+"&next=/events", anon)
 	if r.Status != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
@@ -85,6 +87,7 @@ func keyed(c *Config) { c.DevAuth, c.DevAuthKey = true, testDevKey }
 // exactly like a release build (no cookies, no session, no hint), and there is no
 // remembered-key cookie any more.
 func TestDevLoginKeyRequiredEveryTime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed)
 	for _, f := range []url.Values{
 		{"as": {"director"}},
@@ -124,6 +127,7 @@ func TestDevLoginKeyRequiredEveryTime(t *testing.T) {
 
 // Login CSRF: another site cannot post the form to sign a visitor in as someone else.
 func TestDevLoginRefusesCrossSitePosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed)
 	form := url.Values{"as": {"director"}, "key": {testDevKey}}
 	for _, h := range []map[string]string{
@@ -150,6 +154,7 @@ func mapKeys(m map[string]string) []string {
 // ?discord= signs in as a Discord account the way /auth/callback would, but never as an
 // owner: that keeps needing real Discord sign-in.
 func TestDevLoginByDiscordCannotTargetLeadership(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed)
 	for _, id := range []string{"100000000000000005"} { // user-leadership, the owner
 		r := e.devPost(url.Values{"discord": {id}, "key": {testDevKey}}, anon)
@@ -168,6 +173,7 @@ func TestDevLoginByDiscordCannotTargetLeadership(t *testing.T) {
 }
 
 func TestDevCookieSecureOverHTTPS(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed, func(c *Config) { c.AppURL = "https://dash.example.org" })
 	r := e.do("POST", "/auth/dev", url.Values{"as": {"officer"}, "key": {testDevKey}}, actor{headers: map[string]string{"Origin": "https://dash.example.org"}})
 	s := cookieNamed(setCookies(r), "__Host-cseed_session")
@@ -177,6 +183,7 @@ func TestDevCookieSecureOverHTTPS(t *testing.T) {
 }
 
 func TestDevInfo(t *testing.T) {
+	t.Parallel()
 	type info struct{ enabled, keyRequired, authorized bool }
 	read := func(r reply) info {
 		b := func(k string) bool { v, _ := r.at(k).(bool); return v }
@@ -210,6 +217,7 @@ func TestDevInfo(t *testing.T) {
 
 // The coordinator fixture selects a non-owner with team permissions and cannot target an owner.
 func TestDevLoginNeverSignsInAsAnOwner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, keyed)
 	form := url.Values{"as": {"coordinator"}, "key": {testDevKey}}
 	first := e.devPost(form, anon)
@@ -236,6 +244,7 @@ func TestDevLoginNeverSignsInAsAnOwner(t *testing.T) {
 // startup check confines to loopback) may sign in with as=owner. A keyed, shared test
 // deployment never can.
 func TestDevLoginAsOwnerOnlyOnALocalUnkeyedServer(t *testing.T) {
+	t.Parallel()
 	local := newEnv(t, func(c *Config) { c.DevAuth = true })
 	r := local.devPost(url.Values{"as": {"owner"}}, anon)
 	if r.Status != 303 {
@@ -256,6 +265,7 @@ func TestDevLoginAsOwnerOnlyOnALocalUnkeyedServer(t *testing.T) {
 // has no name, and its owner lands on /org-setup. Like
 // as=owner itself, it is refused on a keyed (shared) server, and nobody else can ask for it.
 func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })
 	if r := e.devPost(url.Values{"as": {"coordinator"}, "orgsetup": {"reset"}}, anon); r.Header.Get("Location") != "/" {
 		t.Fatalf("coordinator reset setup: → %s", r.Header.Get("Location"))

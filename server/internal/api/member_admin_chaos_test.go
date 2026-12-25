@@ -19,6 +19,7 @@ import (
 // only has late writes between Remove and Undo, which is where the rare losses were. Each seed runs
 // with the two membership tables alone, and with the tables around them (linkTables).
 func TestMemberRandomFailuresLoseNothing(t *testing.T) {
+	t.Parallel()
 	seeds := 60
 	if testing.Short() {
 		seeds = 10

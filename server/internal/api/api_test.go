@@ -14,6 +14,7 @@ import (
 )
 
 func TestEnforcesPermissionsValidatesInputsAndProtectsTheLastOwner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "officer on admin API", e.get("/api/admin/users", e.officer()), 403)
 	expectStatus(t, "officer approving", e.post("/api/requests/nope/approve", map[string]any{}, e.officer()), 403)
@@ -36,6 +37,7 @@ func TestEnforcesPermissionsValidatesInputsAndProtectsTheLastOwner(t *testing.T)
 }
 
 func TestSettlesActualCostLinksJournalReleasesEncumbranceAndForbidsRepeatSettlement(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	made := e.mustOK(e.post("/api/requests", purchase, e.officer()))
 	id := made.str("request", "id")
@@ -72,6 +74,7 @@ func TestSettlesActualCostLinksJournalReleasesEncumbranceAndForbidsRepeatSettlem
 }
 
 func TestForbidsSelfApprovalAndDraftEditsAfterSubmission(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	made := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.director()))
 	id := made.str("request", "id")
@@ -85,6 +88,7 @@ func TestForbidsSelfApprovalAndDraftEditsAfterSubmission(t *testing.T) {
 }
 
 func TestHashesAndRevokesScopedTokensIngestsIdempotentlyAndClaimsJobsExclusively(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "test", "scopes": []string{"ingest:luma", "agent:jobs"}}, e.director()))
 	token := issued.str("plaintext")
@@ -138,6 +142,7 @@ func findJob(r reply, requestID string) string {
 }
 
 func TestReadModelsAreContractShapedAndReportsTieTogether(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, p := range []string{"/api/lookups", "/api/overview", "/api/events", "/api/requests", "/api/finance/summary", "/api/finance/budgets", "/api/finance/periods", "/api/finance/accounts", "/api/admin/users", "/api/admin/tokens", "/api/admin/audit"} {
 		if r := e.get(p, e.director()); r.Status != 200 {
@@ -185,6 +190,7 @@ func TestReadModelsAreContractShapedAndReportsTieTogether(t *testing.T) {
 // The seeded FY2027 statements foot as documented in the v1 handoff: unrestricted
 // 1,800.00 − 591.40 + 186.40 = 1,395.00, net assets ending 11,908.60 = assets.
 func TestSeededFY2027StatementsFoot(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	act := e.get("/api/finance/reports/statement-of-activities?fiscalYear=2027&asOf=2026-10-31", e.director())
 	var revWithout, expWithout int64
@@ -207,6 +213,7 @@ func TestSeededFY2027StatementsFoot(t *testing.T) {
 }
 
 func TestReleasesRestrictedPurchasesPaysReimbursementsOnCloseAndSerializesApprovals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	made := e.mustOK(e.post("/api/requests", with(purchase, "type", "reimbursement", "fundId", "fund-buildspace", "submit", true), e.officer()))
 	id := made.str("request", "id")
@@ -248,6 +255,7 @@ func TestReleasesRestrictedPurchasesPaysReimbursementsOnCloseAndSerializesApprov
 }
 
 func TestKeepsCheckInsOnSparseReimportValidatesCSVDryRunAndCleansDraftAttachments(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "import only", "scopes": []string{"ingest:luma"}}, e.director()))
 	token := issued.str("plaintext")
@@ -298,6 +306,7 @@ func TestKeepsCheckInsOnSparseReimportValidatesCSVDryRunAndCleansDraftAttachment
 }
 
 func TestDeniesAndCancelsRequestsAndInvalidatesDeactivatedSessions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	sub := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
 	id := sub.str("request", "id")
@@ -346,6 +355,7 @@ func TestDeniesAndCancelsRequestsAndInvalidatesDeactivatedSessions(t *testing.T)
 }
 
 func TestUpsertsAFull5000GuestIngestInBoundedTime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "bulk ingest", "scopes": []string{"ingest:luma"}}, e.director()))
 	guests := make([]any, 5000)
@@ -369,6 +379,7 @@ func TestUpsertsAFull5000GuestIngestInBoundedTime(t *testing.T) {
 }
 
 func TestRequeuesFailedJobsThroughThreeAttemptsThenLeavesThemForADirector(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "retry worker", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
 	made := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
@@ -398,6 +409,7 @@ func TestRequeuesFailedJobsThroughThreeAttemptsThenLeavesThemForADirector(t *tes
 }
 
 func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "tolerance", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
 	// Estimate $100.00 → default ceiling is max($110.00, $125.00) = $125.00.
@@ -474,6 +486,7 @@ func TestHoldsAnAgentSettlementAboveTheEstimatePlusToleranceForDirectorReview(t 
 }
 
 func TestCustomToleranceFromConfig(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.Tolerance = purchases.ToleranceFromEnv("5", "1000") })
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "tol", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
 	made := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
@@ -486,6 +499,7 @@ func TestCustomToleranceFromConfig(t *testing.T) {
 }
 
 func TestLetsADirectorCreateTheNextFiscalYearOfPeriodsAndCloseThenLockAPeriod(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "officer", e.post("/api/finance/periods", map[string]any{"fiscalYear": 2028}, e.officer()), 403)
 	made := e.mustOK(e.post("/api/finance/periods", map[string]any{"fiscalYear": 2028}, e.director()))
@@ -539,6 +553,7 @@ func TestLetsADirectorCreateTheNextFiscalYearOfPeriodsAndCloseThenLockAPeriod(t 
 }
 
 func TestNumbersRequestsFYNNNNSequentiallyAndWithoutCollisionsUnderConcurrentCreates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var wg sync.WaitGroup
 	replies := make([]reply, 5)
@@ -574,6 +589,7 @@ func TestNumbersRequestsFYNNNNSequentiallyAndWithoutCollisionsUnderConcurrentCre
 }
 
 func TestRequestListFiltersCountsAndPages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Approve purchases shows every draft (D-22: drafts are private to the requester and to it).
 	all := e.get("/api/requests?scope=all&limit=2", e.director())
@@ -617,6 +633,7 @@ func TestRequestListFiltersCountsAndPages(t *testing.T) {
 }
 
 func TestEventsListDetailMetricsCRUD(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	list := e.get("/api/events", e.officer())
 	if len(list.list("items")) != 6 || list.num("items", 0, "metrics", "registered") == 0 {
@@ -666,6 +683,7 @@ func TestEventsListDetailMetricsCRUD(t *testing.T) {
 }
 
 func TestCSVGuestImportCreatesAnEventAndReportsRowErrors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	csv := "Name,Email,Approval Status,Checked In At\nAnn,ann@example.org,approved,2026-11-05T18:10:00Z\nBob,bad-email,approved,\nCy,cy@example.org,invited,\nAnn,ANN@example.org,approved,2026-11-05T18:12:00Z\n"
 	r := e.do("POST", "/api/events/import", formBody{
@@ -692,6 +710,7 @@ func TestCSVGuestImportCreatesAnEventAndReportsRowErrors(t *testing.T) {
 }
 
 func TestAdminSurfaceBudgetsLookupsAuditAndNotifications(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lookups := e.mustOK(e.get("/api/lookups", e.officer()))
 	if len(lookups.list("expenseAccounts")) != 6 || len(lookups.list("funds")) != 3 || lookups.num("currentFiscalYear") != 2027 || len(lookups.list("events")) != 6 {
@@ -733,6 +752,7 @@ func TestAdminSurfaceBudgetsLookupsAuditAndNotifications(t *testing.T) {
 }
 
 func TestTrailingSlashAndWrongMethod(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "trailing slash", e.get("/api/me/", e.officer()), 200)
 	expectStatus(t, "wrong method", e.do("DELETE", "/api/me", nil, e.officer()), 404)

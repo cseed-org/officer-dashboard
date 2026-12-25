@@ -8,6 +8,7 @@ import (
 )
 
 func TestDevLoginAsBuilderAndMentorGivesPortalSessions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })
 	for kind, account := range map[string]string{"builder": "lp-account-alex", "mentor": "lp-account-maya"} {
 		r := e.devPost(url.Values{"as": {kind}}, anon)
@@ -30,6 +31,7 @@ func TestDevLoginAsBuilderAndMentorGivesPortalSessions(t *testing.T) {
 }
 
 func TestDevLoginAcceptsLaunchpadInviteLikeTheCallback(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })
 	form := url.Values{"launchpad": {"demo-launchpad-invite-sky"}, "discord": {"300000000000000077"}}
 	r := e.devPost(form, anon)

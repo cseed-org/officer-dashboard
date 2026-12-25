@@ -11,6 +11,7 @@ import (
 
 // Finding 1: capture cannot undo an administrator's choice.
 func TestReview151CaptureNeverReversesAnAdminsChoice(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	d := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))
@@ -32,6 +33,7 @@ func TestReview151CaptureNeverReversesAnAdminsChoice(t *testing.T) {
 // Finding 2: with no sign-in address, a person cannot choose one for themself in their
 // profile or onboarding; only someone with edit rights (or a verified capture) sets it.
 func TestReview151NobodySetsTheirOwnSignInAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	off := e.officer() // user-priya: no school email, no sign-in email
 	r := e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "schoolEmail": "anything@example.org"}, off)
@@ -55,6 +57,7 @@ func TestReview151NobodySetsTheirOwnSignInAddress(t *testing.T) {
 // Finding 4 (capture half): a school email the migration could not use, because someone
 // else had it then, is filled once it is free.
 func TestReview151CaptureFillsAFreedSchoolEmail(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	e.exec(`UPDATE users SET school_email='priya@school.edu', access_email=NULL WHERE id='user-priya'`)
@@ -70,6 +73,7 @@ func TestReview151CaptureFillsAFreedSchoolEmail(t *testing.T) {
 // Finding 7: a capture conflict on an account that already has a sign-in address is shown
 // with Approve sign-in changes, until an admin edits that person's emails.
 func TestReview151ConflictsOnEnrolledAccountsAreVisible(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	lead := through(e.as("user-leadership"), a.sign(captureAud, map[string]any{"sub": "s"}))

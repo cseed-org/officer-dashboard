@@ -9,6 +9,7 @@ import (
 )
 
 func TestBuildspaceCalendarAggregatesBusyDaysWithCohortNavigation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {

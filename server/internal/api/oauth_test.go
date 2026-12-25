@@ -8,6 +8,7 @@ import (
 )
 
 func TestRegistrationRetryResponse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := actor{remote: "203.0.113.1:4000"}
 	body := map[string]any{"redirect_uris": []string{testRedirect}}
@@ -24,6 +25,7 @@ func TestRegistrationRetryResponse(t *testing.T) {
 }
 
 func TestRegistrationSize(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for name, uris := range map[string][]string{
 		"total":   {"https://a.example/" + strings.Repeat("x", 1100), "https://b.example/" + strings.Repeat("x", 1100)},
@@ -37,6 +39,7 @@ func TestRegistrationSize(t *testing.T) {
 }
 
 func TestAgentDatabaseErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, table string
 		call        func(e *testEnv, client, access, refresh, rotated string) reply
@@ -73,6 +76,7 @@ func TestAgentDatabaseErrors(t *testing.T) {
 }
 
 func TestIssuerMetadata(t *testing.T) {
+	t.Parallel()
 	r := newEnv(t).get("/.well-known/oauth-authorization-server", anon)
 	if r.at("authorization_response_iss_parameter_supported") != true {
 		t.Fatal("issuer support missing")
@@ -80,6 +84,7 @@ func TestIssuerMetadata(t *testing.T) {
 }
 
 func TestAgentLifetime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tok := connectAgent(t, e, "user-priya", "Agent")
 	e.exec("UPDATE oauth_grants SET created_at = ?", e.clock.Add(-180*24*time.Hour+time.Minute).UnixMilli())

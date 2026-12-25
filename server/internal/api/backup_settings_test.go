@@ -12,6 +12,7 @@ import (
 )
 
 func TestBackupSettingsAuthorization(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const path = "/api/settings/backups"
 	update := map[string]any{"d1Schedule": "daily", "driveSchedule": "monthly"}
@@ -61,6 +62,7 @@ func TestBackupSettingsAuthorization(t *testing.T) {
 }
 
 func TestBackupSettingsValidationAndAudit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const path = "/api/settings/backups"
 	owner := e.owner()

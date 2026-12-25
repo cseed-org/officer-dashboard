@@ -47,6 +47,7 @@ func discordHook(t *testing.T) (*webhookLog, string) {
 }
 
 func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
+	t.Parallel()
 	hooks, url := discordHook(t)
 	e := newEnv(t, func(c *Config) { c.Notifier = notify.NewDiscord(url) })
 	e.srv.Alerts().SetURL(url)
@@ -105,6 +106,7 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 }
 
 func TestDiscordSettingsRejectMalformedChangesAtomically(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := discordSettingsBody(map[string]bool{"request.submitted": false, "unknown-key": false})
 	expectStatus(t, "unknown-key", e.do("PUT", discordSettingsPath, body, e.owner()), 400)
@@ -124,6 +126,7 @@ func TestDiscordSettingsRejectMalformedChangesAtomically(t *testing.T) {
 }
 
 func TestDiscordChannelTestSendsOneLabeledSample(t *testing.T) {
+	t.Parallel()
 	messages, url := discordHook(t)
 	e := newEnv(t, func(c *Config) { c.Alerts = notify.NewAlerter(url, nil) })
 	setDiscordSettings(e, map[string]bool{"request.submitted": false})
@@ -137,6 +140,7 @@ func TestDiscordChannelTestSendsOneLabeledSample(t *testing.T) {
 }
 
 func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := newEnv(t, func(c *Config) { c.DM = dm })
 	priya := e.officer()
@@ -219,6 +223,7 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 }
 
 func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm
@@ -245,6 +250,7 @@ func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.
 }
 
 func TestMutedInvitationDMFallsBackToLink(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm
@@ -258,6 +264,7 @@ func TestMutedInvitationDMFallsBackToLink(t *testing.T) {
 }
 
 func TestDiscordTeamDMsCompareStoredTeamsAndSkipSelfChanges(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := newEnv(t, func(c *Config) { c.DM = dm })
 	setDiscordSettings(e, map[string]bool{discordTeamAdded: true, discordTeamRemoved: true})
@@ -312,6 +319,7 @@ func TestDiscordTeamDMsCompareStoredTeamsAndSkipSelfChanges(t *testing.T) {
 }
 
 func TestDiscordSettingReadErrorFallsBackToDefault(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	e.exec(`DROP TABLE discord_message_settings`)
@@ -327,6 +335,7 @@ func TestDiscordSettingReadErrorFallsBackToDefault(t *testing.T) {
 }
 
 func TestEveryDiscordMessageCanBeMuted(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, m := range discordMessages {
 		setDiscordSettings(e, map[string]bool{m.ID: false})
@@ -341,6 +350,7 @@ func TestEveryDiscordMessageCanBeMuted(t *testing.T) {
 }
 
 func TestDiscordTeamDeleteDMsAreBuiltBeforeTheDeleteAndSentOnlyAfterCommit(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := newEnv(t, func(c *Config) { c.DM = dm })
 	setDiscordSettings(e, map[string]bool{discordTeamAdded: true, discordTeamRemoved: true})
@@ -382,6 +392,7 @@ func TestDiscordTeamDeleteDMsAreBuiltBeforeTheDeleteAndSentOnlyAfterCommit(t *te
 
 // The alert is about emails an owner took over, not the group (accesssync TakeOver).
 func TestTheTakeOverMessageIsAboutEmails(t *testing.T) {
+	t.Parallel()
 	m, ok := discordMessageByID("access-sync-taken-over")
 	if !ok || !strings.Contains(m.Label, "emails") || strings.Contains(m.Label+m.Description, "took over the configured") {
 		t.Fatalf("message = %+v", m)

@@ -40,6 +40,7 @@ func (e *testEnv) auditCount(action, id string) int64 {
 // The board flow: an officer requests, a designer self-assigns by moving, the requester
 // approves in review, and only that approval delivers.
 func TestDesignRequestLifecycle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya, riley, director, ava := e.officer(), e.as("user-riley"), e.as("user-leadership"), e.as("user-ava")
 
@@ -140,6 +141,7 @@ func TestDesignRequestLifecycle(t *testing.T) {
 }
 
 func TestDesignRequestEditCommentsFilesAndDelete(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya, riley, ava := e.officer(), e.as("user-riley"), e.as("user-ava")
 	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")
@@ -192,6 +194,7 @@ func TestDesignRequestEditCommentsFilesAndDelete(t *testing.T) {
 }
 
 func TestDesignRequestFromEvent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	draft := e.mustOK(e.get("/api/events/event-hack-night/design-request-draft", e.officer()))
 	// Hack Night starts Nov 13 (Pacific); the draft is due a week earlier.
@@ -232,6 +235,7 @@ func TestDesignRequestFromEvent(t *testing.T) {
 
 // An owner who loses that role while their comment waits gets an officer's actions back.
 func TestDesignCommentAnswersWithTheCallersCurrentRole(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	director := e.director()
 	e.exec(`UPDATE users SET role='leadership', is_owner=1 WHERE id='user-director'`)
@@ -248,6 +252,7 @@ func TestDesignCommentAnswersWithTheCallersCurrentRole(t *testing.T) {
 }
 
 func TestDesignCallerReadFailureIsNotAnInactiveAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -258,6 +263,7 @@ func TestDesignCallerReadFailureIsNotAnInactiveAccount(t *testing.T) {
 }
 
 func TestLeadershipDesignOverride(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead, director := e.as("user-leadership"), e.director()
 	id := e.mustOK(e.post("/api/design-requests", designBody(), e.officer())).str("request", "id")
@@ -297,6 +303,7 @@ func TestLeadershipDesignOverride(t *testing.T) {
 }
 
 func TestDesignFileNameLimitCountsCharacters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya := e.officer()
 	id := e.mustOK(e.post("/api/design-requests", designBody(), priya)).str("request", "id")

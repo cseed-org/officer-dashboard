@@ -17,6 +17,7 @@ func (r *observedBody) Read(p []byte) (int, error) { r.reads++; return 0, io.EOF
 func (r *observedBody) Close() error               { return nil }
 
 func TestStaticAssetSkipsSessionDatabase(t *testing.T) {
+	t.Parallel()
 	// A nil DB makes any accidental lookup fail; include both due/invalid cookies.
 	s := New(Config{AppURL: "http://localhost:8090"})
 	h := s.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
@@ -32,6 +33,7 @@ func TestStaticAssetSkipsSessionDatabase(t *testing.T) {
 }
 
 func TestMCPRejectsBeforeReadingBody(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.MCPRateLimit = 1 })
 	_, tokens := connectAgent(t, e, "user-director", "body-budget")
 	token := tokens.str("access_token")
@@ -49,6 +51,7 @@ func TestMCPRejectsBeforeReadingBody(t *testing.T) {
 }
 
 func TestMCPInFlightBodyCap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tokens := connectAgent(t, e, "user-director", "concurrency-budget")
 	token := tokens.str("access_token")
@@ -100,6 +103,7 @@ func TestMCPInFlightBodyCap(t *testing.T) {
 }
 
 func TestStreamingBase64Parity(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"aGVsbG8=", "aGVs bG8=\n", "aGVsbG8", "_-8=", "/+8="} {
 		raw, _ := json.Marshal(s)
 		data, err := decodeContentBase64(raw)

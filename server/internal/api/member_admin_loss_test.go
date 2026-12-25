@@ -23,6 +23,7 @@ type d1Proxy struct {
 	d1   *fakeD1
 	mu   sync.Mutex
 	hook func(w http.ResponseWriter, body string, pass func()) bool // true = handled
+	ran  int                                                        // hooks that returned or dropped the connection
 }
 
 func proxyD1(t *testing.T, e *testEnv, d1 *fakeD1) *d1Proxy {
@@ -33,6 +34,8 @@ func proxyD1(t *testing.T, e *testEnv, d1 *fakeD1) *d1Proxy {
 		p.mu.Lock()
 		h := p.hook
 		p.mu.Unlock()
+		// A dropped connection orders nothing for the race detector: this lets the next hook see what this one set.
+		defer func() { p.mu.Lock(); p.ran++; p.mu.Unlock() }()
 		if h == nil || !h(w, string(raw), pass) {
 			pass()
 		}
@@ -67,6 +70,7 @@ const (
 
 // The connection drops, the read-back still sees the member, and D1 runs the delete afterwards.
 func TestMemberRemoveKeepsTheCopyWhenD1RunsTheDeleteLate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -107,6 +111,7 @@ func TestMemberRemoveKeepsTheCopyWhenD1RunsTheDeleteLate(t *testing.T) {
 
 // Closing the tab must not cancel the D1 call half way.
 func TestMemberRemoveSurvivesAClosedTab(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -139,6 +144,7 @@ func TestMemberRemoveSurvivesAClosedTab(t *testing.T) {
 // The submissions went, the person was refused, and the read-back was refused too: no proof that
 // nothing ran.
 func TestMemberRemoveKeepsTheCopyWhenTheReadBackIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"remove", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			e := newEnv(t)
@@ -180,6 +186,7 @@ func TestMemberRemoveKeepsTheCopyWhenTheReadBackIsRefused(t *testing.T) {
 
 // A refusal drops the copy only when D1 shows every row, not merely as many rows.
 func TestMemberRemoveRefusedKeepsTheCopyWhenRowsDiffer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -207,6 +214,7 @@ func TestMemberRemoveRefusedKeepsTheCopyWhenRowsDiffer(t *testing.T) {
 
 // A submission that lands between the snapshot and the delete is in the saved copy.
 func TestMemberRemoveKeepsWhatArrivedInBetween(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -232,6 +240,7 @@ func TestMemberRemoveKeepsWhatArrivedInBetween(t *testing.T) {
 // Someone registers again under the same ID while removed. The directory says so, and neither Undo
 // nor Delete goes ahead until the officer has said what happens to the new registration.
 func TestMemberRegisteredAgainNeedsAChoice(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*testEnv, *fakeD1, actor) {
 		e := newEnv(t)
 		d1 := withD1(t, e)
@@ -305,6 +314,7 @@ func TestMemberRegisteredAgainNeedsAChoice(t *testing.T) {
 
 // Undo is checked row by row: a submission D1 didn't take keeps the copy, whatever D1 answered.
 func TestMemberUndoKeepsTheCopyUntilEveryRowIsBack(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -327,6 +337,7 @@ func TestMemberUndoKeepsTheCopyUntilEveryRowIsBack(t *testing.T) {
 
 // Remove never starts what Undo couldn't finish.
 func TestMemberRemoveChecksUndoIsPossible(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		ddl    []string
 		refuse string // "" = Remove and Undo both work
@@ -366,6 +377,7 @@ func TestMemberRemoveChecksUndoIsPossible(t *testing.T) {
 
 // The officer is told which account goes off, and when one stays on.
 func TestMemberRemoveNamesTheAccounts(t *testing.T) {
+	t.Parallel()
 	account := func(r reply, path ...any) string {
 		return r.str(append(path, 0, "id")...) + " " + r.str(append(path, 0, "state")...)
 	}
@@ -418,6 +430,7 @@ func TestMemberRemoveNamesTheAccounts(t *testing.T) {
 
 // Delete finds attendance under an email the member no longer has, but not someone else's.
 func TestMemberDeleteErasesFormerEmails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -442,6 +455,7 @@ func TestMemberDeleteErasesFormerEmails(t *testing.T) {
 
 // The log keeps which accounts went off, whichever action did it.
 func TestMemberDeleteAfterRemoveKeepsTheAccounts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -455,6 +469,7 @@ func TestMemberDeleteAfterRemoveKeepsTheAccounts(t *testing.T) {
 
 // Delete can't reach what the log says about the member list, so a search is logged without its text.
 func TestMemberSearchesAreLoggedWithoutTheirText(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -467,6 +482,7 @@ func TestMemberSearchesAreLoggedWithoutTheirText(t *testing.T) {
 }
 
 func TestMemberRemoveYourselfIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	me := grant(t, e, auth.EditOfficers, auth.DeactivateAccounts)
@@ -484,6 +500,7 @@ func TestMemberRemoveYourselfIsRefused(t *testing.T) {
 
 // A refused second try says nothing about the first, which D1 may still run: the copy stays.
 func TestMemberRefusedRetryKeepsTheUnconfirmedCopy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -521,6 +538,7 @@ func TestMemberRefusedRetryKeepsTheUnconfirmedCopy(t *testing.T) {
 // An unconfirmed removal is settled by a sync only once D1 can't still be working on it, and only
 // when D1 holds every saved row.
 func TestMemberSyncSettlesAnUnconfirmedRemoval(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -560,6 +578,7 @@ func TestMemberSyncSettlesAnUnconfirmedRemoval(t *testing.T) {
 // After 30 days the private copy is gone and Undo with it. Delete still works by ID, and a
 // potential alum is still somebody with a name.
 func TestMemberDeleteAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -613,6 +632,7 @@ func TestMemberDeleteAfterThirtyDays(t *testing.T) {
 
 // Back in the directory after the 30 days: an ordinary member again.
 func TestMemberBackAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -638,6 +658,7 @@ func TestMemberBackAfterThirtyDays(t *testing.T) {
 
 // Nobody is reminded about a removal that ran, and once a day about one that didn't.
 func TestMemberUpkeepRemindsAboutUnfinishedRemovals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	sent := 0
@@ -671,6 +692,7 @@ func TestMemberUpkeepRemindsAboutUnfinishedRemovals(t *testing.T) {
 
 // An agent acting for someone with Edit officers doesn't get the private copies.
 func TestMemberRemovedIsHiddenFromAgents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	_, tokens := connectAgent(t, e, "user-leadership", "Agent")
@@ -690,6 +712,7 @@ func TestMemberRemovedIsHiddenFromAgents(t *testing.T) {
 }
 
 func TestMemberRemoveDoubleClick(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()

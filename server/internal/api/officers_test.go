@@ -56,6 +56,7 @@ func inviteBody(method string) map[string]any {
 }
 
 func TestInviteDMSentFallbackAndFailure(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := newEnv(t, func(c *Config) { c.DM = dm })
 	r := e.mustOK(e.post("/api/invites", inviteBody("both"), e.director()))
@@ -94,6 +95,7 @@ func TestInviteDMSentFallbackAndFailure(t *testing.T) {
 }
 
 func TestInviteWithoutBotIsLinkOnlyAndExistingAccountsAreRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.post("/api/invites", inviteBody("dm"), e.director()))
 	if r.str("dm", "status") != "not_configured" || !strings.Contains(r.str("dm", "message"), "aren't set up") || r.str("link") == "" {
@@ -127,6 +129,7 @@ func signInAsInvitee(t *testing.T, e *testEnv, query string) reply {
 }
 
 func TestInviteeSignInOnboardingAndProfile(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm
@@ -188,6 +191,7 @@ func TestInviteeSignInOnboardingAndProfile(t *testing.T) {
 }
 
 func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officerView := e.mustOK(e.get("/api/officers", e.officer()))
 	if strings.Contains(string(officerView.Raw), `"phone"`) || officerView.at("canManage") != false {
@@ -215,6 +219,7 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 }
 
 func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm
@@ -235,6 +240,7 @@ func TestReissuedInviteLinkReplacesTheOldOne(t *testing.T) {
 }
 
 func TestDeactivatePermissionAndReactivationEmail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "schoolEmail": "u100000000000000555@signin.example", "subteamIds": []string{"team-coordination"}}, e.as("user-leadership"))).str("user", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
@@ -252,6 +258,7 @@ func TestDeactivatePermissionAndReactivationEmail(t *testing.T) {
 }
 
 func TestOfficerActivityStatsAndVisibility(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.get("/api/officers/user-priya/activity", e.officer()))
 	// Priya requested two open design requests and has one submitted purchase (req-0005).
@@ -289,6 +296,7 @@ func TestOfficerActivityStatsAndVisibility(t *testing.T) {
 }
 
 func TestLoadOfficerKeepsDatabaseErrors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := &Ctx{S: e.srv}
 	ctx, cancel := context.WithCancel(context.Background())

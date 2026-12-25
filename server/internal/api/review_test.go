@@ -18,6 +18,7 @@ import (
 // #1: entries are dated in the organisation's Pacific calendar, not UTC. At 18:00 PDT on
 // June 30 it is already July 1 in UTC, which would post FY2027 spending into FY2028.
 func TestEntryDatesFollowThePacificCalendar(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.clock = time.Date(2027, 7, 1, 1, 0, 0, 0, time.UTC) // 2027-06-30 18:00 PDT
 	made := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer()))
@@ -52,6 +53,7 @@ func TestEntryDatesFollowThePacificCalendar(t *testing.T) {
 
 // #3: case-insensitive means Unicode, not just ASCII.
 func TestSearchAndFiltersFoldUnicodeCase(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000055", "schoolEmail": "u100000000000000055@signin.example", "name": "José Núñez", "title": "Ñandú Lead", "subteamIds": []string{"team-events"}}, e.director()))
 	if r := e.mustOK(e.get("/api/search?q=JOS%C3%89", e.director())); kinds(r)["user"] != 1 {
@@ -95,6 +97,7 @@ func (h *hookStore) Delete(ctx context.Context, key string) error {
 }
 
 func TestUploadBlobIsDeletedWhenTheTransactionFails(t *testing.T) {
+	t.Parallel()
 	var hs *hookStore
 	e := newEnv(t, func(c *Config) {
 		hs = &hookStore{Store: c.Files}
@@ -124,6 +127,7 @@ func TestUploadBlobIsDeletedWhenTheTransactionFails(t *testing.T) {
 
 // #8: a number is never handed out twice, even after the newest draft is deleted.
 func TestRequestNumbersAreNeverReused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a := e.mustOK(e.post("/api/requests", purchase, e.officer()))
 	b := e.mustOK(e.post("/api/requests", purchase, e.officer()))
@@ -140,6 +144,7 @@ func TestRequestNumbersAreNeverReused(t *testing.T) {
 
 // #6: the bytes must look like what the MIME type claims.
 func TestUploadContentMustMatchItsType(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
 	up := func(mime, content string) int {
@@ -163,6 +168,7 @@ func TestUploadContentMustMatchItsType(t *testing.T) {
 
 // #5: Sec-Fetch-Site: cross-site is a second signal when Origin is absent.
 func TestSecFetchSiteCrossSiteIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	w := e.officer()
 	w.headers = map[string]string{"Sec-Fetch-Site": "cross-site"}
@@ -178,6 +184,7 @@ func TestSecFetchSiteCrossSiteIsRefused(t *testing.T) {
 // Commitments follow the Pacific day on both sides of midnight UTC: at 02:37 UTC on Nov 1 it
 // is still Oct 31 in Pacific, and a request approved "today" must count as committed today.
 func TestCommitmentsAreStableAcrossMidnightUTC(t *testing.T) {
+	t.Parallel()
 	for _, at := range []time.Time{
 		time.Date(2026, 10, 31, 18, 0, 0, 0, time.UTC), // 11:00 PDT Oct 31
 		time.Date(2026, 11, 1, 2, 37, 0, 0, time.UTC),  // 19:37 PDT Oct 31, after midnight UTC
@@ -210,6 +217,7 @@ func TestCommitmentsAreStableAcrossMidnightUTC(t *testing.T) {
 
 // F1: a client that hangs up mid-request is not a server error and must not log at ERROR.
 func TestClientCancellationIsNotAServerError(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	e := newEnv(t, func(c *Config) {
 		c.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

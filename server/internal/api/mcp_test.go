@@ -115,6 +115,7 @@ func toolNames(r rpcReply) map[string]bool {
 }
 
 func TestMCPDiscoveryAndUnauthenticated(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	pr := e.mustOK(e.get("/.well-known/oauth-protected-resource", anon))
 	if pr.str("resource") != "http://localhost:8090/mcp" || pr.list("authorization_servers")[0] != "http://localhost:8090" {
@@ -143,6 +144,7 @@ func TestMCPDiscoveryAndUnauthenticated(t *testing.T) {
 }
 
 func TestOAuthRegisterValidatesRedirects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, bad := range []string{"javascript:alert(1)", "http://evil.example/cb", "data:text/html,x", "https://ok.example/cb#frag", "not a url"} {
 		r := e.do("POST", "/oauth/register", map[string]any{"client_name": "x", "redirect_uris": []string{bad}}, loopback(anon))
@@ -158,6 +160,7 @@ func TestOAuthRegisterValidatesRedirects(t *testing.T) {
 }
 
 func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	clientID := registerClient(t, e, `<b>Evil</b> Agent`)
 	_, challenge := pkcePair()
@@ -227,6 +230,7 @@ func TestOAuthAuthorizeFlowAndConsent(t *testing.T) {
 
 // Someone who has not finished setup reads why on the consent page and after answering it.
 func TestOAuthConsentDuringSetupSaysWhy(t *testing.T) {
+	t.Parallel()
 	e, alex, _ := newInvitee(t, nil)
 	_, challenge := pkcePair()
 	form := func(decision string) url.Values {
@@ -247,6 +251,7 @@ func TestOAuthConsentDuringSetupSaysWhy(t *testing.T) {
 }
 
 func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	clientID := registerClient(t, e, "Claude Code")
 	verifier, challenge := pkcePair()
@@ -301,6 +306,7 @@ func TestOAuthTokenExchangeAndRefresh(t *testing.T) {
 }
 
 func TestMCPToolsActAsTheOfficer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, officerTok := connectAgent(t, e, "user-priya", "Claude Code")
 	_, directorTok := connectAgent(t, e, "user-director", "Cursor")
@@ -385,6 +391,7 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 }
 
 func TestMCPUploadTool(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tok := connectAgent(t, e, "user-priya", "Claude Code")
 	text, isErr := toolCall(e, tok.str("access_token"), "create_purchase_request", nil)
@@ -411,6 +418,7 @@ func TestMCPUploadTool(t *testing.T) {
 }
 
 func TestConnectedAgentsAndRevocation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cid, tok := connectAgent(t, e, "user-priya", "Claude Code")
 	access := tok.str("access_token")
@@ -453,6 +461,7 @@ func TestConnectedAgentsAndRevocation(t *testing.T) {
 
 // Every tool must name a real route, or the agent gets "Endpoint not found".
 func TestMCPToolsMatchRoutes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mux := http.NewServeMux()
 	e.srv.routes(mux)
@@ -484,6 +493,7 @@ func TestMCPToolsMatchRoutes(t *testing.T) {
 // Arguments outside the schema are refused, not dropped: an update with its fields next to
 // `body` (instead of inside it) must not report success while changing nothing.
 func TestMCPArgumentChecks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tok := connectAgent(t, e, "user-priya", "Claude Code")
 	at := tok.str("access_token")
@@ -527,6 +537,7 @@ func TestMCPArgumentChecks(t *testing.T) {
 }
 
 func TestMCPTransportDetails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tok := connectAgent(t, e, "user-priya", "Claude Code")
 	at := tok.str("access_token")
@@ -556,6 +567,7 @@ func TestMCPTransportDetails(t *testing.T) {
 }
 
 func TestOAuthHardening(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Client names cannot smuggle invisible or reordering characters onto the consent page.
 	if got := cleanClientName("Claude‮ edoC\u0000\n  Code​"); got != "Claude edoC Code" {
@@ -605,6 +617,7 @@ func TestOAuthHardening(t *testing.T) {
 
 // Connecting the same client again replaces its grant; expired grants drop off the list.
 func TestConnectedAgentsListStaysClean(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	clientID := registerClient(t, e, "Claude Code")
 	connect := func() reply {
@@ -628,6 +641,7 @@ func TestConnectedAgentsListStaysClean(t *testing.T) {
 }
 
 func TestPurgeOAuth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	registerClient(t, e, "used")
 	connectAgent(t, e, "user-priya", "kept")
@@ -650,6 +664,7 @@ func TestPurgeOAuth(t *testing.T) {
 
 // Findings of the security review, each pinned by a test.
 func TestMCPReviewFixes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.UploadRateLimit = 2 })
 	// No open redirect: a signed-out visitor with a bad request to a client registered by
 	// anyone gets a page from the dashboard, not a 302 to the client's URI.
@@ -700,6 +715,7 @@ func TestMCPReviewFixes(t *testing.T) {
 
 // A rotated-away refresh token presented again means a leaked copy: the grant is revoked.
 func TestOAuthRefreshReuseRevokes(t *testing.T) {
+	t.Parallel()
 	for _, rotations := range []int{1, 2} {
 		t.Run(fmt.Sprintf("%d rotations", rotations), func(t *testing.T) {
 			e := newEnv(t)
@@ -738,6 +754,7 @@ func TestOAuthRefreshReuseRevokes(t *testing.T) {
 // Each agent connection (OAuth grant) gets 120 /mcp calls a minute; one agent hitting it
 // leaves the officer's other agents and other officers' agents alone.
 func TestMCPRateLimitPerAgent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cid, a := connectAgent(t, e, "user-director", "Claude Code")
 	_, b := connectAgent(t, e, "user-director", "Cursor") // same officer, second agent
@@ -810,6 +827,7 @@ func TestMCPRateLimitPerAgent(t *testing.T) {
 // #83's officer Launchpad endpoints are tools; the builder/mentor portal is not, and the
 // wall between portal accounts and officers' agents holds both ways.
 func TestMCPLaunchpadTools(t *testing.T) {
+	t.Parallel()
 	m := &fakeMailer{}
 	e := newEnv(t, func(c *Config) { c.Mailer = m })
 	_, ot := connectAgent(t, e, "user-priya", "Claude Code") // officer
@@ -904,6 +922,7 @@ func TestMCPLaunchpadTools(t *testing.T) {
 
 // Without invite email configured, an agent cannot invite at all (it would need the link).
 func TestMCPLaunchpadInviteNeedsMailer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tok := connectAgent(t, e, "user-director", "Claude Code")
 	text, isErr := toolCall(e, tok.str("access_token"), "invite_launchpad_builders", map[string]any{"id": "cohort-fall-2026", "body": map[string]any{"invites": []any{map[string]any{"email": "x.y@uw.example"}}}})
@@ -964,6 +983,7 @@ func TestOAuthConcurrentCodeReuseRevokesGrant(t *testing.T) {
 // A redeemed code presented again revokes the tokens it bought (RFC 6749 §4.1.2); a code
 // that never produced tokens (its one try failed) is simply refused.
 func TestOAuthCodeReplayRevokes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	clientID := registerClient(t, e, "Claude Code")
 	verifier, challenge := pkcePair()
@@ -1010,6 +1030,7 @@ func TestOAuthCodeReplayRevokes(t *testing.T) {
 // A signed-out officer goes to sign-in with the authorize URL in a cookie; one too long for
 // a cookie gets a page instead of a silent drop to the home page.
 func TestOAuthAuthorizeLongRequestWhileSignedOut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	clientID := registerClient(t, e, "Claude Code")
 	_, challenge := pkcePair()

@@ -49,6 +49,7 @@ func msg(id string, w orgWatch, state string) map[string]string {
 }
 
 func TestOrgPushOpensOneChannelPerCalendar(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	f.mu.Lock()
 	n := len(f.watched)
@@ -82,6 +83,7 @@ func TestOrgPushOpensOneChannelPerCalendar(t *testing.T) {
 }
 
 func TestOrgPushHookVerifiesAndPullsOnlyThatCalendar(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	id, w := e.channel(f, "internal")
 	f.clear()
@@ -109,6 +111,7 @@ func TestOrgPushHookVerifiesAndPullsOnlyThatCalendar(t *testing.T) {
 }
 
 func TestOrgPushHookRefusesForgeriesQuietly(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	id, w := e.channel(f, "internal")
 	f.clear()
@@ -141,6 +144,7 @@ func TestOrgPushHookRefusesForgeriesQuietly(t *testing.T) {
 }
 
 func TestOrgPushRenewsWithOverlapThenStopsTheOld(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	oldID, oldW := e.channel(f, "events")
 	f.clear()
@@ -169,6 +173,7 @@ func TestOrgPushRenewsWithOverlapThenStopsTheOld(t *testing.T) {
 }
 
 func TestOrgPushFailureKeepsPullingAndIsReported(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
 	f.failWatch = "push.webhookUrlUnauthorized"
 	e.syncOrg(0)
@@ -182,6 +187,7 @@ func TestOrgPushFailureKeepsPullingAndIsReported(t *testing.T) {
 }
 
 func TestOrgPushOffOnLocalOrWhenDisabled(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.syncOrg(0)
 	if len(f.writes("POST", "/events/watch")) != 0 {
@@ -201,6 +207,7 @@ func TestOrgPushOffOnLocalOrWhenDisabled(t *testing.T) {
 }
 
 func TestOrgPushAddressChangeReopensChannels(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	old, _ := e.channel(f, "internal")
 	e.srv.cfg.AppURL = "https://officers.example.org"
@@ -212,6 +219,7 @@ func TestOrgPushAddressChangeReopensChannels(t *testing.T) {
 }
 
 func TestOrgPushDisconnectStopsChannelsFirst(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	e.mustOK(e.do("DELETE", "/api/settings/org-google", nil, e.owner()))
 	f.mu.Lock()
@@ -226,6 +234,7 @@ func TestOrgPushDisconnectStopsChannelsFirst(t *testing.T) {
 }
 
 func TestRobotsAndHookPassCloudflareAccess(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{orgHookPath: true, orgHookPath + "/": true, "/robots.txt": true, "/api/hooks/google-calendar-x": false, "/api/hooks/": false, "/api/hooks": false} {
 		if accessBypass(p) != want {
 			t.Errorf("accessBypass(%q) = %v", p, !want)

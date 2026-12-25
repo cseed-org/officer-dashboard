@@ -96,6 +96,7 @@ func auditActions(e *testEnv, action, userID string) int64 {
 // The bootstrap owner is created with no invite and no sign-in email. Their first signed-in
 // request through Cloudflare Access gives them the address they signed in with, once.
 func TestBootstrapOwnerGetsTheirSignInEmailAtFirstSignIn(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e, ownerID := newBareEnv(t, func(c *Config) { c.Access = a.verifier })
 	if got := accessEmailOf(e, ownerID); got != nil {
@@ -142,6 +143,7 @@ func TestBootstrapOwnerGetsTheirSignInEmailAtFirstSignIn(t *testing.T) {
 
 // An account made before the email was required is filled the same way, whatever its role.
 func TestCaptureFillsAnExistingAccountOnce(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	e.mustOK(e.get("/api/officers", through(e.officer(), a.person("priya.signin@example.org"))))
@@ -157,6 +159,7 @@ func TestCaptureFillsAnExistingAccountOnce(t *testing.T) {
 
 // Nothing but a verified assertion for the site application, naming a person, is believed.
 func TestCaptureIgnoresUnverifiedServiceAndAgentIdentities(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	stranger := newAccessSigner(t)
 	stranger.key = testRSAKeys()[1] // another team's key: its assertions do not verify here
@@ -253,6 +256,7 @@ func TestCaptureIgnoresUnverifiedServiceAndAgentIdentities(t *testing.T) {
 // An address that already belongs to someone else, or to an open invite, is never taken:
 // nothing is stored, the audit log says so once, and people with Approve sign-in changes see it on the Officers page.
 func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	lead := through(e.as("user-leadership"), a.sign(captureAud, map[string]any{"sub": "s"}))
@@ -327,6 +331,7 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 
 // Without Access verification nothing can be captured, so a missing email is set by hand.
 func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	before := e.mustOK(e.get("/api/officers", lead))
@@ -346,6 +351,7 @@ func TestLeadershipSetsAMissingSignInEmailByHand(t *testing.T) {
 // An address someone else held is used at the next sign-in once it is free, with no restart.
 // Until the roster changes, further requests don't try again.
 func TestCaptureUsesAnAddressOnceItIsFree(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	director := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))

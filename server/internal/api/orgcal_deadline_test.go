@@ -11,6 +11,7 @@ import (
 
 // A deadline is a manual org calendar item due on one all-day date; meetings stay the default.
 func TestOrgCalendarDeadlines(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 
@@ -103,6 +104,7 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 }
 
 func TestOrgKindValidation(t *testing.T) {
+	t.Parallel()
 	day, next, later := "2026-11-25", "2026-11-26", "2026-11-27"
 	ok := store.OrgEvent{Kind: "deadline", StartsAt: &day, EndsAt: &next, AllDay: true}
 	if err := validateOrgKind(&ok); err != nil {
@@ -121,6 +123,7 @@ func TestOrgKindValidation(t *testing.T) {
 // The Google round trip: a deadline moved to another day stays one; given a time, several days or
 // a repeat in Google, it comes back as a meeting.
 func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
+	t.Parallel()
 	day := func(d string) orgcal.Time { return orgcal.Time{Date: d} }
 	for name, c := range map[string]struct {
 		change func(*orgcal.Event)
@@ -172,6 +175,7 @@ func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
 }
 
 func TestDeadlineGuestsSync(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	if lastWrite(t, f, "POST", "/calendars/internal/events").Query != "sendUpdates=all" {
@@ -194,6 +198,7 @@ func TestDeadlineGuestsSync(t *testing.T) {
 }
 
 func TestDeadlineGuestChanges(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
 	for _, tc := range []struct {
@@ -222,6 +227,7 @@ func TestDeadlineGuestChanges(t *testing.T) {
 }
 
 func TestDeadlineDoneLocal(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
 	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -246,6 +252,7 @@ func TestDeadlineDoneLocal(t *testing.T) {
 }
 
 func TestDeadlineDoneDuringPush(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	pause, entered := make(chan struct{}), make(chan struct{})
 	f.pauseWrite, f.enteredWrite = pause, entered
@@ -270,6 +277,7 @@ func TestDeadlineDoneDuringPush(t *testing.T) {
 }
 
 func TestDeadlineDonePulledTitle(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
 	title := strings.Repeat("x", 201)
@@ -282,6 +290,7 @@ func TestDeadlineDonePulledTitle(t *testing.T) {
 }
 
 func TestDeadlineDoneAlone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
 	for _, body := range []map[string]any{{"done": true, "title": "Changed"}, {"done": nil}, {"done": "true"}} {
@@ -292,6 +301,7 @@ func TestDeadlineDoneAlone(t *testing.T) {
 }
 
 func TestDeadlineDoneAfterRollback(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true})
 	e.exec("UPDATE org_cal_events SET done=1 WHERE id=?", id)

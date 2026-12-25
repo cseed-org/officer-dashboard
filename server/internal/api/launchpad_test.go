@@ -49,6 +49,7 @@ func inviteToken(t *testing.T, r reply) string {
 }
 
 func TestLaunchpadCohortLifecycle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer, director := e.officer(), e.director()
 	list := e.mustOK(e.get("/api/buildspace-launchpad", officer))
@@ -95,6 +96,7 @@ func TestLaunchpadCohortLifecycle(t *testing.T) {
 }
 
 func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
+	t.Parallel()
 	m := &fakeMailer{}
 	e := newEnv(t, func(c *Config) { c.Mailer = m })
 	officer, director := e.officer(), e.director()
@@ -178,6 +180,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 }
 
 func TestLaunchpadInvitesWithoutMailerReturnLinks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.post("/api/buildspace-launchpad/cohorts/cohort-fall-2026/invites", map[string]any{"invites": []any{map[string]any{"email": "a@uw.example"}}}, e.director()))
 	if r.at("emailConfigured") != false || len(r.list("links")) != 1 {
@@ -203,6 +206,7 @@ func linkInvite(t *testing.T, e *testEnv, cohort, email string) string {
 }
 
 func TestLaunchpadInviteBindsDiscordAndRefusals(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000001","username":"newbie"}`, nil)
 	token := linkInvite(t, e, "cohort-fall-2026", "newbie@uw.example")
 	cb := oauthPortal(t, e, "launchpad="+token)
@@ -249,6 +253,7 @@ func TestLaunchpadInviteBindsDiscordAndRefusals(t *testing.T) {
 }
 
 func TestLaunchpadReturningBuilderMovesFromArchivedCohort(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000002","username":"returning"}`, nil)
 	e.exec(`INSERT INTO buildspace_launchpad_accounts(id,kind,email,name,status,cohort_id,person_id,discord_id,created_at,updated_at) VALUES('old','builder','rowan@uw.example','Rowan','active','cohort-spring-2026','bs-person-13','300000000000000002',1,1)`)
 	token := linkInvite(t, e, "cohort-fall-2026", "rowan@uw.example")
@@ -263,6 +268,7 @@ func TestLaunchpadReturningBuilderMovesFromArchivedCohort(t *testing.T) {
 // A returning builder's old record (archived cohort) still carries their Discord ID, which is
 // unique: onboarding into the new cohort takes it over instead of refusing.
 func TestLaunchpadReturningBuilderOnboardsWithSameDiscord(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000002","username":"returning"}`, nil)
 	e.exec(`UPDATE buildspace_launchpad_people SET discord_id='300000000000000002' WHERE id='bs-person-13'`)
 	e.exec(`INSERT INTO buildspace_launchpad_accounts(id,kind,email,name,status,cohort_id,person_id,discord_id,created_at,updated_at) VALUES('old','builder','rowan@uw.example','Rowan','active','cohort-spring-2026','bs-person-13','300000000000000002',1,1)`)
@@ -286,6 +292,7 @@ func TestLaunchpadReturningBuilderOnboardsWithSameDiscord(t *testing.T) {
 // when they pick the project their updates are on (M-018: another or a new project is 409, as
 // for an officer moving them); an archived one is left for an officer.
 func TestLaunchpadOnboardingLinksExistingBuilder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	people := func() int64 { return e.scalar(`SELECT count(*) FROM buildspace_launchpad_people`).(int64) }
 	before := people()
@@ -320,6 +327,7 @@ func TestLaunchpadOnboardingLinksExistingBuilder(t *testing.T) {
 
 // Reopening an accepted invite signs in through the same checks as any returning sign-in.
 func TestLaunchpadReopenedInviteRefusesArchivedBuilder(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000003","username":"paused"}`, nil)
 	token := linkInvite(t, e, "cohort-fall-2026", "paused@uw.example")
 	if r := oauthPortal(t, e, "launchpad="+token); r.Header.Get("Location") != "/launchpad" {
@@ -335,6 +343,7 @@ func TestLaunchpadReopenedInviteRefusesArchivedBuilder(t *testing.T) {
 
 // A portal sign-in that fails before Discord answers returns to the portal page it came from.
 func TestLaunchpadOAuthFailureStaysInPortal(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000004","username":"x"}`, nil)
 	for query, want := range map[string]string{"launchpad=sometoken": "/launchpad/join?error=state", "portal=1": "/launchpad/login?error=state", "next=/": "/login?error=state"} {
 		r := e.get("/auth/login?"+query, anon)
@@ -349,6 +358,7 @@ func TestLaunchpadOAuthFailureStaysInPortal(t *testing.T) {
 }
 
 func TestLaunchpadOfficerAndPortalSessionsCoexist(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil) // the seeded officer
 	if r := oauthPortal(t, e, "portal=1"); r.Header.Get("Location") != "/launchpad/login?error=not_found" {
 		t.Fatalf("no portal account → %s", r.Header.Get("Location"))
@@ -373,6 +383,7 @@ func TestLaunchpadOfficerAndPortalSessionsCoexist(t *testing.T) {
 }
 
 func TestLaunchpadPortalScopingAndVisibility(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	for vis, body := range map[string]string{"officers": "Officer-only note", "mentors": "Mentor-only note", "team": "Team note"} {
@@ -436,6 +447,7 @@ func TestLaunchpadPortalScopingAndVisibility(t *testing.T) {
 }
 
 func TestLaunchpadOnboardingProfileProjectAndReadOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('member-sky','Sky','Morales','Sky.Morales@example.org','2026-09-01',0,'{}')`)
 	sky := e.activate("lp-invite-sky", "300000000000000010")
@@ -488,6 +500,7 @@ func TestLaunchpadOnboardingProfileProjectAndReadOnly(t *testing.T) {
 }
 
 func TestLaunchpadAutoAssignEvenCapsAndStale(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.director()
 	for _, id := range []string{"aa-1", "aa-2", "aa-3", "aa-4"} {
@@ -531,6 +544,7 @@ func TestLaunchpadAutoAssignEvenCapsAndStale(t *testing.T) {
 }
 
 func TestPlanAutoAssignPrefersTopicOnTies(t *testing.T) {
+	t.Parallel()
 	b := store.Buildspace{
 		Cohorts:  []store.LaunchpadCohort{{ID: "c", Status: "active"}},
 		Projects: []store.BuildspaceProject{{ID: "hw", Track: "Hardware", Stage: "Building", CohortID: "c", MentorIDs: []string{}}},
@@ -549,6 +563,7 @@ func TestPlanAutoAssignPrefersTopicOnTies(t *testing.T) {
 }
 
 func TestLaunchpadArchiveRestoreDeleteAndExclusions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer, director := e.officer(), e.director()
 	alex := e.portalLogin("lp-account-alex")
@@ -602,6 +617,7 @@ func TestLaunchpadArchiveRestoreDeleteAndExclusions(t *testing.T) {
 
 // An entry dated later this week does not finish the week before that day, in either portal.
 func TestFutureWeeklyEntryLeavesPortalWeekAwaiting(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`DELETE FROM buildspace_launchpad_activity WHERE person_id='bs-person-01' AND kind='weekly'`)
 	alex := e.portalLogin("lp-account-alex")
@@ -629,6 +645,7 @@ func TestFutureWeeklyEntryLeavesPortalWeekAwaiting(t *testing.T) {
 // A linked purchase is open in the mentor portal while it is open in Finance, whatever the
 // entry's own status says; the Finance status itself never leaves the officer dashboard.
 func TestPortalPurchaseRequestFollowsFinance(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`UPDATE buildspace_launchpad_activity SET status='open', visibility='mentors' WHERE id='bs-a3'`)
 	for purchase, want := range map[string]struct {
@@ -663,6 +680,7 @@ func TestPortalPurchaseRequestFollowsFinance(t *testing.T) {
 // A returning builder's old account stays disabled and its link dead, even after the old
 // cohort is restored and an officer tries to enable it.
 func TestLaunchpadDetachedAccountStaysDisabled(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"300000000000000002","username":"returning"}`, nil)
 	e.exec(`INSERT INTO buildspace_launchpad_accounts(id,kind,email,name,status,cohort_id,person_id,discord_id,invite_token_hash,invite_expires_at,accepted_at,created_at,updated_at) VALUES('old','builder','rowan@uw.example','Rowan','active','cohort-spring-2026','bs-person-13','300000000000000002',?,?,1,1,1)`,
 		auth.SHA256Hex("old-token"), e.clock.Add(24*time.Hour).UnixMilli())
@@ -683,6 +701,7 @@ func TestLaunchpadDetachedAccountStaysDisabled(t *testing.T) {
 }
 
 func TestLaunchpadArchivedCohortRefusesDeletes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	director := e.director()
 	e.exec(`INSERT INTO buildspace_launchpad_projects(id,name,description,track,stage,links,updated_at,cohort_id) VALUES('empty','Empty','','Software','Ideating','[]',1,'cohort-fall-2026')`)
@@ -703,6 +722,7 @@ func TestLaunchpadArchivedCohortRefusesDeletes(t *testing.T) {
 }
 
 func TestLaunchpadArchivedCohortStillEndsAccess(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	director := e.director()
 	alex := e.portalLogin("lp-account-alex")
@@ -714,6 +734,7 @@ func TestLaunchpadArchivedCohortStillEndsAccess(t *testing.T) {
 
 // A server error after Discord answered lands on the portal sign-in page, never on raw JSON.
 func TestLaunchpadSignInServerErrorRedirects(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000001","username":"alex"}`, nil)
 	e.exec(`ALTER TABLE buildspace_launchpad_sessions RENAME TO sessions_gone`)
 	if r := oauthPortal(t, e, "portal=1"); r.Status != 302 || r.Header.Get("Location") != "/launchpad/login?error=failed" {

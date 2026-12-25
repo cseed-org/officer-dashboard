@@ -15,6 +15,7 @@ func signInRow(e *testEnv, userID string) string {
 }
 
 func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	patch := func(label, id string, body map[string]any, want string) {
@@ -87,6 +88,7 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 }
 
 func TestAddPersonTakesSchoolAndPersonalEmail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	r := e.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "personalEmail": "noor@home.example"}, d)
@@ -107,6 +109,7 @@ func TestAddPersonTakesSchoolAndPersonalEmail(t *testing.T) {
 // The fields' names from before 0.17 are refused on every write that took them, alone and
 // beside the new name, and nothing is saved.
 func TestOldFieldNamesAreRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.owner()
 	invited := e.mustOK(e.post("/api/invites", map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "schoolEmail": inviteeEmail}, owner)).str("invite", "id")
@@ -154,6 +157,7 @@ func TestOldFieldNamesAreRefused(t *testing.T) {
 // with them, and onboarding shows them so the officer does not type them again. In their own
 // profile a person cannot change whichever of the two is their sign-in email.
 func TestInviteEmailsPrefillTheProfileAndTheSignInOneIsLocked(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	body := map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamIds": []string{"team-events"}, "method": "link", "schoolEmail": "Alex@School.edu", "personalEmail": "alex@home.example"}
 	inv := e.mustOK(e.post("/api/invites", body, e.director()))
@@ -224,6 +228,7 @@ func TestInviteEmailsPrefillTheProfileAndTheSignInOneIsLocked(t *testing.T) {
 // Capture fills an account that has no sign-in address from the verified Cloudflare
 // address, and only records anything else.
 func TestCaptureMapsOntoSchoolAndPersonalEmail(t *testing.T) {
+	t.Parallel()
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
 	d := through(e.director(), a.sign(captureAud, map[string]any{"sub": "s"}))
@@ -267,6 +272,7 @@ func TestCaptureMapsOntoSchoolAndPersonalEmail(t *testing.T) {
 
 // The sync follows each change: the new address goes in and the old one comes out.
 func TestSyncFollowsEachEmailChange(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	owner, d := s.as("user-leadership"), s.director()
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@school.edu"}, owner))

@@ -30,6 +30,7 @@ func startedSync(t *testing.T) *syncEnv {
 // previews, takes over or releases; the take-over is audited with the owner and alerted with no
 // email; the status shows it as taken over.
 func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
+	t.Parallel()
 	s := startedSync(t)
 	s.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
 	s.pass()
@@ -118,6 +119,7 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 // Agents can't reach the take-over: no MCP tool names an admin route, and a request made as an
 // agent (as an MCP tool call would make it) is refused even for an owner.
 func TestAccessSyncTakeOverIsNotForAgents(t *testing.T) {
+	t.Parallel()
 	for _, tool := range mcpTools {
 		if strings.HasPrefix(tool.Path, "/api/admin/") {
 			t.Fatalf("MCP tool %s reaches %s", tool.Name, tool.Path)
@@ -142,6 +144,7 @@ func TestAccessSyncTakeOverIsNotForAgents(t *testing.T) {
 
 // With the sync off, the take-over answers 409 and the status has no take-over.
 func TestAccessSyncTakeOverWithTheSyncOff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {

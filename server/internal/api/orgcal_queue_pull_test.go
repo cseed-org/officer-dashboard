@@ -15,6 +15,7 @@ import (
 // pull brings in other changes but no second row, and the next edit, move or delete reaches
 // the one Google copy, also when no pull ran in between.
 func TestOrgUnconfirmedPush(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"lost insert", "lost move", "refused update"} {
 		for _, next := range []string{"edit", "move", "delete"} {
 			for _, pull := range []bool{true, false} {
@@ -105,6 +106,7 @@ func TestOrgUnconfirmedPush(t *testing.T) {
 // Google ids are unique per calendar only: a confirmed copy whose push waits doesn't hide
 // another calendar's event with the same id.
 func TestOrgPullSameGoogleIDOnTwoCalendars(t *testing.T) {
+	t.Parallel()
 	for waiting, edited := range map[string]string{"internal": "external", "external": "internal"} {
 		t.Run(waiting+" waits", func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -129,6 +131,7 @@ func TestOrgPullSameGoogleIDOnTwoCalendars(t *testing.T) {
 
 // On a locked calendar a pull doesn't delete an insert that was never confirmed.
 func TestOrgLockedPullKeepsAnUnconfirmedInsert(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.syncOrg(0)
 	e.clock = e.clock.Add(6 * time.Minute) // the pull is due in the same pass
@@ -148,6 +151,7 @@ func TestOrgLockedPullKeepsAnUnconfirmedInsert(t *testing.T) {
 
 // A connection lost halfway through Google's answer ends the pass, like one lost before it.
 func TestOrgPassStopsWhenAnAnswerIsCut(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.syncOrg(0)
 	rows := e.scalar(`SELECT count(*) FROM org_cal_events`).(int64)
@@ -183,6 +187,7 @@ func TestOrgPassStopsWhenAnAnswerIsCut(t *testing.T) {
 
 // What a pull finds on a locked calendar never shortens a failed push's wait.
 func TestOrgLockedPullKeepsAFailedPushsRetry(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"drift", "instance", "missing", "deleted"} {
 		t.Run(kind, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -230,6 +235,7 @@ func TestOrgLockedPullKeepsAFailedPushsRetry(t *testing.T) {
 // The organizer's change to an invitation isn't lost while a guest add waits, even when the
 // retry has nothing left to send.
 func TestOrgInboundOrganizerChangesWhileAGuestAddWaits(t *testing.T) {
+	t.Parallel()
 	e, f, gid, id := waitingGuestAdd(t)
 	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
 	f.mu.Lock()
@@ -254,6 +260,7 @@ func TestOrgInboundOrganizerChangesWhileAGuestAddWaits(t *testing.T) {
 }
 
 func TestOrgInboundMissingAfter410WithWaitingGuestAdd(t *testing.T) {
+	t.Parallel()
 	e, f, _, id := waitingGuestAdd(t)
 	f.mu.Lock()
 	f.failWith, f.failWithReason = 503, "backendError"

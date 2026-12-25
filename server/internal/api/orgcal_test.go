@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestOrgCalendarMeetingsAndLocks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.get("/api/orgcal/calendars", who))

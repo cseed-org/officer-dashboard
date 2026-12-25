@@ -16,6 +16,7 @@ import (
 // The agent endpoints sit behind Cloudflare's edge in production: none of their answers may
 // be kept by a shared cache, whatever the status.
 func TestAgentEndpointsAreNoStore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tokens := connectAgent(t, e, "user-priya", "Claude Code")
 	token := tokens.str("access_token")
@@ -64,6 +65,7 @@ func TestAgentEndpointsAreNoStore(t *testing.T) {
 // Behind a tunnel the Host header is whatever hostname the tunnel routes; the challenge and
 // the discovery documents name APP_URL regardless.
 func TestChallengeAndDiscoveryUseAppURL(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AppURL = "https://officers.example" })
 	serve := func(method, path string) *http.Response {
 		req := httptest.NewRequest(method, "http://misrouted.example"+path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
@@ -101,6 +103,7 @@ func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return 
 // A tunnel hostname that APP_URL does not name is logged once, only for requests a trusted
 // proxy forwarded (the container health check talks to the server directly).
 func TestForwardedHostMismatchWarnsOnce(t *testing.T) {
+	t.Parallel()
 	var logs syncBuffer
 	_, subnet, _ := net.ParseCIDR("172.31.250.0/28")
 	e := newEnv(t, func(c *Config) {
@@ -139,6 +142,7 @@ func TestForwardedHostMismatchWarnsOnce(t *testing.T) {
 // The rate limiter answers before the handlers, so its 429 on the agent endpoints carries
 // the same no-store and CORS headers they do (a browser-based client can read the 429).
 func TestAgentEndpointRateLimitIsNoStore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit = 1 })
 	peer := actor{remote: "203.0.113.9:40000"}
 	e.do("POST", "/oauth/token", url.Values{"grant_type": {"authorization_code"}}, peer)
@@ -159,6 +163,7 @@ func TestAgentEndpointRateLimitIsNoStore(t *testing.T) {
 }
 
 func TestSameHost(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		a, b string
 		want bool

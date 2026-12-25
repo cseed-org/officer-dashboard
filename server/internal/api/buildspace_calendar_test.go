@@ -8,6 +8,7 @@ import (
 )
 
 func TestBuildspaceCalendarDefaultsDatesAndNotes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	project := map[string]any{"name": "Calendar prototype", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{"bs-mentor-maya"}}
@@ -106,6 +107,7 @@ func TestBuildspaceCalendarDefaultsDatesAndNotes(t *testing.T) {
 // CalendarFeedItem.id within 64 characters, stay stable across reads, and link the real ID;
 // a builder ID that already fits keeps the readable form.
 func TestBuildspaceWeeklyItemIDsFitTheContract(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	project := map[string]any{"name": "Long ids", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{}}

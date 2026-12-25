@@ -10,6 +10,7 @@ import (
 
 // The default (release) build has no dev login at all: DEV_AUTH=1 cannot bring it back.
 func TestDefaultBuildHasNoDevLogin(t *testing.T) {
+	t.Parallel()
 	if DevBuild {
 		t.Fatal("DevBuild must be false without -tags dev")
 	}

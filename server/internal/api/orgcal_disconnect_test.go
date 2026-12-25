@@ -31,6 +31,7 @@ const driveRefused = `UPDATE drive_google_account SET revoked_at=1,sealed_refres
 // Disconnecting the club calendar revokes its grant at Google, except while Drive uses the
 // same Google account, or that can't be read. The answer then says it may remain.
 func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	drive := func(sub string) func(*store.Queries) error {
 		return func(q *store.Queries) error {
@@ -70,6 +71,7 @@ func TestOrgGoogleDisconnectRevokesOnlyAnUnsharedGrant(t *testing.T) {
 // Revoking ends every grant of a Google account, so Google is asked only when neither the club
 // calendar nor Drive uses the account of the grant. Sign-ins here are by org-sub.
 func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
+	t.Parallel()
 	const (
 		otherCalendar  = `UPDATE org_google_account SET subject='other-sub'`
 		noCalendarRead = `DROP TABLE org_google_account`
@@ -147,6 +149,7 @@ func TestAGrantIsRevokedOnlyWhenNothingElseUsesTheAccount(t *testing.T) {
 // Another account taking a connection over ends the old one's access at Google, unless the other
 // connection uses it. Sign-ins here are by org-sub.
 func TestAReplacedGoogleAccountLosesItsAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, c := range map[string]struct {
 		old, other string // the accounts connected before, for what is signed in to and for the other connection
@@ -206,6 +209,7 @@ func TestAReplacedGoogleAccountLosesItsAccess(t *testing.T) {
 
 // Only the account being replaced can stop its live-update channels.
 func TestAReplacedCalendarAccountStopsItsChannels(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.watched = map[string]orgWatch{"chan": {}}
 	e.exec(`UPDATE org_google_account SET subject='old-sub'`)
@@ -218,6 +222,7 @@ func TestAReplacedCalendarAccountStopsItsChannels(t *testing.T) {
 
 // Connecting the same account after a disconnect goes on with its calendars; another gets new ones.
 func TestOrgGoogleDisconnectThenConnectReusesTheCalendars(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	body := map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}
 	before := e.orgGoogleID(e.meeting(body))
