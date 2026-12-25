@@ -38,7 +38,7 @@ Three things tie the tools together:
 | [Run the updater every five minutes](updating.md#4-turn-automatic-updates-on-or-off) | [officer-dashboard-update.service](../../server/deploy/officer-dashboard-update.service), [officer-dashboard-update.timer](../../server/deploy/officer-dashboard-update.timer) | systemd | `scripts/test_operations.py`, `scripts/test_setup.py` | `scripts/update`; installed by `scripts/setup install-units` |
 | Ask the Worker whether it would take a backup now | `dashboard-backup sink-check`, which the updater runs before it stops anything | Go | `sink_check_test.go` | the image, the backup Worker |
 | Save the checkpoint, `/data/.update-before.db` | `dashboard-backup checkpoint`, run by the updater | Go | `checkpoint_test.go`, the update rehearsal | the image; **the dashboard and backup service stopped** |
-| Clean the checkpoint up | `dashboard-backup cleanup`, run by the updater before it stops anything and after the update, or by hand at the end of [a recovery](upgrade-existing.md#interrupted-update-recovery) | Go | `checkpoint_test.go`, the update rehearsal | the image; the dashboard can run |
+| Clean the checkpoint up | `dashboard-backup cleanup --leftover`, run by the updater before it stops anything; `cleanup --transaction <ID>`, run by the updater at the end, or by hand at the end of [a recovery](upgrade-existing.md#interrupted-update-recovery); without either only after [a marker from 1.0.0 or older](upgrade-existing.md#markers-from-100-and-older) | Go | `checkpoint_test.go`, the update rehearsal | the image; the dashboard can run |
 | Rehearse an update | [scripts/update-rehearsal.mjs](../../scripts/update-rehearsal.mjs), in its [workflow](../../.github/workflows/update-rehearsal.yml) | JavaScript | `scripts/update-rehearsal.test.mjs` | Docker Compose, a local Worker and registry |
 
 The Go tests named here and below without a folder are in
@@ -71,7 +71,7 @@ In an emergency, follow the procedure for the install. Don't work from the table
 | systemd: the database must go back to a backup | [Restore a backup under systemd](other-setups.md#restore-a-backup-under-systemd) |
 | systemd: an upgrade must be undone | [Rollback under systemd](other-setups.md#rollback-under-systemd) |
 
-**From a snapshot.** Getting one never touches the live database, so the dashboard can keep running.
+**From a snapshot.** Getting one does not replace the live database, so the dashboard can keep running.
 Putting the decrypted file in place is done by hand, with the dashboard and its backup service or timer
 stopped.
 
@@ -80,7 +80,7 @@ stopped.
 | [Download, decrypt and check](backups.md#monthly-restore-drill) | [scripts/restore-from-d1](../../scripts/restore-from-d1) (Shell), which runs [server/deploy/backup.py](../../server/deploy/backup.py) `restore` (Python) | the newest snapshot of the dashboard, or the one `--snapshot <ID>` names; with `--input`, a file you have | a decrypted database at `--output` | `scripts/test_recovery_client.py`, `scripts/test_operations.py`, the round trip | a recovery workstation with Python, `age` and the private key; the backup Worker, except with `--input`; no image |
 | [Keep a snapshot, still encrypted](backups.md#monthly-restore-drill) | `backup.py download` (Python) | the same choice, without `--input` | an encrypted file at `--output` | the same script tests | Python and the backup Worker |
 | [Get the membership export](backups.md#monthly-restore-drill) | `backup.py download --snapshot d1-weekly` (Python) | the newest export | encrypted, compressed SQL, **not a dashboard database** | the same script tests | Python and the backup Worker; its own drill, into a local D1 database |
-| [Get a copy from Drive](backups.md#restore-from-drive) | `dashboard drive-backup list` and `restore` (Go) | `--latest`, the newest in the saved schedule's folder, or `--name <file>` | an encrypted file at `--output` | `server/cmd/dashboard/drive_backup_test.go` | the image and the dashboard's database, for its Drive sign-in; without them, download it in a browser |
+| [Get a copy from Drive](backups.md#restore-from-drive) | `dashboard drive-backup list` and `restore` (Go) | `--latest`, the newest in the folder of the saved schedule (`monthly` when it is `off`), or `--name <file>` | an encrypted file at `--output` | `server/cmd/dashboard/drive_backup_test.go` | the image and the dashboard's database, for its Drive sign-in; without them, download it in a browser. **Both commands open that database and run the image's migrations:** a newer image can change it |
 | Get a snapshot on the host | `dashboard-backup download --output <file>` (Go) | the newest snapshot of the dashboard | an encrypted file at `--output` | `main_test.go`, `alerts_test.go` | the image and the backup Worker |
 | Have one ready when the database is missing | `dashboard-backup loop` (Go), by itself | the newest snapshot of the dashboard, but **it keeps an older one it staged before** while the Worker still has that one | `/data/dashboard.db.recovery.age`, encrypted; it restores nothing | `recovery_test.go` | the image and the backup Worker |
 
