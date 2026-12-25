@@ -511,16 +511,9 @@ func TestApplyFlagsAreUsageErrorsWithDryRun(t *testing.T) {
 // Every permission the engine names when Cloudflare refuses a request is in the list
 // the command prints for an apply token.
 func TestApplyTokenPermissionsCoverWhatTheEngineCalls(t *testing.T) {
-	quoted := regexp.MustCompile(`"((?:Access: )?[A-Z][A-Za-z ]+ (?:Edit|Read))"`)
+	quoted := regexp.MustCompile(`"((?:Access: )?[A-Z][A-Za-z0-9 ]+ (?:Edit|Read))"`)
 	found := map[string]bool{}
-	files, err := filepath.Glob(filepath.Join("cfprovision", "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
+	for _, file := range sourceFiles(t)["cfprovision"] {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -532,6 +525,7 @@ func TestApplyTokenPermissionsCoverWhatTheEngineCalls(t *testing.T) {
 	if len(found) < 10 {
 		t.Fatalf("found only %v; the scan is broken", found)
 	}
+	found["Zone Read"] = true // discovery needs it to find the zone, but never names it
 	for perm := range found {
 		if !strings.Contains(ApplyPermissions, perm) && !strings.Contains(ApplyPermissions, strings.TrimSuffix(perm, " Read")+" Edit") {
 			t.Errorf("the engine names %q, which the apply permission list lacks", perm)
