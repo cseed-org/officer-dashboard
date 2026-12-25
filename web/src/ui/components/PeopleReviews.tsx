@@ -221,7 +221,8 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
   const { matches, holds } = state.data ?? { matches: [], holds: [] };
   const pairs = duplicates.data;
   const count = matches.length + holds.length + (pairs?.total ?? 0);
-  const inList = said?.near !== undefined && pairs?.items.some((p) => p.fingerprint === said.near);
+  // Undo comes right after the button that gets the focus, or after the heading when that does.
+  const inList = Boolean(said?.undo && duplicates.next);
   const changed = (text: string) => {
     say({ text });
     state.reload();
@@ -236,7 +237,7 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
         </h2>
         {!inList && message}
         {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
-          <DuplicateMembers duplicates={duplicates} near={said?.near} message={message} />
+          <DuplicateMembers duplicates={duplicates} message={inList && message} />
         )}
         {holds.length > 0 && (
           <div class="guest-review-section">

@@ -6,18 +6,15 @@ import { useApi, useLastData } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate } from '../../lib/format';
-import { focusNext, nowhere } from './panel';
+import { nowhere } from './panel';
 import { errorMessage } from './states';
 import './duplicate-members.css';
 
 const PAGE = 10;
 type DuplicatePerson = DuplicatePair['people'][number];
 
-/**
- * What an answer did, or why it failed. It shows over the page, so it stays when the list goes. `near` is
- * the pair (its fingerprint) that gets the focus next: the message follows its button, one Tab away.
- */
-export type Said = { text: string; failed?: boolean; undo?: () => void; near?: string };
+/** What an answer did, or why it failed. It shows over the page, so it stays when the list goes. */
+export type Said = { text: string; failed?: boolean; undo?: () => void };
 
 /**
  * A page of the possible duplicates, and the answers. The page before stays in view while another one
@@ -40,25 +37,37 @@ export function useDuplicates(say: (said: Said) => void) {
   const [busy, setBusy] = useState<string[]>([]);
   /** By the pair as it was read, so a fresh list starts without: it says itself what is answered. */
   const [answered, setAnswered] = useState<DuplicatePair[]>([]);
+  /** Where the last answer was given, and the pair after it. */
+  const [last, setLast] = useState<{ at: number; next?: string } | null>(null);
+  // The pair that is next after that answer, by the list as it is now: it gets the focus, and the
+  // message with Undo follows its button. The one that was next may be answered by somebody else.
+  const open = (data?.items ?? []).filter((p) => !answered.includes(p) && !busy.includes(p.fingerprint));
+  const next = last ? (open.find((p) => p.fingerprint === last.next) ?? open[last.at] ?? open[0]) : undefined;
+  const nextNow = useRef(next);
+  nextNow.current = next;
+  /** The focus went with a button that is gone, or only as far as the page. */
+  const lost = () => nowhere() || document.activeElement?.id === 'main';
+  const focusPair = (pair: DuplicatePair | undefined) => {
+    const button = pair && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(pair.fingerprint)}"] button:enabled`);
+    if (button) button.focus();
+    else focusReview();
+  };
   /** The pair whose button had the focus, when the list is read again under it. */
-  const back = useRef<{ pair: DuplicatePair; at: number; undo?: boolean } | null>(null);
+  const back = useRef<{ pair: DuplicatePair; at: number; did?: 'answer' | 'undo' } | null>(null);
   const focusBack = () => {
     const from = back.current;
     back.current = null;
     // After a fast Undo, the answer it takes back may just have moved the focus on in the list.
-    const lost = nowhere() || document.activeElement?.id === 'main';
-    if (!from || !(lost || (from.undo && list.current?.contains(document.activeElement)))) return;
+    if (!from || !(lost() || (from.did === 'undo' && list.current?.contains(document.activeElement)))) return;
+    if (from.did === 'answer') return focusPair(nextNow.current);
     const items = data?.items ?? [];
     const same = items.find((p) => p.people.every((x) => from.pair.people.some((y) => x.id === y.id)));
-    const next = same ?? items[from.at] ?? items[0];
-    const button = next && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(next.fingerprint)}"] button:enabled`);
-    if (button) button.focus();
-    else focusReview();
+    focusPair(same ?? items[from.at] ?? items[0]);
   };
   useEffect(focusBack, [data]);
 
   const placeOf = (pair: DuplicatePair) => Math.max(0, data?.items.indexOf(pair) ?? 0);
-  const write = async (pair: DuplicatePair, names: string, save: () => Promise<void>, undo = false) => {
+  const write = async (pair: DuplicatePair, names: string, save: () => Promise<void>, did?: 'undo') => {
     const id = pair.fingerprint;
     if (pending.current.has(id)) return;
     pending.current.add(id);
@@ -67,7 +76,7 @@ export function useDuplicates(say: (said: Said) => void) {
       await save();
     } catch (err) {
       say({ text: `${names}: ${errorMessage(err)}`, failed: true });
-      back.current = { pair, at: placeOf(pair), undo };
+      back.current = { pair, at: placeOf(pair), did };
       if (err instanceof ApiCallError && err.status === 409) state.reload();
       else requestAnimationFrame(focusBack);
     } finally {
@@ -81,22 +90,23 @@ export function useDuplicates(say: (said: Said) => void) {
       setAnswered((a) => a.filter((x) => x !== pair));
       // Whether the pair is back is for the list to say: a member may have been removed since.
       say({ text: `Answer undone for ${names}.` });
-      back.current = { pair, at: 0, undo: true };
+      back.current = { pair, at: 0, did: 'undo' };
       state.reload();
-    }, true);
+    }, 'undo');
   const notSame = (pair: DuplicatePair, names: string) =>
     write(pair, names, async () => {
       const { answerId } = await api('duplicateDismiss', { body: { personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
       setAnswered((a) => [...a, pair]);
-      focusNext(list.current, pair.fingerprint);
       const at = placeOf(pair);
       const items = data?.items ?? [];
-      const next = [...items.slice(at + 1), ...items.slice(0, at)].find((p) => !answered.includes(p));
-      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId), near: next?.fingerprint });
-      back.current = { pair, at };
+      setLast({ at, next: [...items.slice(at + 1), ...items.slice(0, at)].find((p) => !answered.includes(p))?.fingerprint });
+      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
+      back.current = { pair, at, did: 'answer' };
+      // Once the answered button is gone. The list may be read again before that, or later: see focusBack.
+      requestAnimationFrame(() => requestAnimationFrame(() => lost() && focusPair(nextNow.current)));
       state.reload();
     });
-  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answered, notSame };
+  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answered, next: next?.fingerprint, notSame };
 }
 
 /** To the heading of Needs review, or when nothing waits any more, to what was said about the last answer. */
@@ -171,7 +181,7 @@ function reasonOf(pair: DuplicatePair): { tone: string; text: string } {
 }
 
 /** Pairs of member records that may be one person. Any officer sees them; Edit officers answers. */
-export function DuplicateMembers({ duplicates, near, message }: { duplicates: ReturnType<typeof useDuplicates>; near?: string; message: ComponentChildren }) {
+export function DuplicateMembers({ duplicates, message }: { duplicates: ReturnType<typeof useDuplicates>; message: ComponentChildren }) {
   const me = useMe();
   const mayAnswer = me.status === 'ready' && can(me.user, 'edit_officers');
   const { data, loading, list, busy, answered, notSame, setOffset } = duplicates;
@@ -210,7 +220,7 @@ export function DuplicateMembers({ duplicates, near, message }: { duplicates: Re
                   </div>
                 )
               )}
-              {pair.fingerprint === near && message}
+              {pair.fingerprint === duplicates.next && message}
             </li>
           );
         })}

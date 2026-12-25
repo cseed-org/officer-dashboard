@@ -208,6 +208,42 @@ test('Undo is one Tab away, is announced, and waits while the pointer or the foc
   await expect(live.first()).toBeEmpty();
 });
 
+test('Undo stays the next Tab stop when another tab answered the neighbouring pair', async ({ page, context }, info) => {
+  await devLoginOwner(page);
+  pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const other = await context.newPage();
+  const [rowan, devraj] = ['Rowan Sampleton and Rowan Sampleton-Reyes', 'Devraj Placeholder and Dev Placeholder'];
+  const imogen = 'Imogen Testerly, imogen-sample@uw.edu and Imogen Testerly, i.testerly@example.com';
+  const theo = 'Theodora Fakeworth and Theo Fakeworth';
+  // The other tab answers `neighbour` after the focus went there, and before the list here is read again.
+  const answer = async (names: string, neighbour: string, next: string, left: number) => {
+    await other.goto('/members');
+    let refresh = () => {};
+    const held = new Promise<void>((done) => (refresh = done));
+    await page.route('**/api/people/duplicates?*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await not(page, names).press('Enter');
+    await expect(not(page, neighbour)).toBeFocused();
+    await not(other, neighbour).click();
+    await expect(toast(other)).toContainText('stay two members');
+    refresh();
+    await expect(rows(page)).toHaveCount(left);
+    await page.unroute('**/api/people/duplicates?*');
+    await expect(not(page, next)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeFocused();
+  };
+  await answer(rowan, devraj, imogen, 2);
+  await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(rows(page)).toHaveCount(3);
+  // The last two of the list: the focus and Undo go to its start.
+  await answer(imogen, theo, rowan, 1);
+});
+
 test('two records that only their IDs tell apart are listed', async ({ page }, info) => {
   await devLoginOwner(page);
   const s = `${info.project.name}${Date.now().toString(36)}`;
