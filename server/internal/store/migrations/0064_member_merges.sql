@@ -11,8 +11,8 @@
 -- section with its original and intended entries by a stable ID. A section that isn't there means
 -- the feature didn't exist yet, which is not the same as an empty one.
 -- expires_at is when, by D1's own clock in seconds, the statements last sent there stop matching.
--- revision goes up with every change, so of two processes only one goes on. problem is why a person
--- has to look.
+-- revision goes up with every change, so of two processes only one goes on. tries counts the
+-- looks that D1 didn't answer. problem is why a person has to look.
 CREATE TABLE member_merges (
  id TEXT PRIMARY KEY,
  kept_id TEXT NOT NULL,
@@ -26,6 +26,7 @@ CREATE TABLE member_merges (
  undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
  expires_at INTEGER,
  revision INTEGER NOT NULL DEFAULT 0,
+ tries INTEGER NOT NULL DEFAULT 0,
  problem TEXT,
  CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
  CHECK(state <> 'merged' OR expires_at IS NULL),

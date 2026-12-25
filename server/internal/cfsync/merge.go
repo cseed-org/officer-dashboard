@@ -31,10 +31,15 @@ const (
 	mergeUndoWindow = 30 * 24 * time.Hour
 	// mergeTimeout bounds one merge's calls to D1, under the server's 60-second limit.
 	mergeTimeout = 40 * time.Second
-	// mergeDeadline is how long D1 may still run a statement after its clock was read.
+	// mergeDeadline is how long D1 may still run a statement after its clock was read. mergeMargin
+	// is added before the dashboard goes on. This assumes that D1's clock never goes back by more
+	// than that, say when D1 moves to another machine: after a larger jump, an old statement could
+	// match again.
 	mergeDeadline = 5 * time.Minute
-	// mergeMargin is for D1 moving to a machine whose clock is a little behind.
-	mergeMargin = time.Minute
+	mergeMargin   = time.Minute
+	// mergeTries is how many looks in a row, five minutes apart, may stay without a decision before
+	// a person is asked. The looks go on after that.
+	mergeTries = 12
 )
 
 var (
@@ -418,15 +423,21 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 	}
 	refused := false
 	for try := 0; ; try++ {
+		unsent := m.ExpiresAt == nil
 		now, err := s.Client.ReadMerge(d1ctx, m.KeptID, m.ExtraID)
-		if err != nil {
+		switch {
+		case err == nil:
+		case !errors.Is(err, cloudflare.ErrUnreadable):
 			return s.unconfirmed(ctx, m, actor, begin)
+		case unsent:
+			return s.settle(ctx, m, actor, false, false)
+		default:
+			return s.stuck(ctx, m, actor, "D1 holds more of these two members than can be read, or something else than members")
 		}
 		// An attempt from before, which nobody answered, may still run.
 		if !begin && try == 0 && m.ExpiresAt != nil && now.Clock < *m.ExpiresAt+int64(mergeMargin/time.Second) {
-			return ErrMergeUnconfirmed
+			return s.unconfirmed(ctx, m, actor, false)
 		}
-		unsent := m.ExpiresAt == nil
 		at, err := plan.At(now)
 		if err != nil && !unsent {
 			return s.stuck(ctx, m, actor, "D1 holds rows that can't be read")
@@ -489,7 +500,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 	if done {
 		about["submissionsMoved"] = max(len(plan.First().ExtraOwns), len(plan.Last().ExtraOwns))
 	}
-	m.Undo, m.ExpiresAt, m.Problem = nil, nil, nil
+	m.Undo, m.ExpiresAt, m.Tries, m.Problem = nil, nil, 0, nil
 	err := s.finish(ctx, func(ctx context.Context, q *store.Queries) error {
 		var err error
 		if done == undo { // both records are there again, or still
@@ -509,25 +520,38 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 	return taken(err)
 }
 
-// unconfirmed leaves it for later. The log says so for the officer's own try, not for each look after.
+// unconfirmed leaves it for later, and asks for a person when that has been so for long. The log
+// says it for the officer's own try and when a person is asked, not for each look.
 func (s *Service) unconfirmed(ctx context.Context, m store.MemberMerge, actor *string, begin bool) error {
-	if !begin {
-		return ErrMergeUnconfirmed
+	m.Tries++
+	ask := m.Tries >= mergeTries && m.Problem == nil
+	if ask {
+		problem := "D1 hasn't given an answer that settles it for about an hour"
+		m.Problem = &problem
 	}
-	action := "member.merge_unconfirmed"
-	if m.State == store.MergeUndoing {
+	action := "member.merge_unfinished"
+	switch {
+	case begin && m.State == store.MergeUndoing:
 		action = "member.merge_undo_unconfirmed"
+	case begin:
+		action = "member.merge_unconfirmed"
 	}
 	err := s.finish(ctx, func(ctx context.Context, q *store.Queries) error {
+		if err := q.UpdateMemberMerge(ctx, &m); err != nil || !begin && !ask {
+			return err
+		}
 		return s.auditMerge(ctx, q, m, actor, action, nil)
 	})
+	if errors.Is(err, store.ErrMergeTaken) {
+		err = nil
+	}
 	return errors.Join(ErrMergeUnconfirmed, err)
 }
 
 // stuck keeps everything and says why a person has to look; the log says so once.
 func (s *Service) stuck(ctx context.Context, m store.MemberMerge, actor *string, problem string) error {
 	first := m.Problem == nil
-	m.Problem = &problem
+	m.Problem, m.Tries = &problem, 0
 	err := s.finish(ctx, func(ctx context.Context, q *store.Queries) error {
 		if err := q.UpdateMemberMerge(ctx, &m); err != nil || !first {
 			return err
@@ -557,8 +581,8 @@ func (s *Service) auditMerge(ctx context.Context, q *store.Queries, m store.Memb
 }
 
 // SettleMerges finishes the merges and undos whose last attempt can't run any more, which only D1's
-// clock says. Call it every few minutes: it does nothing while there is nothing to settle. One that is stuck is left to the
-// daily sync, which looks again.
+// clock says. Call it every few minutes: it does nothing while there is nothing to settle. One where
+// D1 holds something unexpected is left to the daily sync, which looks again.
 func (s *Service) SettleMerges(ctx context.Context) error {
 	if !s.Client.D1Connected() {
 		return nil
@@ -567,7 +591,7 @@ func (s *Service) SettleMerges(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(merges, func(m store.MemberMerge) bool { return m.Problem == nil }) {
+	if !slices.ContainsFunc(merges, func(m store.MemberMerge) bool { return m.Problem == nil || m.Tries > 0 }) {
 		return nil
 	}
 	if !s.Lock() {

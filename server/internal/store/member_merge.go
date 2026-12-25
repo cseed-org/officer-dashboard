@@ -39,6 +39,8 @@ type MemberMerge struct {
 	ExpiresAt *int64
 	// Revision goes up with every change of the row.
 	Revision int64
+	// Tries counts the looks since D1 last answered one that could be decided.
+	Tries int
 	// Problem is why a person has to look at it, nil when nobody has to.
 	Problem *string
 }
@@ -83,7 +85,7 @@ func (m MemberMerge) Names(personID string) bool {
 	return m.KeptID == personID || m.ExtraID == personID
 }
 
-const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,problem`
+const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,tries,problem`
 
 // InsertMemberMerge saves a new merge. What was there before it (Plan, Local) never changes after.
 func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
@@ -95,8 +97,8 @@ func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
 	if err != nil {
 		return err
 	}
-	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?)`,
-		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.ExpiresAt, m.Revision, m.Problem)
+	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`,
+		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.ExpiresAt, m.Revision, m.Tries, m.Problem)
 }
 
 // UpdateMemberMerge saves how far a merge or its undo is, unless somebody else has changed it since
@@ -111,7 +113,7 @@ func (q *Queries) UpdateMemberMerge(ctx context.Context, m *MemberMerge) error {
 		text := string(raw)
 		undo = &text
 	}
-	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,expires_at=?,problem=?,revision=revision+1 WHERE id=? AND revision=?`, m.State, undo, m.ExpiresAt, m.Problem, m.ID, m.Revision)
+	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,expires_at=?,tries=?,problem=?,revision=revision+1 WHERE id=? AND revision=?`, m.State, undo, m.ExpiresAt, m.Tries, m.Problem, m.ID, m.Revision)
 	if err == nil && n != 1 {
 		return ErrMergeTaken
 	}
@@ -130,12 +132,21 @@ func (q *Queries) DeleteMemberMerge(ctx context.Context, m MemberMerge) error {
 
 // MemberMerges lists every merge, the oldest first.
 func (q *Queries) MemberMerges(ctx context.Context) ([]MemberMerge, error) {
+	return q.memberMerges(ctx, `1`)
+}
+
+// UnsettledMerges lists the merges and undos that D1 isn't known to have finished.
+func (q *Queries) UnsettledMerges(ctx context.Context) ([]MemberMerge, error) {
+	return q.memberMerges(ctx, `state<>'merged'`)
+}
+
+func (q *Queries) memberMerges(ctx context.Context, where string) ([]MemberMerge, error) {
 	out := []MemberMerge{}
-	err := iter(q.q.QueryContext(ctx, `SELECT `+memberMergeCols+` FROM member_merges ORDER BY started_at,id`)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+memberMergeCols+` FROM member_merges WHERE `+where+` ORDER BY started_at,id`)).each(func(rows *sql.Rows) error {
 		var m MemberMerge
 		var plan, local string
 		var undo *string
-		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.ExpiresAt, &m.Revision, &m.Problem); err != nil {
+		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.ExpiresAt, &m.Revision, &m.Tries, &m.Problem); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(plan), &m.Plan); err != nil {
@@ -152,18 +163,6 @@ func (q *Queries) MemberMerges(ctx context.Context) ([]MemberMerge, error) {
 		out = append(out, m)
 		return nil
 	})
-	return out, err
-}
-
-// UnsettledMerges lists the merges and undos that D1 isn't known to have finished.
-func (q *Queries) UnsettledMerges(ctx context.Context) ([]MemberMerge, error) {
-	all, err := q.MemberMerges(ctx)
-	out := []MemberMerge{}
-	for _, m := range all {
-		if !m.Settled() {
-			out = append(out, m)
-		}
-	}
 	return out, err
 }
 

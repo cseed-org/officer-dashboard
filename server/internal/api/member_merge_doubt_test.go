@@ -69,7 +69,15 @@ func TestMergeUndoRefusesReusedIDs(t *testing.T) {
 		},
 		"another form under an old ID": {`DELETE FROM Membership_submissions WHERE submission_id='v2'`, `INSERT INTO Membership_submissions VALUES('v2','m-rowan','{"new":1}','2026-12-01')`},
 		"a form that is gone":          {`DELETE FROM Membership_submissions WHERE submission_id='v2'`},
-		"a form of a third member":     {`UPDATE Membership_submissions SET person_id='m-plain' WHERE submission_id='v2'`},
+		"another person, and the forms came back": {
+			`UPDATE Membership_submissions SET person_id='m-plain' WHERE submission_id IN ('v1','v2')`,
+			`DELETE FROM Membership_submissions WHERE person_id='m-rowan'`, `DELETE FROM Alt_contacts`, `DELETE FROM People WHERE person_id='m-rowan'`,
+			`INSERT INTO People(person_id,uw_email,first_name,last_name,preferred_name,join_date,agreed_to_membership_agreement,has_been_cseed_officer) VALUES('m-rowan','rvale@uw.example','Rowan','Vale','Ro','2025-10-01',1,1)`,
+			`UPDATE Membership_submissions SET person_id='m-rowan' WHERE submission_id IN ('v1','v2')`,
+		},
+		"a form with something new in it": {`ALTER TABLE Membership_submissions ADD COLUMN note TEXT`, `UPDATE Membership_submissions SET note='new' WHERE submission_id='v2'`},
+		"a form with a new column":        {`ALTER TABLE Membership_submissions ADD COLUMN note TEXT`},
+		"a form of a third member":        {`UPDATE Membership_submissions SET person_id='m-plain' WHERE submission_id='v2'`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, _ := mergeStep{kind: mergeKinds[1], undo: true}.start(t)
@@ -221,7 +229,18 @@ func TestMergeRecoveryNeedsProof(t *testing.T) {
 		"a form that can't be told apart": {k: 1, do: []string{`INSERT INTO Membership_submissions VALUES('','m-rowan','{}','2026-12-01')`}},
 		"another person, same join date":  {undo: true, do: []string{`UPDATE People SET uw_email=NULL WHERE person_id='m-rowan'`, wren}},
 		"another person, nothing ran":     {do: []string{`DELETE FROM Membership_submissions WHERE person_id='m-vale'`, `DELETE FROM People WHERE person_id='m-vale'`, wren}},
-		"the kept one is another, merged": {k: 3, do: []string{`UPDATE People SET first_name='Wren',last_name='Else',site_only=NULL WHERE person_id='m-rowan'`}},
+		"another person with the forms, undone": {undo: true, k: 3, do: []string{
+			`UPDATE Membership_submissions SET person_id='m-plain' WHERE submission_id IN ('v1','v2')`, `DELETE FROM People WHERE person_id='m-vale'`,
+			`INSERT INTO People(person_id,uw_email,first_name,last_name,demographics,join_date,agreed_to_membership_agreement) VALUES('m-vale','rvale@uw.example','Rowan','Vale','somebody else','2025-10-01',1)`,
+			`UPDATE Membership_submissions SET person_id='m-vale' WHERE submission_id IN ('v1','v2')`}},
+		"another person with the forms, nothing ran": {do: []string{
+			`UPDATE Membership_submissions SET person_id='m-plain' WHERE submission_id IN ('v1','v2')`, `DELETE FROM People WHERE person_id='m-vale'`,
+			`INSERT INTO People(person_id,uw_email,first_name,last_name,demographics,join_date,agreed_to_membership_agreement) VALUES('m-vale','rvale@uw.example','Rowan','Vale','somebody else','2025-10-01',1)`,
+			`UPDATE Membership_submissions SET person_id='m-vale' WHERE submission_id IN ('v1','v2')`}},
+		"an edit of the kept one, undone":      {undo: true, k: 3, do: []string{`UPDATE People SET site_only='edited' WHERE person_id='m-rowan'`}},
+		"an edit of the kept one, nothing ran": {do: []string{`UPDATE People SET site_only='edited' WHERE person_id='m-rowan'`}},
+		"an edit of the restored one":          {undo: true, k: 3, do: []string{`UPDATE People SET site_only='edited' WHERE person_id='m-vale'`}},
+		"the kept one is another, merged":      {k: 3, do: []string{`UPDATE People SET first_name='Wren',last_name='Else',site_only=NULL WHERE person_id='m-rowan'`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := mergeStep{kind: kind, undo: c.undo, k: c.k}.lost(t)
@@ -342,7 +361,36 @@ func TestMergeStopsWhenTheStructureChanges(t *testing.T) {
 			})
 		}
 	}
-	// A new column between a merge and its undo is no obstacle: the record comes back without a value.
+}
+
+// The structure that was looked at is the one that was written down. A trigger that comes and goes
+// between the requests isn't missed.
+func TestMergeInspectsWhatItWritesDown(t *testing.T) {
+	t.Parallel()
+	const trigger = `CREATE TRIGGER d AFTER DELETE ON People BEGIN INSERT INTO Copies VALUES(OLD.first_name); END`
+	l, n := newMergeLab(t, mergeKinds[1]), 0
+	l.d1.exec(`CREATE TABLE Copies(name TEXT)`)
+	l.d1.exec(trigger)
+	l.on(func(_ http.ResponseWriter, body string, _ func()) bool {
+		n++
+		switch {
+		case strings.Contains(body, "unixepoch('now') AS clock") && n > 1:
+			l.d1.exec(`DROP TRIGGER IF EXISTS d`)
+			l.d1.exec(trigger)
+		case n == 2:
+			l.d1.exec(`DROP TRIGGER d`)
+		}
+		return false
+	})
+	var refused *cfsync.MergeRefused
+	if err := l.merge(); !errors.As(err, &refused) || l.d1.person(extraID) != 1 || l.d1.count(`SELECT count(*) FROM Copies`) != 0 {
+		t.Fatalf("%v; D1 has\n%s", err, l.d1.dump())
+	}
+}
+
+// A new column between a merge and its undo is no obstacle: the record comes back without a value.
+func TestMergeUndoAfterANewColumn(t *testing.T) {
+	t.Parallel()
 	l := newMergeLab(t, mergeKinds[0])
 	if err := l.merge(); err != nil {
 		t.Fatal(err)
@@ -372,6 +420,25 @@ func TestMergeNeverSharesAnAddressAnew(t *testing.T) {
 			}
 		})
 	}
+	// Taking an undo back would give the kept member the merge's address again.
+	t.Run("the kept member's", func(t *testing.T) {
+		l := newMergeLab(t, mergeKinds[3])
+		l.d1.exec(`UPDATE People SET uw_email='other@uw.example' WHERE person_id='m-rowan'`)
+		if err := l.merge(); err != nil {
+			t.Fatal(err)
+		}
+		l.once(func(w http.ResponseWriter, body string) { l.some(body, 1); dropD1(w, body) })
+		if err := l.undo(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
+			t.Fatal(err)
+		}
+		l.d1.exec(claim)
+		before := l.d1.dump()
+		l.settle()
+		l.waits(store.MergeUndoing)
+		if l.d1.dump() != before {
+			t.Fatalf("D1 has\n%s", l.d1.dump())
+		}
+	})
 	// Someone who shared one address may not take the other.
 	l := newMergeLab(t, mergeKinds[3])
 	l.d1.exec(`UPDATE People SET uw_email='other@uw.example' WHERE person_id='m-rowan'`)
@@ -448,13 +515,17 @@ func TestMergeRepeatsNothingCloudflareSays(t *testing.T) {
 	t.Parallel()
 	const secret = "sentinel-7f3a"
 	for _, undo := range []bool{false, true} {
-		for _, refuse := range []string{"sqlite_master WHERE type IN", "SELECT * FROM Membership_submissions", "PRAGMA index_list", "UPDATE", "INSERT INTO People", "DELETE FROM People"} {
+		writes := map[bool]string{false: "DELETE FROM People", true: "INSERT INTO People"}
+		for _, refuse := range []string{"FROM sqlite_master", "SELECT * FROM Membership_submissions", "PRAGMA index_list", "UPDATE", writes[undo]} {
 			t.Run(fmt.Sprintf("undo=%v %s", undo, refuse), func(t *testing.T) {
 				l, act := mergeStep{kind: mergeKinds[1], undo: undo}.start(t)
 				var log bytes.Buffer
 				l.svc().Log = slog.New(slog.NewJSONHandler(&log, nil))
 				l.d1.refuse, l.d1.reason = refuse, "constraint failed: "+secret
 				err := act()
+				if l.d1.refused == 0 {
+					t.Fatal("nothing was refused, so this test shows nothing")
+				}
 				l.settle()
 				var said *cloudflare.RejectedError
 				if errors.As(err, &said) {
@@ -469,4 +540,120 @@ func TestMergeRepeatsNothingCloudflareSays(t *testing.T) {
 			})
 		}
 	}
+}
+
+// D1 runs a statement until 300 seconds after its clock was read, and a minute later the dashboard
+// goes on.
+func TestMergeDeadlineToTheSecond(t *testing.T) {
+	t.Parallel()
+	for after, want := range map[int]struct{ runs, waits bool }{299: {true, true}, 300: {false, true}, 359: {false, true}, 360: {false, false}} {
+		t.Run(fmt.Sprint(after), func(t *testing.T) {
+			l := newMergeLab(t, mergeKinds[0])
+			d1 := l.clock
+			l.d1.clock = func() time.Time { return d1 }
+			body := l.once(dropD1)
+			if err := l.merge(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
+				t.Fatal(err)
+			}
+			before := l.d1.dump()
+			d1 = d1.Add(time.Duration(after) * time.Second)
+			l.srv.MemberUpkeep(t.Context())
+			if (l.state() == store.MergeMerging) != want.waits {
+				t.Errorf("state %q", l.state())
+			}
+			l.d1.later(*body)
+			if (l.d1.dump() != before) != want.runs {
+				t.Errorf("D1 has\n%s", l.d1.dump())
+			}
+		})
+	}
+}
+
+// Two rows with one ID can't be told apart, so nothing is planned. By itself the statement moves
+// only the previous owner's.
+func TestMergeNeverMovesAThirdMembersForm(t *testing.T) {
+	t.Parallel()
+	for table, key := range map[string]string{"Membership_submissions": "submission_id TEXT", "People": "person_id TEXT"} {
+		for name, instead := range map[string]string{"no key": "", "a partial one": `CREATE UNIQUE INDEX k ON %s(%s) WHERE %[2]s<>'v1'`, "a pair": `CREATE UNIQUE INDEX k ON %s(%s,rowid_)`} {
+			t.Run(table+" "+name, func(t *testing.T) {
+				l := newMergeLab(t, mergeKinds[3])
+				column := strings.Fields(key)[0]
+				l.d1.exec(`DROP TABLE Alt_contacts`)
+				if table == "People" { // a key that is referred to has to be unique
+					l.d1.replaceIn("Membership_submissions", " REFERENCES People(person_id)", "")
+					l.d1.replaceIn("People", " REFERENCES People(person_id)", "")
+				}
+				l.d1.replaceIn(table, key+" PRIMARY KEY", key)
+				instead = strings.Replace(instead, "rowid_", map[string]string{"People": "join_date", "Membership_submissions": "received_at"}[table], 1)
+				if instead != "" {
+					l.d1.exec(fmt.Sprintf(instead, table, column))
+				}
+				if table == "Membership_submissions" && name != "a partial one" {
+					l.d1.exec(`INSERT INTO Membership_submissions VALUES('v1','m-plain','{"theirs":1}','2026-05-05')`)
+				}
+				before := l.d1.dump()
+				var refused *cfsync.MergeRefused
+				if err := l.merge(); !errors.As(err, &refused) || l.d1.dump() != before {
+					t.Fatalf("%v; D1 has\n%s", err, l.d1.dump())
+				}
+			})
+		}
+	}
+	l := newMergeLab(t, mergeKinds[3])
+	l.d1.replaceIn("Membership_submissions", "submission_id TEXT PRIMARY KEY", "submission_id TEXT")
+	l.d1.exec(`INSERT INTO Membership_submissions VALUES('v1','m-plain','{"theirs":1}','2026-05-05')`)
+	c := l.svc().Client
+	now, err := c.ReadMerge(t.Context(), keptID, extraID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cloudflare.PlanMerge(keptID, extraID, now, cloudflare.Structure{Text: now.Structure}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, way := range [][2]int{{0, 1}, {1, 0}} {
+		statements, err := plan.Statements(way[0], way[1], now.Clock+60)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Batch(t.Context(), statements); err != nil {
+			t.Fatal(err)
+		}
+		if l.d1.submissions(extraID) != 2*way[0] || l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id='v1' AND person_id='m-plain'`) != 1 {
+			t.Fatalf("%v: D1 has\n%s", way, l.d1.dump())
+		}
+	}
+}
+
+// A read that can't work any more, or never does, asks for a person. The copies stay.
+func TestMergeSaysWhenD1CantBeRead(t *testing.T) {
+	t.Parallel()
+	t.Run("an answer that is too large", func(t *testing.T) {
+		l := mergeStep{kind: mergeKinds[1], k: 1}.lost(t)
+		for i := range 10 {
+			l.d1.exec(`INSERT INTO Membership_submissions VALUES(?,'m-rowan',?,'2026-01-01')`, fmt.Sprintf("b%d", i), `{"q":"`+strings.Repeat("x", 1_900_000)+`"}`)
+		}
+		l.settle()
+		l.waits(store.MergeMerging)
+	})
+	t.Run("a read that is always refused", func(t *testing.T) {
+		l := mergeStep{kind: mergeKinds[1], k: 1}.lost(t)
+		l.d1.refuse, l.d1.reason = "SELECT * FROM People WHERE person_id IN", "no such column"
+		looks := 0
+		for ; looks < 30 && l.merges()[0].Problem == nil; looks++ {
+			l.settle()
+		}
+		if looks < 3 || looks == 30 || l.auditCount("member.merge_unfinished", keptID) != 1 {
+			t.Fatalf("a person was asked after %d looks", looks)
+		}
+		if n, err := l.db.Read().StuckMerges(t.Context()); err != nil || n != 1 || l.state() != store.MergeMerging {
+			t.Fatalf("%d stuck, %v, state %q", n, err, l.state())
+		}
+		// Once D1 can be read again, the upkeep finishes it by itself.
+		l.d1.refuse = ""
+		l.settle()
+		if l.state() != store.MergeMerged || l.merges()[0].Problem != nil {
+			t.Fatalf("state %q", l.state())
+		}
+	})
 }

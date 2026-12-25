@@ -20,7 +20,8 @@ type Structure struct {
 	// Blocked says what stands in the way of every removal and what to do about it, for the
 	// officer who asked; "" when nothing does.
 	Blocked string
-	// Text is structureText just before the rest was read; only MergeStructure fills it.
+	// Text is structureText for the same rows of sqlite_master that the rest was read from; only
+	// MergeStructure fills it.
 	Text string
 }
 
@@ -57,26 +58,26 @@ type schemaObject struct {
 
 // schema is what sqlite_master and PRAGMA foreign_key_list say.
 type schema struct {
-	tables, triggers []schemaObject
-	keys             []foreignKey
+	all, tables, triggers []schemaObject
+	keys                  []foreignKey
 }
 
 func (c *Client) schema(ctx context.Context) (schema, error) {
 	var out schema
-	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','trigger')")
+	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master")
 	if err != nil {
 		return out, err
-	}
-	if len(res[0].Results) == 0 {
-		return out, errors.New("D1 returned no tables")
 	}
 	for _, raw := range res[0].Results {
 		var o schemaObject
 		if err := json.Unmarshal(raw, &o); err != nil {
 			return out, err
 		}
+		out.all = append(out.all, o)
 		if o.Type == "trigger" {
 			out.triggers = append(out.triggers, o)
+		}
+		if o.Type != "table" {
 			continue
 		}
 		out.tables = append(out.tables, o)
@@ -94,6 +95,9 @@ func (c *Client) schema(ctx context.Context) (schema, error) {
 			}
 			out.keys = append(out.keys, k)
 		}
+	}
+	if len(out.tables) == 0 {
+		return out, errors.New("D1 returned no tables")
 	}
 	return out, nil
 }

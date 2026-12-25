@@ -1,9 +1,9 @@
 package cloudflare
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,29 +17,37 @@ var conflictClause = regexp.MustCompile(`(?i)\bCONFLICT\b`)
 // any statement read that, so one that changes rows can check it in the same moment.
 const structureText = "(SELECT group_concat(type||' '||name||' '||tbl_name||' '||coalesce(sql,''),';') FROM (SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,4)<>'_cf_' AND substr(name,1,7)<>'sqlite_' ORDER BY type,name))"
 
+// text is structureText for these rows.
+func (s schema) text() string {
+	lines := []string{}
+	rows := slices.DeleteFunc(slices.Clone(s.all), func(o schemaObject) bool {
+		return strings.HasPrefix(o.Name, "_cf_") || strings.HasPrefix(o.Name, "sqlite_")
+	})
+	slices.SortFunc(rows, func(a, b schemaObject) int {
+		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Name, b.Name))
+	})
+	for _, o := range rows {
+		line := o.Type + " " + o.Name + " " + o.On + " "
+		if o.SQL != nil {
+			line += *o.SQL
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, ";")
+}
+
 // MergeStructure is Structure for merging two members, which also updates rows. Blocked then also
 // covers what an update could set off: a trigger, a foreign key that changes rows by itself, or a
-// unique rule that the order of a MergePlan wasn't made for.
+// unique rule that the order of a MergePlan wasn't made for. Text comes from the very rows that are
+// looked at here. The keys and indexes are read after them, and ReadMerge after those reads the
+// text again: a plan needs both to be the same.
 func (c *Client) MergeStructure(ctx context.Context) (Structure, error) {
-	res, err := c.Query(ctx, "SELECT "+structureText+" AS structure")
-	if err != nil {
-		return Structure{}, err
-	}
-	if len(res[0].Results) != 1 {
-		return Structure{}, errors.New("D1 returned no structure")
-	}
-	var now struct {
-		Text string `json:"structure"`
-	}
-	if err := json.Unmarshal(res[0].Results[0], &now); err != nil {
-		return Structure{}, err
-	}
 	s, err := c.schema(ctx)
 	if err != nil {
 		return Structure{}, err
 	}
 	out, err := c.structureOf(ctx, s)
-	out.Text = now.Text
+	out.Text = s.text()
 	if err != nil || out.Blocked != "" {
 		return out, err
 	}
@@ -80,8 +88,13 @@ func (c *Client) MergeStructure(ctx context.Context) (Structure, error) {
 
 // unsupportedUnique: only person_id and uw_email, each by itself, may have to be unique in People;
 // a plan never has two records hold the same one, unless both did before. For submissions, nothing
-// about whose they are may be.
+// about whose they are may be. A table whose ID isn't unique by itself is unsupported too: the
+// statements go by it.
 func (c *Client) unsupportedUnique(ctx context.Context, table string) (bool, error) {
+	id, keyed := submissionsTable.Key[0], false
+	if strings.EqualFold(table, people) {
+		id = "person_id"
+	}
 	list, err := c.Query(ctx, "PRAGMA index_list("+quoteName(table)+")")
 	if err != nil {
 		return false, err
@@ -119,6 +132,9 @@ func (c *Client) unsupportedUnique(ctx context.Context, table string) (bool, err
 			}
 			columns = append(columns, strings.ToLower(*column.Name))
 		}
+		if index.Partial == 0 && len(columns) == 1 && columns[0] == id {
+			keyed = true
+		}
 		if strings.EqualFold(table, people) {
 			if len(columns) != 1 || columns[0] != "person_id" && columns[0] != "uw_email" {
 				return true, nil
@@ -127,5 +143,5 @@ func (c *Client) unsupportedUnique(ctx context.Context, table string) (bool, err
 			return true, nil
 		}
 	}
-	return false, nil
+	return !keyed, nil
 }

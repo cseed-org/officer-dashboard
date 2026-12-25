@@ -1164,6 +1164,7 @@ CREATE TABLE member_merges (
  undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
  expires_at INTEGER,
  revision INTEGER NOT NULL DEFAULT 0,
+ tries INTEGER NOT NULL DEFAULT 0,
  problem TEXT,
  CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
  CHECK(state <> 'merged' OR expires_at IS NULL),

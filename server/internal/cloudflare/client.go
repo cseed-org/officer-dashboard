@@ -20,6 +20,13 @@ var ErrNotConnected = errors.New("Cloudflare is not connected")
 // ErrRejected means Cloudflare definitively refused an operation (not a transport ambiguity).
 var ErrRejected = errors.New("Cloudflare rejected the operation")
 
+// ErrUnreadable means Cloudflare answered with something that can't be read, however often it is
+// asked: too much of it, or rows that aren't what they should be.
+var ErrUnreadable = errors.New("Cloudflare's answer can't be read")
+
+// mostAnswer bounds an answer's size.
+const mostAnswer = 16 << 20
+
 // RejectedError is an ErrRejected with what Cloudflare said, for the officer who asked. Error()
 // leaves the detail out, so stored sync errors and logs read as before.
 type RejectedError struct {
@@ -93,7 +100,11 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		}
 		return fmt.Errorf("Cloudflare returned HTTP %d", res.StatusCode)
 	}
-	if err = json.NewDecoder(io.LimitReader(res.Body, 16<<20)).Decode(out); err != nil {
+	answer := &io.LimitedReader{R: res.Body, N: mostAnswer + 1}
+	if err = json.NewDecoder(answer).Decode(out); err != nil {
+		if answer.N <= 0 {
+			return ErrUnreadable
+		}
 		return errors.New("Cloudflare returned an invalid response")
 	}
 	return nil
@@ -124,8 +135,10 @@ type Statement struct {
 // transaction for Workers but not for this API, so a caller must not assume a failed batch
 // changed nothing: it reads the rows back (see DeleteMember).
 func (c *Client) Batch(ctx context.Context, statements []Statement) ([]Result, error) {
-	return c.d1(ctx, map[string]any{"batch": statements})
+	return c.d1(ctx, batchBody(statements))
 }
+
+func batchBody(statements []Statement) map[string]any { return map[string]any{"batch": statements} }
 
 func (c *Client) d1(ctx context.Context, body any) ([]Result, error) {
 	if !c.D1Connected() {
