@@ -206,15 +206,32 @@ func (n need) expected(c caller) int {
 }
 
 // otherwise has every probe that a further condition answers differently from the rest of the need,
-// by route and caller. Only a route with andMore may be here.
+// by route (and the body, for one of probeBodies) and caller. Only a route with andMore may be here.
 var otherwise = map[string]map[string]int{
-	"GET /api/admin/users":                  {"all but edit_officers": 0}, // deactivate_accounts does too
-	"POST /api/admin/tokens":                {"only audit_log_and_tokens": 403},
-	"GET /api/finance/reports/{report}":     {"an officer": 403},
-	"POST /api/ingest/buildspace-launchpad": {"a limited creator's token for ingest:buildspace": 403},
-	"GET /api/agent/jobs":                   {"a limited creator's token for agent:jobs": 403},
-	"POST /api/agent/jobs/{id}/claim":       {"a limited creator's token for agent:jobs": 403},
-	"POST /api/agent/jobs/{id}/complete":    {"a limited creator's token for agent:jobs": 403},
+	"GET /api/admin/users":                    {"all but edit_officers": 0, "only deactivate_accounts": 0},
+	"PATCH /api/admin/users/{id} " + activate: {"only edit_officers": 403, "all but edit_officers": 0, "only deactivate_accounts": 0},
+	"POST /api/admin/tokens":                  {"only audit_log_and_tokens": 403},
+	"GET /api/finance/reports/{report}":       {"an officer": 403},
+	"POST /api/ingest/buildspace-launchpad":   {"a limited creator's token for ingest:buildspace": 403},
+	"GET /api/agent/jobs":                     {"a limited creator's token for agent:jobs": 403},
+	"POST /api/agent/jobs/{id}/claim":         {"a limited creator's token for agent:jobs": 403},
+	"POST /api/agent/jobs/{id}/complete":      {"a limited creator's token for agent:jobs": 403},
+}
+
+// probeBodies are second bodies for routes whose rule depends on what is asked.
+var probeBodies = map[string]string{"PATCH /api/admin/users/{id}": activate}
+
+const activate = `{"active":true}`
+
+// unavailable are the routes that answer 503 to whoever is let in, since the test server lacks
+// what they need. No other route may.
+var unavailable = map[string]bool{
+	// Discord sign-in, Google and the connections folder aren't set up.
+	"GET /auth/login": true, "GET /api/settings/org-google/connect": true, "GET /api/settings/drive/connect": true,
+	"DELETE /api/settings/connections/{name}": true,
+	// Nor is the member directory in Cloudflare D1.
+	"PATCH /api/members/{id}": true, "GET /api/members/{id}/delete-preview": true,
+	"POST /api/members/{id}/remove": true, "POST /api/members/{id}/restore": true,
 }
 
 // prober sends requests to routes as different callers.
@@ -343,8 +360,8 @@ func (p *prober) delivered(pattern string, by credential, secret string) bool {
 var probeValues = strings.NewReplacer("{$}", "", "{report}", "trial-balance", "{name}", "discord-bot", "{permission}", "admin", "{link}", "notion")
 
 // status calls a route as c. IDs are of nothing and bodies hold next to nothing, so that a caller
-// who is let in is stopped by the request itself.
-func (p *prober) status(pattern string, c caller) int {
+// who is let in is stopped by the request itself, unless the probe has a body of its own.
+func (p *prober) status(pattern, own string, c caller) int {
 	method, path, ok := strings.Cut(pattern, " ")
 	if !ok {
 		method, path = http.MethodPost, pattern
@@ -357,6 +374,8 @@ func (p *prober) status(pattern string, c caller) int {
 		path += "?" + p.authorize
 	case path == "/oauth/authorize":
 		body, ctype = strings.NewReader(p.authorize), "application/x-www-form-urlencoded"
+	case own != "":
+		body, ctype = strings.NewReader(own), "application/json"
 	case path == "/api/admin/tokens" && method == http.MethodPost: // a scope that takes another permission
 		body, ctype = strings.NewReader(`{"name":"Probe","scopes":["agent:jobs"]}`), "application/json"
 	case method != http.MethodGet && method != http.MethodDelete:
@@ -409,26 +428,37 @@ func (p *prober) problems(pattern string, n need) (problems []string) {
 	if pattern == "/api/" {
 		return p.fallbackProblems(n)
 	}
-	for _, c := range p.callers {
-		if !n.tries(c) {
-			continue
-		}
-		want := n.expected(c)
-		if status, ok := otherwise[pattern][c.name]; ok && n.varies {
-			want = status
-		}
-		got := p.status(pattern, c)
-		refused := got == 401 || got == 403
-		switch {
-		case want != 0 && got != want:
-			problems = append(problems, fmt.Sprintf("%s as %s: %d, want %d", pattern, c.name, got, want))
-		case want == 0 && (refused || got == 429 || got >= 500 && got != 503):
-			problems = append(problems, fmt.Sprintf("%s as %s: %d, want to be let in", pattern, c.name, got))
-		}
+	problems = p.probe(pattern, "", n)
+	if body := probeBodies[pattern]; body != "" {
+		problems = append(problems, p.probe(pattern, body, n)...)
 	}
 	for _, by := range []credential{bySignature, byChannel} {
 		if n.by == byNothing && p.delivered(pattern, by, probeSecret) {
 			problems = append(problems, fmt.Sprintf("%s acts on a %s, recorded as %q", pattern, by, n.by))
+		}
+	}
+	return problems
+}
+
+// probe calls a route as every caller who can tell, with a body of its own or the usual one for "".
+func (p *prober) probe(pattern, body string, n need) (problems []string) {
+	name := strings.TrimSpace(pattern + " " + body)
+	for _, c := range p.callers {
+		want := n.expected(c)
+		status, listed := otherwise[name][c.name]
+		if listed && n.varies {
+			want = status
+		} else if !n.tries(c) {
+			continue
+		}
+		got := p.status(pattern, body, c)
+		switch {
+		case want != 0 && got != want:
+			problems = append(problems, fmt.Sprintf("%s as %s: %d, want %d", name, c.name, got, want))
+		case want == 0 && unavailable[pattern] && got != 503:
+			problems = append(problems, fmt.Sprintf("%s as %s: %d, want the 503 that unavailable lists", name, c.name, got))
+		case want == 0 && !unavailable[pattern] && (got == 401 || got == 403 || got == 429 || got >= 500):
+			problems = append(problems, fmt.Sprintf("%s as %s: %d, want to be let in", name, c.name, got))
 		}
 	}
 	return problems
@@ -449,7 +479,7 @@ func (p *prober) fallbackProblems(n need) (problems []string) {
 			if session && c.by != bySession {
 				want = http.StatusUnauthorized
 			}
-			if got := p.status("GET "+path, c); got != want {
+			if got := p.status("GET "+path, "", c); got != want {
 				problems = append(problems, fmt.Sprintf("%s as %s: %d, want %d", path, c.name, got, want))
 			}
 		}
@@ -470,12 +500,19 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		}
 	}
 
-	for pattern, answers := range otherwise {
+	for name, answers := range otherwise {
+		pattern, body, own := strings.Cut(name, " {\"")
 		n := needs[pattern]
-		for name, status := range answers {
-			if !n.varies || !slices.ContainsFunc(p.callers, func(c caller) bool { return c.name == name && n.tries(c) && n.expected(c) != status }) {
-				t.Errorf("%s as %s: otherwise has a probe that is not made, or that the need %+v already covers", pattern, name, n)
+		made := n.varies && (!own || probeBodies[pattern] == "{\""+body)
+		for who, status := range answers {
+			if !made || !slices.ContainsFunc(p.callers, func(c caller) bool { return c.name == who && n.expected(c) != status }) {
+				t.Errorf("%s as %s: otherwise has a probe that is not made, or that the need %+v already covers", name, who, n)
 			}
+		}
+	}
+	for pattern := range unavailable {
+		if n, ok := needs[pattern]; !ok || pattern == "/api/" || n.by == bySignature || n.by == byChannel {
+			t.Errorf("unavailable has %s, which is no route or is tried another way", pattern)
 		}
 	}
 
@@ -529,19 +566,24 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 	}{
 		{"POST " + ingest, ingest, 403}, // refuses the right token too
 		{"POST " + ingest, ingest, 400}, // lets everyone in
+		{"POST " + ingest, ingest, 503}, // to those let in, as below
 		{"/api/", "/api/portal/missing", 500},
 		{"/api/", "/api/portal/missing", 401},
 		{"/api/", "/api/missing", 404},
 	} {
 		p.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == wrong.path {
+			rec := httptest.NewRecorder()
+			if wrong.status == 503 {
+				right.ServeHTTP(rec, r)
+			}
+			if r.URL.Path == wrong.path && rec.Code != 401 && rec.Code != 403 {
 				w.WriteHeader(wrong.status)
 				return
 			}
 			right.ServeHTTP(w, r)
 		})
 		if len(p.problems(wrong.pattern, needs[wrong.pattern])) == 0 {
-			t.Errorf("%s: %d for everyone at %s was not noticed", wrong.pattern, wrong.status, wrong.path)
+			t.Errorf("%s: a wrong %d at %s was not noticed", wrong.pattern, wrong.status, wrong.path)
 		}
 	}
 }
