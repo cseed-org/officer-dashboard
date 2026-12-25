@@ -321,6 +321,7 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 
 - The tables list explicit method/pattern registrations, not implicit HEAD/ServeMux redirects, synthetic MCP tools, or static assets individually. The three in `devauth_on.go` exist only with the dev tag.
 - `TestRouteAuthorizationMatrixListsEveryRoute` fails when a registered route has no row here, or a row has no route. It does not check what a row says: read the handler.
+- Each registration also records what the route requires (`route_need.go`). `TestRouteAuthorizationMatrixNeedsMatchTheContract` compares the record with `ENDPOINTS`, and `TestRouteAuthorizationMatrixNeedsMatchTheAnswers` with the answers to callers of each kind. Where the record says `andMore()`, the rest of the rule is in the row here.
 
 ## Limits that hold everywhere
 
