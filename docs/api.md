@@ -621,7 +621,8 @@ and has no `former`.
   [bootstrap owner](roles-and-permissions.md#dashboard-ownership-and-recovery) comes back as an owner even if
   they were made a former officer. They have no team then: give them one on the Officers page.
 - Who is a former officer is for `edit_officers`: `GET /api/admin/users` leaves `former` out for others, and the
-  409 above only says that the account can't be turned on there.
+  409 above only says that the account can't be turned on there. An invite and a removed member say only that
+  the account is off.
 - Design requests, purchases and event history stay theirs; nothing is reassigned. No Discord message is sent
   about the teams. Calendar invitations through a team, the person or everyone stop. One typed in as an email
   address stays: remove it from the meeting by hand.
@@ -786,8 +787,9 @@ Remove, Undo and Delete need `edit_officers`. When the member has a linked offic
 `deactivate_accounts`, and an owner's account needs an owner; the last owner can't be removed. A linked
 account is an active one that shares an email with this record and with no other member's, so removing a
 duplicate record never locks anyone out. `accounts` names each account with one of their emails: `on`
-(Remove and Delete turn it off), `shared` (stays on, because another member record has the same email) `off` (this removal turned it off) or `left_off` (it did, and Undo [leaves it off](#former-officers)). `access` says whether the account has Cloudflare access that the
-dashboard can end. Nobody can remove or delete the record their own account belongs to.
+(Remove and Delete turn it off), `shared` (stays on, because another member record has the same email), `off` (this removal turned it off) or
+`left_off` (it did, and Undo [leaves it off](#former-officers); `off` for someone without `edit_officers`).
+`access` says whether the account has Cloudflare access that the dashboard can end. Nobody can remove or delete the record their own account belongs to.
 
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |

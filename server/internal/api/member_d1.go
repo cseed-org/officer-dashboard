@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -521,7 +522,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if _, err := c.revocableAccounts(ctx, w, id, out.people); err != nil {
 			return err
 		}
-		if err := w.SaveMemberStatus(ctx, st); err != nil {
+		if err := saveRemoval(ctx, w, st); err != nil {
 			return err
 		}
 		return requested(w)
@@ -549,7 +550,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		out.status, out.answered = st, answered
 		if st.Snapshot != onDisk || *st.Undo != undoOnDisk {
 			// D1 no longer has these rows, so they go to disk before anything else can fail.
-			if err := c.S.db.WriteDurable(done, func(w *store.Queries) error { return w.SaveMemberStatus(done, st) }); err != nil {
+			if err := c.S.db.WriteDurable(done, func(w *store.Queries) error { return saveRemoval(done, w, st) }); err != nil {
 				return out, c.unfinished(verb, err)
 			}
 		}
@@ -561,13 +562,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if refused {
 			action = "member." + verb + "_failed"
 			// D1 holds what it held before, so the removal is what it was before too.
-			err := w.DeleteMemberStatus(done, id)
-			if before != nil {
-				err = w.SaveMemberStatus(done, *before)
-			} else if t.past != nil {
-				err = w.SaveMemberStatus(done, *t.past)
-			}
-			if err != nil {
+			if err := putRemovalBack(done, w, id, cmp.Or(before, t.past)); err != nil {
 				return err
 			}
 		}

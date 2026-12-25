@@ -95,7 +95,7 @@ function SignInSection({ officer: o, me, syncOn, edit }: { officer: Officer; me:
     <section class="fields" data-access-email>
       <h3>Sign-in</h3>
       <p class="small" data-drawer-sign-in-uses={o.signInUses ?? ''}>
-        {signInUsesText(o.signInUses)}
+        {signInUsesText(o.signInUses, o.active)}
         {o.accessEmail ? <> (<span class="mono">{o.accessEmail}</span>)</> : null}.
       </p>
       {o.access && o.access.state !== 'sync_off' && (

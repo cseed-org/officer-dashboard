@@ -53,7 +53,7 @@ export function OfficerOverview({ officer: o, subteams, self, ownerLocked, ownPh
       </PersonSection>
       {o.access !== undefined && <PersonSection title="Sign-in">
         <PersonFacts facts={[
-          ['Sign-in email', <span data-sign-in-uses={o.signInUses ?? ''}>{signInUsesText(o.signInUses)}</span>],
+          ['Sign-in email', <span data-sign-in-uses={o.signInUses ?? ''}>{signInUsesText(o.signInUses, o.active)}</span>],
           ['Status', <span data-sign-in-status>{signInStatus(o.access, !!o.accessEmail).text}</span>],
         ]} />
       </PersonSection>}

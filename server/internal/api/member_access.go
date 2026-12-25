@@ -91,6 +91,54 @@ type memberUndoAccount struct {
 	LeftOff bool `json:"leftOff,omitempty"`
 }
 
+// leavesOff reports whether Undo leaves the account off: they are a former officer, or were made
+// one after this removal.
+func (a memberUndoAccount) leavesOff(ctx context.Context, q *store.Queries) (bool, error) {
+	if a.LeftOff {
+		return true, nil
+	}
+	return q.IsFormerOfficer(ctx, a.UserID)
+}
+
+// saveRemoval saves a removal that was read before Cloudflare was asked. Somebody can have been made
+// a former officer since, so what store.EndAccountUndo marked in the row stays marked.
+func saveRemoval(ctx context.Context, w *store.Queries, st store.MemberStatus) error {
+	row, err := w.MemberStatus(ctx, st.PersonID)
+	if errors.Is(err, store.ErrNotFound) {
+		return w.SaveMemberStatus(ctx, st)
+	}
+	if err != nil {
+		return err
+	}
+	now, err := undoOf(row)
+	if err != nil {
+		return err
+	}
+	undo, err := undoOf(st)
+	if err != nil {
+		return err
+	}
+	for i := range undo.Accounts {
+		a := &undo.Accounts[i]
+		if slices.ContainsFunc(now.Accounts, func(n memberUndoAccount) bool { return n.UserID == a.UserID && n.LeftOff }) {
+			a.LeftOff = true
+			if st.Undo, err = undoText(undo); err != nil {
+				return err
+			}
+		}
+	}
+	return w.SaveMemberStatus(ctx, st)
+}
+
+// putRemovalBack makes a member's removal what it was before a delete Cloudflare refused: before,
+// or none.
+func putRemovalBack(ctx context.Context, w *store.Queries, id string, before *store.MemberStatus) error {
+	if before == nil {
+		return w.DeleteMemberStatus(ctx, id)
+	}
+	return saveRemoval(ctx, w, *before)
+}
+
 func undoOf(st store.MemberStatus) (memberUndo, error) {
 	var undo memberUndo
 	if st.Undo == nil {
@@ -116,7 +164,9 @@ type MemberAccessDTO struct {
 // MemberAccountDTO is an officer account with one of a member's emails, named so the officer can
 // see whose it is before and after. State: "on" is turned off by Remove and Delete; "shared"
 // stays on, because another member record has the same email; "off" was turned off by this
-// removal, and "left_off" too but its Undo leaves it off (a former officer's). Access: it has Cloudflare access, which the Access sync ends once the account is off.
+// removal, and "left_off" too but its Undo leaves it off (a former officer's; "off" for a caller
+// without Edit officers). Access: it has Cloudflare access, which the Access sync ends once the
+// account is off.
 type MemberAccountDTO struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -196,9 +246,17 @@ func (c *Ctx) memberAccounts(ctx context.Context, q *store.Queries, id string, e
 		if err != nil {
 			return nil, err
 		}
-		if !u.Active && a.LeftOff {
+		if u.Active {
+			continue
+		}
+		left, err := a.leavesOff(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		// Who is a former officer is for Edit officers to know.
+		if left && c.has(auth.EditOfficers) {
 			add(*u, accountLeft)
-		} else if !u.Active {
+		} else {
 			add(*u, accountOff)
 		}
 	}
@@ -300,7 +358,11 @@ func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo mem
 		if err != nil {
 			return nil, err
 		}
-		if u.Active || a.LeftOff {
+		left, err := a.leavesOff(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		if u.Active || left {
 			continue
 		}
 		if a.WasOwner {
@@ -354,7 +416,11 @@ func (c *Ctx) restoreMemberAccess(ctx context.Context, w *store.Queries, personI
 		}
 	}
 	for _, a := range undo.Accounts {
-		if !a.LeftOff {
+		left, err := a.leavesOff(ctx, w)
+		if err != nil {
+			return nil, err
+		}
+		if !left {
 			continue
 		}
 		u, err := w.UserByID(ctx, a.UserID)

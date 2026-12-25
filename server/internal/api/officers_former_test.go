@@ -401,3 +401,108 @@ func TestFormerStatusNeedsEditOfficers(t *testing.T) {
 		t.Errorf("%d %s", r.Status, r.Raw)
 	}
 }
+
+// Somebody becomes a former officer while Cloudflare still works on a Delete it then refuses. What
+// the refusal puts back must not give the Undo its power over the account again.
+func TestRefusedDeleteKeepsFormerOfficersOutOfUndo(t *testing.T) {
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		e := newEnv(t)
+		owner := e.owner()
+		d1 := withD1(t, e)
+		p := proxyD1(t, e, d1)
+		e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@uw.example"}, owner))
+		e.mustOK(e.post("/api/admin/owners/user-priya", nil, owner))
+		e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+		d1.exec(priyaAgain) // so that there is something to delete in D1
+		preview := e.mustOK(e.get("/api/members/m-priya/delete-preview", owner))
+		var made reply
+		p.on(func(w http.ResponseWriter, body string, pass func()) bool {
+			if !strings.Contains(body, deletePeople) {
+				return false
+			}
+			made = e.post(priyaToFormer, sawTeams(false, "team-events"), owner)
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"success":false,"result":null,"errors":[{"code":7500,"message":"refused"}]}`)
+			return true
+		})
+		r := e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member", "fingerprint": preview.str("fingerprint"), "registeredAgain": true}, owner)
+		p.on(nil)
+		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "refused") || made.Status != 200 {
+			t.Fatalf("setup: delete %d %s, former %d %s", r.Status, r.Raw, made.Status, made.Raw)
+		}
+		want := isFormer
+		if again {
+			e.mustOK(e.post(priyaToOfficer, giveTeams("team-events"), owner))
+			e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, owner))
+			want = "active=0 owner=0 teams=1 former=0"
+		}
+		undone := e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{"registeredAgain": true}, owner))
+		if undone.str("accountsLeftOff", 0) != "Priya Shah" {
+			t.Errorf("again %t: Undo says %s", again, undone.Raw)
+		}
+		wantAccount(t, e, "after Undo", "user-priya", want)
+	}
+}
+
+// Who is a former officer is for Edit officers: not for someone who can only invite, and not for
+// an Admin who opens the removed member.
+func TestFormerStatusElsewhereNeedsEditOfficers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	owner := e.owner()
+	withD1(t, e)
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@uw.example"}, owner))
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+	e.exec(`DELETE FROM team_permissions WHERE subteam_id='team-operations'`)
+	invite := func(who actor) reply {
+		return e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "schoolEmail": "other@signin.example", "subteamIds": []string{"team-build"}}, who)
+	}
+	inviter := grant(t, e, auth.InviteOfficers)
+	off := invite(inviter)
+	e.mustOK(e.post(priyaToFormer, sawTeams(false, "team-events"), owner))
+	if r := invite(inviter); r.Status != 409 || string(r.Raw) != string(off.Raw) || !strings.Contains(r.str("error", "message"), "Edit officers") {
+		t.Errorf("an invite tells a former officer (%s) from an account that is off (%s)", r.Raw, off.Raw)
+	}
+	e.exec(`DELETE FROM team_permissions WHERE subteam_id='team-operations'`)
+	admin := grant(t, e, auth.Admin)
+	for _, path := range []string{"/api/members/m-priya", "/api/members?removed=yes"} {
+		r := e.mustOK(e.get(path, admin))
+		if strings.Contains(string(r.Raw), "left_off") || strings.Contains(string(r.Raw), "former officer") || !strings.Contains(string(r.Raw), `"state":"off"`) {
+			t.Errorf("%s: %s", path, r.Raw)
+		}
+	}
+}
+
+// The link says who someone is, so it stays. The officer's place in the Members list goes with the
+// account and comes back with it.
+func TestFormerOfficerKeepsTheMemberLink(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.giveSchoolEmail("user-priya")
+	withD1(t, e)
+	director := e.director()
+	e.linkOfficer("user-priya", "m-plain")
+	badge := func() string {
+		r := e.mustOK(e.get("/api/members", director))
+		for i := range r.list("officers") {
+			if r.str("officers", i, "id") == "user-priya" {
+				return r.str("officers", i, "memberId")
+			}
+		}
+		return "none"
+	}
+	if got := badge(); got != "m-plain" {
+		t.Fatalf("setup: badge on %s", got)
+	}
+	e.mustOK(e.post(priyaToFormer, sawTeams(true, "team-events"), director))
+	e.wantLinked("former", "user-priya", "m-plain")
+	if got := badge(); got != "none" {
+		t.Errorf("former: badge on %s", got)
+	}
+	e.mustOK(e.post(priyaToOfficer, giveTeams("team-events"), director))
+	e.wantLinked("again", "user-priya", "m-plain")
+	if got := badge(); got != "m-plain" {
+		t.Errorf("again: badge on %s", got)
+	}
+}

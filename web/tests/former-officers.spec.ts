@@ -44,6 +44,8 @@ test('unticking the last team offers a former officer, and Make officer again br
 
   const section = page.locator('[data-former-officer]');
   await expect(section).toContainText('They were on Operations.');
+  // Nobody signs in to an account that is off.
+  await expect(profile(page).locator('[data-drawer-sign-in-uses]')).toContainText('Would sign in with');
   expect(said).toContain('An officer with the right permissions can bring them back with at least one team.');
   // The typed title was neither saved nor lost.
   expect(said).toContain('What you typed in the other fields isn’t saved with this.');
@@ -72,6 +74,7 @@ test('unticking the last team offers a former officer, and Make officer again br
   expect(await answer(page)).toContain('Ownership, connected agents and service tokens don’t come back.');
   await expect(section).toHaveCount(0);
   await expect(edit.getByLabel('Operations', { exact: true })).toBeChecked();
+  await expect(profile(page).locator('[data-drawer-sign-in-uses]')).toContainText('Signs in with');
   const back = await marcus(page);
   expect(back).toMatchObject({ active: true, subteams: before.subteams });
   expect(back.former).toBeUndefined();
