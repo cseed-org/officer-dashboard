@@ -30,8 +30,10 @@ type MemberMerge struct {
 	UndoUntil           int64
 	// Plan is the merge. Its first state is both original records, its last the intended result.
 	Plan cloudflare.MergePlan
-	// Local is what the merge changes in the dashboard itself.
+	// Local is what the merge was to change in the dashboard itself when it was asked for, Moved what
+	// it did change; nil until it has.
 	Local MergeLocal
+	Moved *MergeLocal
 	// Undo is the undo under way, nil when there is none.
 	Undo *cloudflare.MergePlan
 	// ExpiresAt is when, by D1's own clock in seconds, the statements last sent there stop
@@ -85,7 +87,7 @@ func (m MemberMerge) Names(personID string) bool {
 	return m.KeptID == personID || m.ExtraID == personID
 }
 
-const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,tries,problem`
+const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,tries,problem,moved_json`
 
 // InsertMemberMerge saves a new merge. What was there before it (Plan, Local) never changes after.
 func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
@@ -97,14 +99,14 @@ func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
 	if err != nil {
 		return err
 	}
-	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`,
+	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,NULL)`,
 		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.ExpiresAt, m.Revision, m.Tries, m.Problem)
 }
 
 // UpdateMemberMerge saves how far a merge or its undo is, unless somebody else has changed it since
 // it was read: ErrMergeTaken.
 func (q *Queries) UpdateMemberMerge(ctx context.Context, m *MemberMerge) error {
-	var undo *string
+	var undo, moved *string
 	if m.Undo != nil {
 		raw, err := json.Marshal(m.Undo)
 		if err != nil {
@@ -113,7 +115,15 @@ func (q *Queries) UpdateMemberMerge(ctx context.Context, m *MemberMerge) error {
 		text := string(raw)
 		undo = &text
 	}
-	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,expires_at=?,tries=?,problem=?,revision=revision+1 WHERE id=? AND revision=?`, m.State, undo, m.ExpiresAt, m.Tries, m.Problem, m.ID, m.Revision)
+	if m.Moved != nil {
+		raw, err := json.Marshal(m.Moved)
+		if err != nil {
+			return err
+		}
+		text := string(raw)
+		moved = &text
+	}
+	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,moved_json=?,expires_at=?,tries=?,problem=?,revision=revision+1 WHERE id=? AND revision=?`, m.State, undo, moved, m.ExpiresAt, m.Tries, m.Problem, m.ID, m.Revision)
 	if err == nil && n != 1 {
 		return ErrMergeTaken
 	}
@@ -145,8 +155,8 @@ func (q *Queries) memberMerges(ctx context.Context, where string) ([]MemberMerge
 	err := iter(q.q.QueryContext(ctx, `SELECT `+memberMergeCols+` FROM member_merges WHERE `+where+` ORDER BY started_at,id`)).each(func(rows *sql.Rows) error {
 		var m MemberMerge
 		var plan, local string
-		var undo *string
-		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.ExpiresAt, &m.Revision, &m.Tries, &m.Problem); err != nil {
+		var undo, moved *string
+		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.ExpiresAt, &m.Revision, &m.Tries, &m.Problem, &moved); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(plan), &m.Plan); err != nil {
@@ -160,10 +170,23 @@ func (q *Queries) memberMerges(ctx context.Context, where string) ([]MemberMerge
 				return err
 			}
 		}
+		if moved != nil {
+			if err := json.Unmarshal([]byte(*moved), &m.Moved); err != nil {
+				return err
+			}
+		}
 		out = append(out, m)
 		return nil
 	})
 	return out, err
+}
+
+// AnswerMembers are the members that an answer about a guest is about: a question (match_reviews) or
+// the entry of a guest who was merged, and whoever has the guest's address confirmed.
+func (q *Queries) AnswerMembers(ctx context.Context, id string) ([]string, error) {
+	return q.texts(ctx, `WITH about AS (SELECT email, candidate_person_id AS member FROM match_reviews WHERE id=?1
+	  UNION ALL SELECT json_extract(before_json,'$.email'), json_extract(after_json,'$.memberId') FROM audit_log WHERE id=?1 AND action='attendee.merged')
+	 SELECT member FROM about WHERE member IS NOT NULL UNION SELECT e.person_id FROM about JOIN member_emails e ON e.email=about.email`, id)
 }
 
 // StuckMerges counts the merges and undos a person has to look at.

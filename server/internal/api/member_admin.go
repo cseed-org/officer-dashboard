@@ -568,6 +568,9 @@ func (c *Ctx) memberAlumChange(mark bool) error {
 		if err != nil {
 			return err
 		}
+		if err := c.mergeSettledIn(w, id); err != nil {
+			return err
+		}
 		flags, err := w.MemberFlags(ctx)
 		if err != nil {
 			return err

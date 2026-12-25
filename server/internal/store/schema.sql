@@ -149,7 +149,9 @@ WHEN NOT (
   AND NEW.created_at IS OLD.created_at
   AND (
     OLD.entity_type = 'member' AND EXISTS (SELECT 1 FROM audit_log d WHERE d.entity_type = 'member' AND d.entity_id = OLD.entity_id AND d.action = 'member.deleted')
-    OR OLD.action IN ('attendee.merged','attendance.moved','member_email.removed','match_review.confirmed','match_review.rejected','member.duplicate_dismissed','member.duplicate_dismissal_undone')
+    OR OLD.action IN ('attendee.merged','attendance.moved','member_email.removed','match_review.confirmed','match_review.rejected','member.duplicate_dismissed','member.duplicate_dismissal_undone',
+      'member.merge_requested','member.merged','member.merge_failed','member.merge_unconfirmed','member.merge_unfinished',
+      'member.merge_undo_requested','member.merge_undone','member.merge_undo_failed','member.merge_undo_unconfirmed')
      AND EXISTS (SELECT 1 FROM audit_log d, json_each(d.after_json, '$.alsoBlanked') j WHERE d.entity_type = 'member' AND d.action = 'member.deleted' AND j.value = OLD.id)
   )
 )
@@ -1183,7 +1185,7 @@ CREATE TABLE member_merges (
  expires_at INTEGER,
  revision INTEGER NOT NULL DEFAULT 0,
  tries INTEGER NOT NULL DEFAULT 0,
- problem TEXT,
+ problem TEXT, moved_json TEXT CHECK(moved_json IS NULL OR json_valid(moved_json)),
  CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
  CHECK(state <> 'merged' OR expires_at IS NULL),
  CHECK(state <> 'merged' OR problem IS NULL)
@@ -1240,6 +1242,19 @@ CREATE TABLE members_submissions_mirror (
  payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
  received_at TEXT NOT NULL
 );
+
+CREATE TABLE merged_members (
+ old_id TEXT NOT NULL,
+ old_joined TEXT NOT NULL,
+ person_id TEXT NOT NULL CHECK(person_id <> old_id),
+ person_joined TEXT NOT NULL,
+ merge_id TEXT NOT NULL,
+ merged_at INTEGER NOT NULL,
+ trace_json TEXT NOT NULL CHECK(json_valid(trace_json)),
+ PRIMARY KEY(old_id, old_joined)
+);
+
+CREATE INDEX merged_members_person ON merged_members(person_id);
 
 CREATE TABLE mutation_guards (id TEXT PRIMARY KEY, ok INTEGER NOT NULL CHECK(ok = 1));
 

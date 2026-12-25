@@ -8,6 +8,20 @@ func (c *Ctx) mergeSettled(personID string) error {
 	return c.mergeSettledIn(c.S.db.Read(), personID)
 }
 
+// answerSettledIn is that for everybody an answer about a guest is about.
+func (c *Ctx) answerSettledIn(q *store.Queries, id string) error {
+	members, err := q.AnswerMembers(c.Context(), id)
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		if err := c.mergeSettledIn(q, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Ctx) mergeSettledIn(q *store.Queries, personID string) error {
 	unsettled, stuck, err := q.MemberMergeUnsettled(c.Context(), personID)
 	switch {

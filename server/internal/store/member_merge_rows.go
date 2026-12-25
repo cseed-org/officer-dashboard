@@ -1,0 +1,156 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"maps"
+	"slices"
+)
+
+// What a member merge compares: the rows about the two members, and whose things are.
+
+// mergeTables read the rows about two members (?1), or with an address of theirs (?2), as a key that
+// stays the same whatever the merge does and the row. Guests have their own reader. The names are
+// the sections of MergeLocal.
+var mergeTables = map[string]string{
+	"confirmed": `SELECT email, json_object('member',person_id,'by',confirmed_by,'at',confirmed_at) FROM member_emails
+	 WHERE person_id IN (SELECT value FROM json_each(?1)) OR email IN (SELECT value FROM json_each(?2))`,
+	"alum": `SELECT person_id, json_object('at',potential_alum_at,'by',potential_alum_by,'note',note,'name',name) FROM member_flags
+	 WHERE person_id IN (SELECT value FROM json_each(?1)) AND ?2 <> ''`,
+	"builders": `SELECT id, json_object('member',member_id) FROM buildspace_launchpad_people WHERE member_id IN (SELECT value FROM json_each(?1)) AND ?2 <> ''`,
+	"links": `SELECT user_id, json_object('member',person_id,'joined',join_date,'by',linked_by,'at',linked_at,'paused',paused,'pausedAt',paused_at,'revision',revision) FROM officer_links
+	 WHERE person_id IN (SELECT value FROM json_each(?1)) AND ?2 <> ''`,
+	"dismissals": `SELECT id, json_object('pair',pair,'a',a_id,'b',b_id,'reason',reason,'by',decided_by,'at',decided_at) FROM duplicate_dismissals
+	 WHERE (b_id IN (SELECT value FROM json_each(?1)) OR pair='members' AND a_id IN (SELECT value FROM json_each(?1))) AND ?2 <> ''`,
+	"reviews": `SELECT id, json_object('attendee',attendee_id,'email',email,'name',guest_name,'member',candidate_person_id,'reason',reason,'status',status,'by',decided_by,'at',decided_at,'batch',batch_id,'created',created_at) FROM match_reviews
+	 WHERE candidate_person_id IN (SELECT value FROM json_each(?1)) OR email IN (SELECT value FROM json_each(?2))`,
+	"attendees": `SELECT id, json_object('email',email,'name',name,'firstSeenAt',first_seen_at,'createdAt',created_at) FROM attendees
+	 WHERE email IN (SELECT value FROM json_each(?2)) AND ?1 <> ''`,
+	"luma": `SELECT event_id||'/'||guest_id, json_object('member',member_id) FROM luma_guests
+	 WHERE member_id IN (SELECT value FROM json_each(?1)) OR email IN (SELECT value FROM json_each(?2))`,
+	"merged": `SELECT old_id||'/'||old_joined, json_object('member',person_id,'joined',person_joined,'merge',merge_id) FROM merged_members
+	 WHERE person_id IN (SELECT value FROM json_each(?1)) AND ?2 <> ''`,
+}
+
+func (q *Queries) mergeRowsNow(ctx context.Context, both, emails string) (map[string]map[string]json.RawMessage, error) {
+	out := map[string]map[string]json.RawMessage{}
+	for name, query := range mergeTables {
+		found := map[string]json.RawMessage{}
+		if err := iter(q.q.QueryContext(ctx, query, both, emails)).each(func(rows *sql.Rows) error {
+			var key, row string
+			err := rows.Scan(&key, &row)
+			found[key] = json.RawMessage(row)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		out[name] = found
+	}
+	// Every registration of a row is in it, so a joined one still says which came from whom.
+	guests, err := q.guestRows(ctx, `(member_id IN (SELECT value FROM json_each(?1)) OR email IN (SELECT value FROM json_each(?2)))`, both, emails)
+	if err != nil {
+		return nil, err
+	}
+	apart, err := q.texts(ctx, `SELECT guest_row_id FROM guests_apart`)
+	if err != nil {
+		return nil, err
+	}
+	out["guests"] = map[string]json.RawMessage{}
+	for _, g := range guests {
+		row := g.snapshot()
+		row["eventId"], row["apart"] = g.EventID, slices.Contains(apart, g.ID)
+		if out["guests"][g.ID], err = json.Marshal(row); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// changedRows are the rows that differ; null stands for no row.
+func changedRows(before, after map[string]json.RawMessage) MergeSection {
+	out := MergeSection{Original: map[string]json.RawMessage{}, Intended: map[string]json.RawMessage{}}
+	keys := maps.Clone(before)
+	maps.Copy(keys, after)
+	for key := range keys {
+		was, is := before[key], after[key]
+		if string(was) == string(is) {
+			continue
+		}
+		if was == nil {
+			was = json.RawMessage("null")
+		}
+		if is == nil {
+			is = json.RawMessage("null")
+		}
+		out.Original[key], out.Intended[key] = was, is
+	}
+	return out
+}
+
+// mergeOwned says whose things are: addresses and officer accounts by member, and why each officer
+// link is paused. An account whose addresses name different members has "" as its member.
+type mergeOwned struct{ emails, officers, paused map[string]string }
+
+func (q *Queries) mergeOwners(ctx context.Context) (o mergeOwned, err error) {
+	if o.emails, err = q.textPairs(ctx, `SELECT email, person_id FROM member_email`); err != nil {
+		return o, err
+	}
+	if o.officers, err = q.textPairs(ctx, `SELECT user_id, coalesce(person_id,'') FROM officer_member`); err != nil {
+		return o, err
+	}
+	o.paused, err = q.textPairs(ctx, `SELECT user_id, coalesce(paused,'') FROM officer_links`)
+	return o, err
+}
+
+// checkOwners compares that with before the move. What was either member's has to be the kept one's,
+// and nothing else may change, except that the kept member gets what was nobody's because both
+// records had it.
+func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) error {
+	is, err := q.mergeOwners(ctx)
+	if err != nil {
+		return err
+	}
+	kept := func(id string) string {
+		if id == m.WasExtra.ID {
+			return m.Kept.ID
+		}
+		return id
+	}
+	gained := []string{}
+	for _, pair := range [][2]map[string]string{{was.emails, is.emails}, {was.officers, is.officers}} {
+		keys := maps.Clone(pair[0])
+		maps.Copy(keys, pair[1])
+		for key := range keys {
+			from, had := pair[0][key]
+			to, has := pair[1][key]
+			switch {
+			case had == has && kept(from) == to:
+			case from != "" || to != m.Kept.ID:
+				return ErrMergeAffects
+			default:
+				gained = append(gained, key)
+			}
+		}
+	}
+	if !maps.Equal(was.paused, is.paused) {
+		return ErrMergeAffects
+	}
+	if len(gained) > 0 {
+		// Also a claim that was too weak to count, and that of a member who was removed.
+		others, err := q.OtherEmailHolders(ctx, m.Kept.ID)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(others, func(h EmailHolder) bool { return slices.Contains(gained, emailKey(h.Email)) }) {
+			return ErrMergeAffects
+		}
+	}
+	// The next sync would take these visits from another member.
+	taken, err := q.exists(ctx, `member_email o JOIN (SELECT id AS row, email FROM event_guests UNION SELECT guest_row_id, email FROM event_guest_addresses WHERE former = 0) r ON r.email = o.email
+	 JOIN event_guests g ON g.id = r.row WHERE o.person_id = ? AND g.member_id <> o.person_id`, m.Kept.ID)
+	if err == nil && taken {
+		err = ErrMergeAffects
+	}
+	return err
+}
