@@ -33,7 +33,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * (/api/portal/*: portal accounts, never an officer; refused below),
  * removing, restoring and deleting members and the potential alum mark (a person decides these),
  * answers to people reviews and the Undo of one (who a guest is and whether an event is a duplicate are an
- * officer's call), club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
+ * officer's call), linking an officer to a member, club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */
 const TOOLS = {

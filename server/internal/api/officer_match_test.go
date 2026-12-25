@@ -26,6 +26,7 @@ type matchCase struct {
 	accounts  []matchAccount
 	confirmed map[string]string // address → member
 	attendee  string            // the address of a-1
+	link      string            // the member u-1 is linked to
 	removed   bool              // m-1 is removed before anybody asks
 	both      bool              // and m-2 too
 	onAgain   bool              // and the accounts are turned on again
@@ -168,6 +169,30 @@ var matchCases = []matchCase{
 		what: "removed, only the record has odd spaces", one: [3]string{"", "", matchOdd}, accounts: []matchAccount{{personal: matchHome}}, removed: true, onAgain: true,
 		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
 	},
+	{
+		what: "linked", accounts: []matchAccount{{school: "x@uw.example"}}, link: "m-1",
+		want: matchAnswers{"m-1", "m-1", "m-1", "m-1", "m-1:u-1", "m-1", "named"},
+	},
+	{
+		what: "linked, beside an account with the member's email", one: [3]string{matchSchool}, accounts: []matchAccount{{personal: matchHome}, {school: matchSchool}}, link: "m-1",
+		want: matchAnswers{"m-1 m-1", "m-1", "m-1", "m-1", "m-1:u-1 m-1:u-2", "m-1", "named"},
+	},
+	{
+		what: "linked, an attendee has the email", accounts: []matchAccount{{personal: matchHome}}, attendee: matchHome, link: "m-1",
+		want: matchAnswers{"m-1", "m-1", "m-1", "a-1 m-1", "m-1:u-1", "m-1", "named"},
+	},
+	{
+		what: "linked, another member has the email", two: [3]string{matchSchool}, accounts: []matchAccount{{school: matchSchool}}, link: "m-1",
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
+	},
+	{
+		what: "linked, the account is off", accounts: []matchAccount{{school: "x@uw.example", off: true}}, link: "m-1", // an event names a host whose account is off only by an email, as before
+		want: matchAnswers{"-", "m-1", "a-former-officer", "nobody", "none", "m-1", "former"},
+	},
+	{
+		what: "linked, the member is removed", accounts: []matchAccount{{school: "x@uw.example"}}, link: "m-1", removed: true,
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
+	},
 }
 
 func matchEnv(t *testing.T, c matchCase) (*testEnv, actor) {
@@ -202,6 +227,9 @@ func matchEnv(t *testing.T, c matchCase) (*testEnv, actor) {
 	}
 	for email, member := range c.confirmed {
 		e.exec(`INSERT INTO member_emails(email,person_id,confirmed_at) VALUES(?,?,1)`, email, member)
+	}
+	if c.link != "" {
+		e.linkOfficer("u-1", c.link)
 	}
 	guest := func(id string, member, attendee any) {
 		e.exec(`INSERT INTO event_guests(id,event_id,email,name,approval_status,checked_in_at,member_id,attendee_id,created_at) VALUES('g-'||?1,'ev',?1||'@guest.example',?1,'approved',1792544700000,?2,?3,1)`, id, member, attendee)
@@ -327,12 +355,12 @@ func TestEveryPlaceKnowsWhichMemberAnOfficerIs(t *testing.T) {
 // the officer is matched by.
 func TestRemoveAndDeleteGoByTheExactEmail(t *testing.T) {
 	t.Parallel()
-	for _, c := range matchCases {
+	for _, c := range append(slices.Clone(matchCases), linkedToo()...) {
 		for _, action := range []string{"remove", "delete"} {
 			if c.removed {
 				continue
 			}
-			t.Run(c.what+"/"+action, func(t *testing.T) {
+			t.Run(c.what+c.link+"/"+action, func(t *testing.T) {
 				t.Parallel()
 				e, who := matchEnv(t, c)
 				r := e.mustOK(e.get("/api/members/m-1", who))
@@ -348,6 +376,17 @@ func TestRemoveAndDeleteGoByTheExactEmail(t *testing.T) {
 			})
 		}
 	}
+}
+
+// linkedToo is every case again with the first account linked to m-1. It changes nothing here.
+func linkedToo() (out []matchCase) {
+	for _, c := range matchCases {
+		if c.link == "" {
+			c.link = "m-1"
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // exactEmail is what the preview lists for m-1, and which accounts are on afterwards.
@@ -371,4 +410,9 @@ var exactEmail = map[string]string{
 	"the account is off":                                      "; still on: none",
 	"the account is off, only a confirmed address":            "; still on: none",
 	"the account is off, two members":                         "; still on: none",
+	"linked":                                                  "; still on: u-1",
+	"linked, beside an account with the member's email":       "Officer 2 on; still on: u-1",
+	"linked, an attendee has the email":                       "; still on: u-1",
+	"linked, another member has the email":                    "; still on: u-1",
+	"linked, the account is off":                              "; still on: none",
 }

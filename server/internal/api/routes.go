@@ -74,6 +74,11 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/people/duplicates", (*Ctx).duplicatesList, officer.browserOnly())
 	h("POST /api/people/duplicates/dismiss", (*Ctx).duplicateDismiss, holds(auth.EditOfficers).browserOnly())
 	h("POST /api/people/duplicates/undo", (*Ctx).duplicateDismissUndo, holds(auth.EditOfficers).browserOnly())
+	// Which member an officer is, said by hand (officer_links.go). Not MCP tools either.
+	h("GET /api/people/officer-links/current", (*Ctx).officerLinkCurrent, holds(auth.EditOfficers).browserOnly().andMore())
+	h("GET /api/people/officer-links/preview", (*Ctx).officerLinkPreview, holds(auth.EditOfficers).browserOnly().andMore())
+	h("POST /api/people/officer-links", (*Ctx).officerLink, holds(auth.EditOfficers).browserOnly().andMore())
+	h("POST /api/people/officer-links/unlink", (*Ctx).officerUnlink, holds(auth.EditOfficers).browserOnly().andMore())
 	h("GET /api/people/{id}", (*Ctx).personProfile, officer.andMore())
 	h("POST /api/people/merges/{id}/undo", (*Ctx).mergeUndo, holds(auth.EditOfficers).browserOnly())
 	h("POST /api/people/holds/{id}", (*Ctx).eventHoldResolve, officer)

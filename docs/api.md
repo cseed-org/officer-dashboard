@@ -240,6 +240,10 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/people/duplicates/undo` | `edit_officers` | `DuplicateUndoRequest` | `OkResponse` | browser only |
 | POST | `/api/people/holds/:id` | officer | `EventHoldDecision` | `CsvImportResponse` |  |
 | POST | `/api/people/merges/:id/undo` | `edit_officers` |  | `MergeUndoneResponse` | agents refused |
+| POST | `/api/people/officer-links` | `edit_officers` | `OfficerLinkRequest` | `OfficerLinkedResponse` | browser only; owner for an owner's account |
+| GET | `/api/people/officer-links/current` | `edit_officers` | query `CurrentOfficerLinkQuery` | `CurrentOfficerLink` | browser only; owner for an owner's account |
+| GET | `/api/people/officer-links/preview` | `edit_officers` | query `OfficerLinkQuery` | `OfficerLinkPreview` | browser only; owner for an owner's account |
+| POST | `/api/people/officer-links/unlink` | `edit_officers` | `OfficerUnlinkRequest` | `OkResponse` | browser only; owner for an owner's account |
 | GET | `/api/people/reviews` | officer |  | `PeopleReviewsResponse` |  |
 | POST | `/api/people/reviews/:id` | officer | `MatchReviewDecision` | `OkResponse` | `confirm` needs `edit_officers` |
 | GET | `/api/portal/builder` | portal:builder | query `ActivityHistoryQuery` | `PortalBuilderResponse` |  |
@@ -937,6 +941,39 @@ strongest come first:
   entries about them, also those filed under the other member.
 - `POST /api/people/duplicates/undo` takes back one answer, by the `answerId` the dismissal gave. An earlier answer for
   a weaker reason stands. 409 when it was undone already or the pair was answered again since.
+
+### Officers and their member records
+
+An officer is the member who has one of the account's emails, on their record or confirmed. When the emails name
+different members, the officer is none of them and keeps a line of their own.
+
+When the emails name nobody, an officer can be **linked** to a member by hand. A link says who somebody is in the
+directory, search, the export, profiles, host credit and Analytics. It has no say over anything else: Remove, Delete
+and turning accounts off go by the exact emails on the member's own record, a link is no confirmed email, and guests,
+Luma hosts and the names of former hosts don't follow it.
+
+- `GET /api/people/officer-links/current?userId=…` is the link an account has, with the `revision` that ends it, also when
+  it is paused, the account is off or no new link would be allowed.
+- `GET /api/people/officer-links/preview?userId=…&memberId=…` shows both, how many events the account hosted and what
+  Remove would do to the account. 409 when they can't be linked: the account is off or linked already, the member
+  isn't in the directory or is part of an unfinished merge, or one of the account's emails names a member.
+- `POST /api/people/officer-links` links them, with the preview's `fingerprint`; everything in it is looked at again.
+- `POST /api/people/officer-links/unlink` ends a link, with its `revision`. It waits, as linking does, while a merge of the member isn't settled.
+- All four need `edit_officers`, and an owner when the account is an owner's. Agents are refused.
+
+A link is **paused** as soon as it is in doubt, and stays paused when the reason goes away:
+
+| `paused` | Since then | The officer |
+| --- | --- | --- |
+| `emails` | the account's emails name another member, or different ones; or they changed, or named somebody else for a while, while the member was away | is nobody's while the emails and the link disagree, then goes by the emails |
+| `removed` | the member was removed, or is gone from the member list | goes by the emails |
+| `registered_again` | the member's ID has another join date, or an Undo kept a newer registration | goes by the emails |
+| `returned` | the member was gone and is listed again without an Undo | goes by the emails |
+
+Only linking again ends a pause, with one exception: the Undo of a removal brings back the links that are still paused
+for `removed`. So a link stays paused when the officer's emails changed meanwhile, even if they were changed back, and
+when the Undo kept a newer registration, even one with the same join date. Any link can be ended at any time, except
+while a merge of its member isn't settled. Delete and the end of the 30 days erase a member's links.
 
 ## People analytics
 

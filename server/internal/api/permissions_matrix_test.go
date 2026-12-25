@@ -42,6 +42,10 @@ POST /api/members/missing/delete
 POST /api/people/merges/missing/undo
 POST /api/people/duplicates/dismiss
 POST /api/people/duplicates/undo
+GET /api/people/officer-links/current
+GET /api/people/officer-links/preview
+POST /api/people/officer-links
+POST /api/people/officer-links/unlink
 GET /api/members/export
 POST /api/cloudflare/sync
 `},

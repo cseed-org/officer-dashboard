@@ -352,10 +352,10 @@ func (d *DB) Write(ctx context.Context, fn func(w *Queries) error) error {
 	if err != nil {
 		return err
 	}
-	return runTx(tx, fn)
+	return runTx(ctx, tx, fn)
 }
 
-func runTx(tx *sql.Tx, fn func(w *Queries) error) error {
+func runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) error {
 	// A panic in fn must not keep the single writer connection: roll back, then re-panic.
 	defer func() {
 		if p := recover(); p != nil {
@@ -363,7 +363,12 @@ func runTx(tx *sql.Tx, fn func(w *Queries) error) error {
 			panic(p)
 		}
 	}()
-	if err := fn(&Queries{q: tx}); err != nil {
+	w := &Queries{q: tx}
+	err := fn(w)
+	if err == nil {
+		err = w.settleOfficerLinks(ctx)
+	}
+	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -388,7 +393,7 @@ func (d *DB) WriteDurable(ctx context.Context, fn func(w *Queries) error) error 
 	if err != nil {
 		return err
 	}
-	return runTx(tx, fn)
+	return runTx(ctx, tx, fn)
 }
 
 // IsConflict reports whether err is SQLite refusing a write because of the data already

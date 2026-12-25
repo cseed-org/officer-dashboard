@@ -1,9 +1,15 @@
 package api
 
+import "officerdashboard/internal/store"
+
 // mergeSettled refuses to change a member while a merge of theirs, or its undo, isn't finished:
 // D1 may be half way, and statements it never answered may still run. The caller holds the lock.
 func (c *Ctx) mergeSettled(personID string) error {
-	unsettled, stuck, err := c.S.db.Read().MemberMergeUnsettled(c.Context(), personID)
+	return c.mergeSettledIn(c.S.db.Read(), personID)
+}
+
+func (c *Ctx) mergeSettledIn(q *store.Queries, personID string) error {
+	unsettled, stuck, err := q.MemberMergeUnsettled(c.Context(), personID)
 	switch {
 	case err != nil:
 		return err
