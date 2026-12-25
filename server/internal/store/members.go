@@ -7,6 +7,7 @@ import (
 	"officerdashboard/internal/analytics"
 	"officerdashboard/internal/cloudflare"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -95,8 +96,10 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 // removal then says they are back, or registered again when D1's record isn't the one that was
 // removed. A removal that was never confirmed, or was undone, hides nobody; its saved copy is
 // kept (cfsync settles those), and a different record is flagged there too.
+// Both members of an unsettled merge stay as they were: D1 may be half way.
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
-	if err := q.Exec(ctx, "DELETE FROM members_submissions_mirror"); err != nil {
+	held, err := q.clearSubmissions(ctx)
+	if err != nil {
 		return err
 	}
 	statuses, err := q.RemovedMembers(ctx)
@@ -109,8 +112,9 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 			kept[s.PersonID] = s
 		}
 	}
-	listed := []string{}
-	for _, p := range people {
+	listed := slices.Clone(held)
+	free := slices.DeleteFunc(slices.Clone(people), func(p cloudflare.Person) bool { return slices.Contains(held, p.ID) })
+	for _, p := range free {
 		if s, ok := kept[p.ID]; ok {
 			var rec cloudflare.MemberRecord
 			if err := json.Unmarshal([]byte(s.Snapshot), &rec); err != nil {
@@ -151,15 +155,29 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 		}
 	}
 	for _, s := range submissions {
-		if kept[s.PersonID].State == MemberRemoved {
+		if kept[s.PersonID].State == MemberRemoved || slices.Contains(held, s.PersonID) {
 			continue
 		}
-		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
+		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?) ON CONFLICT(submission_id) DO NOTHING", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
 			return err
 		}
 	}
 	return q.SyncState(ctx, "members", &now, "")
 }
+
+// clearSubmissions empties the submissions mirror, apart from the members it returns: those of an
+// unsettled merge.
+func (q *Queries) clearSubmissions(ctx context.Context) (held []string, err error) {
+	if held, err = q.unsettledMembers(ctx); err != nil {
+		return nil, err
+	}
+	ids, err := json.Marshal(held)
+	if err != nil {
+		return nil, err
+	}
+	return held, q.Exec(ctx, `DELETE FROM members_submissions_mirror WHERE person_id NOT IN (SELECT value FROM json_each(?))`, string(ids))
+}
+
 func (q *Queries) SyncState(ctx context.Context, kind string, success *int64, message string) error {
 	return q.Exec(ctx, `INSERT INTO cloudflare_sync_state(kind,last_success,last_error) VALUES(?,?,?) ON CONFLICT(kind) DO UPDATE SET last_success=coalesce(excluded.last_success,cloudflare_sync_state.last_success),last_error=excluded.last_error`, kind, success, message)
 }

@@ -1151,6 +1151,24 @@ CREATE TABLE member_flags (
  name TEXT
 );
 
+CREATE TABLE member_merges (
+ id TEXT PRIMARY KEY,
+ kept_id TEXT NOT NULL,
+ extra_id TEXT NOT NULL CHECK(extra_id <> kept_id),
+ state TEXT NOT NULL CHECK(state IN ('merging','merged','undoing')),
+ started_at INTEGER NOT NULL,
+ started_by TEXT,
+ undo_until INTEGER NOT NULL,
+ plan_json TEXT NOT NULL CHECK(json_valid(plan_json)),
+ local_json TEXT NOT NULL CHECK(json_valid(local_json)),
+ undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
+ sent_at INTEGER,
+ problem TEXT,
+ CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
+ CHECK((state = 'merged') = (sent_at IS NULL)),
+ CHECK(state <> 'merged' OR problem IS NULL)
+);
+
 CREATE TABLE member_status (
  person_id TEXT PRIMARY KEY,
  state TEXT NOT NULL CHECK(state IN ('removing','removed','restored','expired')),

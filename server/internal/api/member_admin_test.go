@@ -36,16 +36,16 @@ type fakeD1 struct {
 	atomic bool
 	// deaf drops every request unanswered and unrun.
 	deaf bool
+	// clock is what D1 thinks the time is.
+	clock func() time.Time
 	// seen is every statement that arrived.
 	seen []string
 }
 
 func newFakeD1(t *testing.T) *fakeD1 {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/d1.db?_foreign_keys=on")
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := &fakeD1{t: t, clock: time.Now}
+	db := sql.OpenDB(d1Connector{f, "file:" + t.TempDir() + "/d1.db?_foreign_keys=on"})
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	for _, stmt := range []string{
@@ -60,7 +60,7 @@ func newFakeD1(t *testing.T) *fakeD1 {
 			t.Fatal(err)
 		}
 	}
-	f := &fakeD1{t: t, db: db}
+	f.db = db
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f

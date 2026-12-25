@@ -1,0 +1,180 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"officerdashboard/internal/cloudflare"
+)
+
+// Member merges (migration 0064): two D1 records of one person made one. internal/cfsync/merge.go
+// has the rules; these are only the reads and writes.
+
+// Merge states. Merging and Undoing are saved before D1 is called and stay until D1 is shown to
+// hold one end of the plan.
+const (
+	MergeMerging = "merging"
+	MergeMerged  = "merged"
+	MergeUndoing = "undoing"
+)
+
+// MemberMerge is a member_merges row. It holds private data: never log it or put it in an answer.
+type MemberMerge struct {
+	ID, KeptID, ExtraID string
+	State               string
+	StartedAt           int64
+	StartedBy           *string
+	UndoUntil           int64
+	// Plan is the merge. Its first state is both original records, its last the intended result.
+	Plan cloudflare.MergePlan
+	// Local is what the merge changes in the dashboard itself.
+	Local MergeLocal
+	// Undo is the undo under way, nil when there is none.
+	Undo *cloudflare.MergePlan
+	// SentAt is when statements were last sent to D1; nil once merged.
+	SentAt *int64
+	// Problem is why a person has to look at it, nil when nobody has to.
+	Problem *string
+}
+
+// MergeLocalVersion is the newest layout of MergeLocal this version reads and writes.
+const MergeLocalVersion = 1
+
+// MergeLocal is what a merge changes in the dashboard's own tables, in one section per feature. A
+// section that is missing means the feature didn't exist when the merge was made, so nobody looked;
+// one without entries means there was nothing.
+type MergeLocal struct {
+	Version  int                     `json:"version"`
+	Sections map[string]MergeSection `json:"sections"`
+}
+
+// MergeSection has a feature's rows before the merge and as the merge means them to be, each by an
+// ID that stays the same whatever the merge does.
+type MergeSection struct {
+	Original map[string]json.RawMessage `json:"original"`
+	Intended map[string]json.RawMessage `json:"intended"`
+}
+
+// Section returns a feature's section; ok is false when the feature didn't exist at the merge. It
+// fails on a layout from a newer version instead of guessing what that means.
+func (l MergeLocal) Section(name string) (s MergeSection, ok bool, err error) {
+	if l.Version != MergeLocalVersion {
+		return s, false, fmt.Errorf("a member merge has local changes in layout %d, and this version reads %d", l.Version, MergeLocalVersion)
+	}
+	s, ok = l.Sections[name]
+	return s, ok, nil
+}
+
+// Settled means D1 is known to hold the merge.
+func (m MemberMerge) Settled() bool { return m.State == MergeMerged }
+
+// Waiting means statements sent to D1 may still run there, unless it answered them.
+func (m MemberMerge) Waiting(now int64) bool {
+	return m.SentAt != nil && *m.SentAt+RemovalSettles.Milliseconds() > now
+}
+
+// Names means the merge is about this member.
+func (m MemberMerge) Names(personID string) bool {
+	return m.KeptID == personID || m.ExtraID == personID
+}
+
+const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,sent_at,problem`
+
+// InsertMemberMerge saves a new merge. What was there before it (Plan, Local) never changes after.
+func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
+	plan, err := json.Marshal(m.Plan)
+	if err != nil {
+		return err
+	}
+	local, err := json.Marshal(m.Local)
+	if err != nil {
+		return err
+	}
+	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?)`,
+		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.SentAt, m.Problem)
+}
+
+// UpdateMemberMerge saves how far a merge or its undo is.
+func (q *Queries) UpdateMemberMerge(ctx context.Context, m MemberMerge) error {
+	var undo *string
+	if m.Undo != nil {
+		raw, err := json.Marshal(m.Undo)
+		if err != nil {
+			return err
+		}
+		text := string(raw)
+		undo = &text
+	}
+	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,sent_at=?,problem=? WHERE id=?`, m.State, undo, m.SentAt, m.Problem, m.ID)
+	if err == nil && n != 1 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// DeleteMemberMerge forgets a merge that didn't happen or was undone.
+func (q *Queries) DeleteMemberMerge(ctx context.Context, id string) error {
+	return q.Exec(ctx, `DELETE FROM member_merges WHERE id=?`, id)
+}
+
+// MemberMerges lists every merge, the oldest first.
+func (q *Queries) MemberMerges(ctx context.Context) ([]MemberMerge, error) {
+	out := []MemberMerge{}
+	err := iter(q.q.QueryContext(ctx, `SELECT `+memberMergeCols+` FROM member_merges ORDER BY started_at,id`)).each(func(rows *sql.Rows) error {
+		var m MemberMerge
+		var plan, local string
+		var undo *string
+		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.SentAt, &m.Problem); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(plan), &m.Plan); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(local), &m.Local); err != nil {
+			return err
+		}
+		if undo != nil {
+			if err := json.Unmarshal([]byte(*undo), &m.Undo); err != nil {
+				return err
+			}
+		}
+		out = append(out, m)
+		return nil
+	})
+	return out, err
+}
+
+// UnsettledMerges lists the merges and undos that D1 isn't known to have finished.
+func (q *Queries) UnsettledMerges(ctx context.Context) ([]MemberMerge, error) {
+	all, err := q.MemberMerges(ctx)
+	out := []MemberMerge{}
+	for _, m := range all {
+		if !m.Settled() {
+			out = append(out, m)
+		}
+	}
+	return out, err
+}
+
+// StuckMerges counts the merges and undos a person has to look at.
+func (q *Queries) StuckMerges(ctx context.Context) (int, error) {
+	var n int
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM member_merges WHERE problem IS NOT NULL`).Scan(&n)
+	return n, err
+}
+
+// MemberMergeUnsettled says whether an unsettled merge or undo is about this member, and whether it
+// waits for a person.
+func (q *Queries) MemberMergeUnsettled(ctx context.Context, personID string) (unsettled, stuck bool, err error) {
+	var n, problems int
+	err = q.q.QueryRowContext(ctx, `SELECT count(*),count(problem) FROM member_merges WHERE state<>'merged' AND ? IN (kept_id,extra_id)`, personID).Scan(&n, &problems)
+	return n > 0, problems > 0, err
+}
+
+// unsettledMembers are both members of every unsettled merge. It reads no private copy, so a sync
+// can always leave them alone.
+func (q *Queries) unsettledMembers(ctx context.Context) ([]string, error) {
+	return q.texts(ctx, `SELECT kept_id FROM member_merges WHERE state<>'merged' UNION SELECT extra_id FROM member_merges WHERE state<>'merged'`)
+}

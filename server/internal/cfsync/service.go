@@ -89,9 +89,14 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	return errors.Join(failures...)
 }
 
-// syncMembers replaces the local directory with what D1 has, and settles removals. The caller
+// syncMembers settles merges, replaces the local directory with what D1 has, and settles removals. The caller
 // holds the lock.
 func (s *Service) syncMembers(ctx context.Context, actor *string, now time.Time) error {
+	// First, so the directory gets the result. One that isn't settled doesn't stop the sync:
+	// ReplaceMembers leaves its two members alone.
+	if err := s.settleMerges(ctx); err != nil {
+		s.logger().Warn("a member merge isn't settled", "error", err)
+	}
 	people, submissions, err := s.Client.Pull(ctx)
 	if err == nil {
 		err = s.DB.Write(ctx, func(q *store.Queries) error {
