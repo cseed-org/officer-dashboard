@@ -82,7 +82,8 @@ Why Astro and Preact were picked over other frameworks is not recorded.
 **Chosen:** the engine that keeps the club calendar in step with Google stays in `server/internal/api` (`orgcal_*.go`),
 instead of moving to a package of its own.
 
-- It is already apart: the rest of the API reaches it only through `kickOrgCalendar`.
+- It is already apart. Other API handlers request sync through `kickOrgCalendar`. Startup and hourly recovery use
+  `resumeOrgCalendar`.
 - Moving it means passing on its locks, its state and the transactions it shares with the handlers, and changes nothing
   for officers.
 
@@ -93,6 +94,6 @@ instead of moving to a package of its own.
 **Chosen:** the rules that match people and that erase a member stay in `server/internal/store` (`people.go`,
 `member_erase.go`), beside the SQL they use.
 
-- They rarely change, and a mistake in them can't be undone: an erased record is gone.
+- These rules rarely change, and mistaken erasure can permanently destroy records.
 
 **Reopen when** these rules next need a real change.
