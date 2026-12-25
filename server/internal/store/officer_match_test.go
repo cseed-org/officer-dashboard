@@ -43,6 +43,15 @@ func TestOfficerMatchIsOneRule(t *testing.T) {
 		}
 		return q.Exec(e.ctx, `INSERT INTO event_host_officers(event_id,user_id) SELECT 'ev-1', id FROM users`)
 	})
+	// Every link there can be, spread over the accounts. Written past Write, which would pause some:
+	// both sides have to hold in between too.
+	for i, l := range []struct{ member, joined, paused string }{
+		{"m-1", "2025-01-01", ""}, {"m-2", "2025-01-01", ""}, {"m-1", "2025-01-01", LinkEmails}, {"m-1", "2025-01-01", LinkReturned},
+		{"m-1", "2024-01-01", ""}, {"m-1", "2024-01-01", LinkEmails}, {"m-gone", "2025-01-01", ""}, {"m-3", "2025-01-01", LinkRegisteredAgain},
+	} {
+		e.exec(`INSERT INTO officer_links(user_id,person_id,join_date,linked_at,paused,paused_at,revision)
+ SELECT id,?1,?2,1,nullif(?3,''),CASE WHEN ?3<>'' THEN 1 END,'r' FROM users WHERE id LIKE 'u%' AND CAST(substr(id,2) AS INTEGER)%11=?4`, l.member, l.joined, l.paused, i)
+	}
 	view := map[string]OfficerMatch{}
 	if err := iter(e.db.R.Query(`SELECT user_id, person_id FROM officer_member`)).each(func(rows *sql.Rows) error {
 		var user string
@@ -65,9 +74,22 @@ func TestOfficerMatchIsOneRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[OfficerMatch]int{}
+	links, err := e.db.Read().LinkClaims(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, linked, against := map[OfficerMatch]int{}, 0, 0
 	for _, u := range users {
-		got := MatchOfficer(u, MemberOf(onRecord, confirmed))
+		got, alone := MatchOfficer(u, MemberOf(onRecord, confirmed), links[u.ID]), MatchOfficer(u, MemberOf(onRecord, confirmed), LinkClaim{})
+		if alone.None() && !got.None() {
+			linked++
+		}
+		if alone.MemberID != "" && got.Conflict {
+			against++
+		}
+		if by, err := e.db.Read().AddressMember(e.ctx, u.ID); err != nil || by != alone {
+			t.Errorf("%s: MatchOfficer without a link %+v, AddressMember %+v, %v", u.Name, alone, by, err)
+		}
 		seen[got]++
 		if got != view[u.ID] {
 			t.Errorf("%s: MatchOfficer %+v, officer_member %+v", u.Name, got, view[u.ID])
@@ -77,6 +99,9 @@ func TestOfficerMatchIsOneRule(t *testing.T) {
 		if seen[m] == 0 {
 			t.Errorf("no account is %+v", m)
 		}
+	}
+	if linked == 0 || against == 0 {
+		t.Errorf("%d accounts are a member by their link, %d are nobody because of it", linked, against)
 	}
 	// Whoever hosts by these accounts: the two members, and the attendee no member's account has.
 	e.want("person_events", []string{"attendee|a-1", "member|m-1", "member|m-2", "member|m-6", "member|m-7"}, `SELECT person_kind, person_id FROM person_events WHERE event_id = 'ev-1' AND hosted ORDER BY person_id`)
