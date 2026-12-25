@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 
 	"officerdashboard/internal/setup/cfapi"
@@ -967,10 +967,13 @@ func TestOnlyReachLinesHoldTheStack(t *testing.T) {
 func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
 	writing, resume := make(chan struct{}), make(chan struct{})
-	var once sync.Once
+	var held atomic.Bool // only the first run's write waits: without the lock, the second would run on and write
 	r.acct.OnWrite(func(req cffake.Request) {
 		if req.Method == http.MethodPut && strings.HasSuffix(req.Path, "/configurations") {
-			once.Do(func() { close(writing); <-resume })
+			if held.CompareAndSwap(false, true) {
+				close(writing)
+				<-resume
+			}
 		}
 	})
 	first := make(chan applyResult)
@@ -978,9 +981,11 @@ func TestASecondApplyStopsWhileTheFirstWrites(t *testing.T) {
 	<-writing
 	n := r.writes()
 	second := r.run(append([]string{"--yes"}, groupArgs...)...)
+	// Counted while the first run still waits, so these are the second's.
+	added := r.writes() - n
 	close(resume)
-	if second.code != 1 || !strings.Contains(second.stderr, "another `scripts/setup apply` running") || r.writes() != n {
-		t.Errorf("second run: exit %d, %d writes\n%s\n%s", second.code, r.writes()-n, second.stdout, second.stderr)
+	if second.code != 1 || !strings.Contains(second.stderr, "another `scripts/setup apply` running") || added != 0 {
+		t.Errorf("second run: exit %d, %d writes\n%s\n%s", second.code, added, second.stdout, second.stderr)
 	}
 	if res := <-first; res.code != 0 {
 		t.Errorf("first run: exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
