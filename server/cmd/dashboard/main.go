@@ -44,12 +44,9 @@ import (
 	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/api"
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
-	"officerdashboard/internal/drivebackup"
-	"officerdashboard/internal/driveexport"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/mcpcheck"
@@ -474,9 +471,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	srv, err := buildServer(s, db, log)
 	if err != nil {
+		db.Close() // nothing uses it yet
 		return err
 	}
 	// Before serving: check the token sealing key against the database, move rows still
@@ -499,97 +496,12 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	httpSrv.RegisterOnShutdown(srv.CloseLive)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	// Resolve the server's current Drive each pass so Settings connections and
-	// root changes take effect without restarting. Disconnected passes do no work.
-	exportDone := make(chan struct{})
-	var exportDeadline time.Time
-	exporter := &driveexport.Service{DB: db, Drive: exportDriveResolver(srv.Drive), Alerts: srv.Alerts(), Log: log}
-	go func() { defer close(exportDone); exporter.Hourly(ctx) }()
-	defer func() {
-		stop()
-		if exportDeadline.IsZero() {
-			exportDeadline = time.Now().Add(ShutdownBudget)
-		}
-		wait := time.NewTimer(max(0, time.Until(exportDeadline)))
-		defer wait.Stop()
-		select {
-		case <-exportDone:
-		case <-wait.C:
-			log.Warn("Drive export still stopping")
-		}
-	}()
-	go sessionJanitor(ctx, db, log)
-	// Deliver calendar jobs a previous run left in the outbox, and retry failed
-	// ones hourly.
-	srv.StartOrgCalendar(ctx)
-	srv.ResumeCalendar()
-	go calendarRetry(ctx, srv)
-	go srv.CloudflareDaily(ctx)
-	srv.StartMemberUpkeep(ctx)
-	srv.StartAccessSync(ctx)
-	// Upload the sidecar's encrypted snapshots to Drive according to its outbox schedule.
-	// The service resolves the current Drive each pass and idles while the outbox is
-	// empty or Drive is not connected. Like the exporter, it stops within ShutdownBudget.
-	backupDone := make(chan struct{})
-	go func() {
-		defer close(backupDone)
-		(&drivebackup.Service{
-			Drive:  func(ctx context.Context) (drivebackup.Store, error) { return srv.Drive(ctx) },
-			Outbox: drivebackup.OutboxDir(s.DBPath),
-			Schedule: func(ctx context.Context) (backupcadence.Drive, error) {
-				s, err := db.Read().BackupSettings(ctx)
-				return s.DriveSchedule, err
-			},
-			Alert: func(ctx context.Context, key, msg string) { srv.Alerts().Alert(ctx, key, msg) },
-			Log:   log,
-		}).Hourly(ctx)
-	}()
-	defer func() {
-		stop()
-		deadline := exportDeadline
-		if deadline.IsZero() {
-			deadline = time.Now().Add(ShutdownBudget)
-		}
-		wait := time.NewTimer(max(0, time.Until(deadline)))
-		defer wait.Stop()
-		select {
-		case <-backupDone:
-		case <-wait.C:
-			log.Warn("Drive backup uploader still stopping")
-		}
-	}()
-	go srv.DriveQuotaDaily(ctx)
-	srv.StartLuma(ctx)
-	errc := make(chan error, 1)
-	go func() { errc <- httpSrv.ListenAndServe() }()
-	log.Info("listening", "addr", s.Addr, "db", s.DBPath, "app_url", s.AppURL, "version", version, "dev_build", api.DevBuild, "startup_ms", time.Since(started).Milliseconds())
-	select {
-	case err := <-errc:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-	case <-ctx.Done():
-		log.Info("shutting down")
-		// One deadline for the whole stop, so it fits inside the service manager's timeout.
-		deadline := time.Now().Add(ShutdownBudget)
-		exportDeadline = deadline
-		shutdown, cancel := context.WithDeadline(context.Background(), deadline)
-		defer cancel()
-		err := httpSrv.Shutdown(shutdown)
-		// Let the calendar and Luma workers finish (and record) what they are sending, within the budget.
-		if !srv.WaitBackgroundFor(time.Until(deadline)) {
-			log.Warn("calendar or Luma deliveries still running at shutdown; the next start resumes them")
-		}
-		return err
-	}
-	return nil
+	p := &process{http: httpSrv, deliveries: srv.WaitBackgroundFor, alerts: srv.Alerts().Stop, closeDB: db.Close, log: log}
+	return p.run(ctx, func(ctx context.Context) {
+		startJobs(ctx, p, s, db, srv)
+		log.Info("listening", "addr", s.Addr, "db", s.DBPath, "app_url", s.AppURL, "version", version, "dev_build", api.DevBuild, "startup_ms", time.Since(started).Milliseconds())
+	}, httpSrv.ListenAndServe)
 }
-
-// ShutdownBudget is the most serve spends stopping after SIGTERM: draining HTTP requests,
-// then waiting for the calendar and Drive export workers. The service manager must allow more, with room
-// for db.Close: deploy/dashboard.service TimeoutStopSec and
-// deploy/compose.cloudflare.yml stop_grace_period (checked by TestStopTimeoutsExceedShutdownBudget).
-const ShutdownBudget = 15 * time.Second
 
 // A connected account without a selected root is configuration state, not an
 // operational export failure. The API owns that error; the worker sees a skip.

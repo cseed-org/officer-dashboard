@@ -602,7 +602,7 @@ func TestTheWorkerRetriesARevokeAtItsOwnTime(t *testing.T) {
 			e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			e.svc.Start(ctx)
+			go e.svc.Run(ctx)
 			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 				if sameSet(e.fake.Revoked(), "priya@example.org") {
 					return
