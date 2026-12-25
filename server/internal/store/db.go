@@ -150,6 +150,12 @@ func Open(path string) (*DB, error) {
 // Close checkpoints the WAL and closes both pools.
 func (d *DB) Close() {
 	_, _ = d.W.Exec(`PRAGMA optimize`)
+	d.CloseNow()
+}
+
+// CloseNow closes both pools without waiting for a write that still runs, as Close would: that
+// write keeps its connection until it ends.
+func (d *DB) CloseNow() {
 	d.CloseReadOnly()
 	_ = d.W.Close()
 }

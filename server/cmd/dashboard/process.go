@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -25,9 +26,14 @@ type process struct {
 	// deliveries waits at most this long for the work the API server started itself, and reports
 	// whether it finished (api.Server.WaitBackgroundFor).
 	deliveries func(time.Duration) bool
-	closeDB    func()
-	log        *slog.Logger
-	jobs       []job
+	// alerts ends the alert retries and waits the same way (notify.Alerter.Stop).
+	alerts func(time.Duration) bool
+	db     interface {
+		Close()
+		CloseNow() // doesn't wait for a write that still runs
+	}
+	log  *slog.Logger
+	jobs []job
 }
 
 type job struct {
@@ -69,13 +75,13 @@ func (p *process) run(ctx context.Context, startJobs func(context.Context), list
 
 // stop finishes what is under way and closes the database last. One deadline covers the whole wait, so
 // it fits inside the service manager's timeout. The order matters: a request can still queue a
-// delivery, and so can a job. It returns the error of draining HTTP.
+// delivery, and so can a job, and each of them can raise an alert. It returns the error of draining HTTP.
 func (p *process) stop() error {
-	defer p.closeDB()
 	deadline := time.Now().Add(ShutdownBudget)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	err := p.http.Shutdown(ctx) // also closes the live streams (RegisterOnShutdown)
+	finished := !errors.Is(err, context.DeadlineExceeded)
 	for _, j := range p.jobs {
 		select {
 		case <-j.done:
@@ -85,11 +91,24 @@ func (p *process) stop() error {
 		select {
 		case <-j.done:
 		case <-ctx.Done():
+			finished = false
 			p.log.Warn("job still running at shutdown", "job", j.name)
 		}
 	}
-	if !p.deliveries(time.Until(deadline)) {
+	if !finished {
+		// No time is left, and what still runs may queue more: a WaitGroup must not be waited on then.
+		p.log.Warn("not waiting for background work or deliveries; the next start resumes what was saved")
+	} else if !p.deliveries(time.Until(deadline)) {
+		finished = false
 		p.log.Warn("background work or deliveries still running at shutdown; the next start resumes what was saved")
+	}
+	if !p.alerts(time.Until(deadline)) {
+		finished = false
+	}
+	if finished {
+		p.db.Close()
+	} else {
+		p.db.CloseNow()
 	}
 	return err
 }

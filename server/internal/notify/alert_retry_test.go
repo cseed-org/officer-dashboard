@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -88,4 +89,93 @@ func TestAnAlertIsGivenUpAfterAFewTries(t *testing.T) {
 			t.Error("a new webhook got an old alert")
 		}
 	})
+}
+
+// Stopping cancels the next try, waits for one that runs, and logs every alert it drops.
+func TestStopEndsTheRetries(t *testing.T) {
+	for name, tc := range map[string]struct {
+		during  bool // stop while a retry is being sent
+		answers bool // and Discord answers within the time given
+		status  int
+		want    []string
+	}{
+		"between tries":         {want: []string{"given up: the server is stopping\" key=one", "given up: the server is stopping\" key=two"}},
+		"during one, sent":      {during: true, answers: true, status: 200, want: []string{"given up: the server is stopping\" key=two"}},
+		"during one, refused":   {during: true, answers: true, status: 500, want: []string{"\"ops alert given up\" key=one", "\"ops alert given up\" key=two"}},
+		"during one, no answer": {during: true, status: 500, want: []string{"not confirmed before the server stopped\" key=one", "not confirmed before the server stopped\" key=two"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				var mu sync.Mutex
+				posts, status := 0, 500
+				var answer chan struct{} // nil: Discord answers at once
+				set := func(s int, a chan struct{}) {
+					mu.Lock()
+					defer mu.Unlock()
+					status, answer = s, a
+				}
+				sent := func() int {
+					mu.Lock()
+					defer mu.Unlock()
+					return posts
+				}
+				a := NewAlerter("https://discord.test/hook", slog.New(slog.NewTextHandler(&logs, nil)))
+				a.HTTP = &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+					mu.Lock()
+					posts++
+					code, wait := status, answer
+					mu.Unlock()
+					if wait != nil {
+						<-wait
+					}
+					return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"id":"1"}`)), Header: http.Header{}}, nil
+				})}
+				a.Alert(context.Background(), "one", "first")
+				a.Alert(context.Background(), "two", "second")
+				held := make(chan struct{})
+				if tc.during {
+					set(tc.status, held)
+					time.Sleep(retryEvery)
+					synctest.Wait()
+				}
+				ended := make(chan bool, 1)
+				go func() { ended <- a.Stop(10 * time.Second) }()
+				synctest.Wait()
+				if tc.during {
+					if len(ended) != 0 {
+						t.Fatal("Stop did not wait for the retry")
+					}
+					if tc.answers {
+						close(held)
+					}
+				}
+				if got := <-ended; got != (!tc.during || tc.answers) {
+					t.Errorf("Stop reported %v", got)
+				}
+				for _, want := range tc.want {
+					if strings.Count(logs.String(), want) != 1 {
+						t.Errorf("the log lacks %s:\n%s", want, logs.String())
+					}
+				}
+				if tc.during && !tc.answers {
+					close(held)
+				}
+				synctest.Wait()
+				before := sent()
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				if n := sent() - before; n != 0 {
+					t.Errorf("sent %d more after the stop", n)
+				}
+				// One raised later is tried once, and logged when Discord refuses it.
+				set(500, nil)
+				a.Alert(context.Background(), "three", "third")
+				time.Sleep(time.Hour)
+				if n := sent() - before; n != 1 || !strings.Contains(logs.String(), "given up: the server is stopping\" key=three") {
+					t.Errorf("an alert after the stop: %d posts\n%s", n, logs.String())
+				}
+			})
+		})
+	}
 }
