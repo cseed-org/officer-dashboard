@@ -271,11 +271,7 @@ func (c *Ctx) requestCreate() error {
 			return err
 		}
 		created = &r
-		cat, err := loadCatalog(ctx, w, true)
-		if err != nil {
-			return err
-		}
-		detail, err = requestDetail(ctx, w, cat, &r, u, c.S.cfg.Tolerance)
+		detail, err = c.savedRequest(w, &r)
 		return err
 	})
 	if err != nil {
@@ -370,11 +366,7 @@ func (c *Ctx) requestUpdate() error {
 		if err := c.audit(ctx, w, "request.updated", "purchase_request", r.ID, before, requestSnapshot(&next)); err != nil {
 			return err
 		}
-		cat, err := loadCatalog(ctx, w, true)
-		if err != nil {
-			return err
-		}
-		detail, err = requestDetail(ctx, w, cat, &next, u, c.S.cfg.Tolerance)
+		detail, err = c.savedRequest(w, &next)
 		return err
 	})
 	if err != nil {
@@ -959,11 +951,7 @@ func (c *Ctx) lifecycle(action string) error {
 			return err
 		}
 		after = updated
-		cat, err := loadCatalog(ctx, w, true)
-		if err != nil {
-			return err
-		}
-		detail, err = requestDetail(ctx, w, cat, updated, u, c.S.cfg.Tolerance)
+		detail, err = c.savedRequest(w, updated)
 		return err
 	})
 	if err != nil {
