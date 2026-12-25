@@ -85,12 +85,12 @@ func movedCounts(l *store.MergeLocal) map[string]int {
 	return out
 }
 
-// moveBack is the dashboard's side of the undo, with these rows of D1.
-func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, extra json.RawMessage, forms []cloudflare.Submission) ([]store.MergeStay, error) {
+// moveBack is the dashboard's side of the undo, with these two rows of D1 and the rest of back.
+func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, extra json.RawMessage, back store.MergeBack) ([]store.MergeStay, error) {
 	if m.Moved == nil {
 		return nil, errors.New("the merge has no record of what it moved in the dashboard")
 	}
-	back := store.MergeBack{Submissions: forms, Moved: *m.Moved}
+	back.Moved = *m.Moved
 	var errs [3]error
 	back.Merged, errs[0] = personOf(m.Plan.Last().Kept)
 	back.Kept, errs[1] = personOf(kept)
@@ -101,7 +101,7 @@ func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, 
 	return q.MoveBack(ctx, back)
 }
 
-// tryBack is what the undo that is planned will leave with the kept member. It refuses as tryMove.
+// tryBack is what the undo that is planned can't put back as it was. It refuses as tryMove.
 func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (stays []store.MergeStay, err error) {
 	forms, err := formsOf(undo.Submissions)
 	if err != nil {
@@ -114,12 +114,12 @@ func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cl
 		}
 	}
 	err = q.Trial(ctx, func() (err error) {
-		stays, err = moveBack(ctx, q, m, undo.Last().Kept, undo.Last().Extra, forms)
+		stays, err = moveBack(ctx, q, m, undo.Last().Kept, undo.Last().Extra, store.MergeBack{Submissions: forms, Now: m.StartedAt})
 		return err
 	})
 	switch {
 	case errors.Is(err, store.ErrMergeEdited):
-		return nil, refuse("The potential alum mark was changed since the merge. Undo never overwrites that.")
+		return nil, &MergeRefused{Reason: "The potential alum mark was changed since the merge. Undo never overwrites that, so this merge can't be undone any more.", AlumMark: true}
 	case errors.Is(err, store.ErrMergeAffects):
 		return nil, refuse("The undo would change whose an email address, an event visit or an officer account is for somebody else, or put an officer's link in doubt. Nothing was changed.")
 	}

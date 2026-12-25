@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,16 +27,23 @@ type MergeBack struct {
 	Merged, Kept, Extra cloudflare.Person
 	// Submissions are all of both, each with its owner.
 	Submissions []cloudflare.Submission
+	By          *string // who asked for it, for the log; nil when nobody did just now
+	Now         int64
+	// Made: D1 has the undo already. An address that it now has on two records is nobody's, as
+	// after any sync, also when it was somebody else's in the meantime.
+	Made bool
 	// Moved is what MoveMerged returned.
 	Moved MergeLocal
 }
 
-// MergeStay is something the undo leaves with the kept member: a row of a section of MergeLocal. A
-// key can have an address in it, so never log it.
+// MergeStay is something the undo doesn't put back as it was: a row of a section of MergeLocal. It
+// stays with the kept member, but for ToExtra. A key can have an address in it, so never log it.
 type MergeStay struct {
 	Section, Key string
 	// Unclear: a visit that can't be shown to be one member's. Otherwise somebody changed the row.
 	Unclear bool
+	// ToExtra: an unclear visit that goes to the extra member, who has its address after the undo.
+	ToExtra bool
 }
 
 type mergeBack struct {
@@ -45,8 +53,8 @@ type mergeBack struct {
 	stays []MergeStay
 }
 
-// MoveBack gives each member back what was theirs, and returns what stays with the kept one. The
-// caller has the write transaction.
+// MoveBack gives each member back what was theirs, and returns what it couldn't, sorted. The caller
+// has the write transaction.
 func (q *Queries) MoveBack(ctx context.Context, m MergeBack) ([]MergeStay, error) {
 	b := &mergeBack{Queries: q, MergeBack: m}
 	both := jsonList([]string{m.Kept.ID, m.Extra.ID})
@@ -79,14 +87,45 @@ func (q *Queries) MoveBack(ctx context.Context, m MergeBack) ([]MergeStay, error
 			return nil, err
 		}
 	}
+	slices.SortFunc(b.stays, func(x, y MergeStay) int {
+		return cmp.Or(cmp.Compare(x.Section, y.Section), cmp.Compare(x.Key, y.Key))
+	})
+	if m.Made {
+		if err := b.allowTies(ctx, both, owners); err != nil {
+			return nil, err
+		}
+	}
 	ours := []string{m.Kept.ID, m.Extra.ID, ""}
 	return b.stays, q.checkOwners(ctx, both, owners, func(from, to string) bool {
 		return from == to || slices.Contains(ours[:2], from) && slices.Contains(ours, to) || from == "" && slices.Contains(ours, to)
 	}, nil)
 }
 
+// allowTies takes out of what was somebody else's the addresses that are nobody's now because one
+// of the two members has them too, and the officer accounts that were theirs by such an address.
+func (b *mergeBack) allowTies(ctx context.Context, both string, was mergeOwned) error {
+	is, err := b.mergeOwners(ctx, both)
+	if err != nil {
+		return err
+	}
+	tied := slices.DeleteFunc(memberKeys(b.Kept, b.Extra), func(e string) bool { return was.emails[e] == "" || is.emails[e] != "" })
+	accounts, err := b.texts(ctx, `SELECT user_id FROM officer_address WHERE email IN (SELECT value FROM json_each(?))`, jsonList(tied))
+	if err != nil {
+		return err
+	}
+	for _, e := range tied {
+		delete(was.emails, e)
+	}
+	for _, id := range accounts {
+		if is.officers[id] == "" {
+			delete(was.officers, id)
+		}
+	}
+	return nil
+}
+
 func (b *mergeBack) stay(section, key string, unclear bool) {
-	b.stays = append(b.stays, MergeStay{section, key, unclear})
+	b.stays = append(b.stays, MergeStay{Section: section, Key: key, Unclear: unclear})
 }
 
 func sameJSON(a, b json.RawMessage) bool {
@@ -193,8 +232,37 @@ func (b *mergeBack) rows(ctx context.Context) error {
 	})
 }
 
+// forgiveSyncs takes a question about a guest as untouched when only a sync changed it: it closes one
+// that has no reason any more, and drops the guest once they have no visits.
+func (b *mergeBack) forgiveSyncs() error {
+	s, _, err := b.Moved.Section("reviews")
+	if err != nil {
+		return err
+	}
+	for id, made := range s.Intended {
+		var was, is map[string]any
+		if isNull(made) || b.now["reviews"][id] == nil {
+			continue
+		}
+		if err := errors.Join(json.Unmarshal(made, &was), json.Unmarshal(b.now["reviews"][id], &is)); err != nil {
+			return err
+		}
+		is["attendee"] = was["attendee"]
+		if was["status"] == "pending" && is["status"] == "superseded" && is["by"] == nil {
+			is["status"], is["at"] = was["status"], was["at"]
+		}
+		if reflect.DeepEqual(was, is) {
+			b.now["reviews"][id] = made
+		}
+	}
+	return nil
+}
+
 // answers puts back the questions about guests, once the guests are there again, and Luma's list.
 func (b *mergeBack) answers(ctx context.Context) error {
+	if err := b.forgiveSyncs(); err != nil {
+		return err
+	}
 	if err := b.put(ctx, "reviews", `UPDATE OR IGNORE match_reviews SET candidate_person_id=json_extract(?2,'$.member'),attendee_id=(SELECT id FROM attendees WHERE id=json_extract(?2,'$.attendee')),
 	 status=json_extract(?2,'$.status'),decided_by=(SELECT id FROM users WHERE id=json_extract(?2,'$.by')),decided_at=json_extract(?2,'$.at') WHERE id=?1`,
 		`INSERT OR IGNORE INTO match_reviews(id,attendee_id,email,guest_name,candidate_person_id,reason,status,decided_by,decided_at,batch_id,created_at)

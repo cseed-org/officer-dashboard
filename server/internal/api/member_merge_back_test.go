@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"officerdashboard/internal/cfsync"
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 )
 
@@ -49,7 +50,7 @@ func TestMergeUndoMovesBack(t *testing.T) {
 	if l.state() != store.MergeMerged || l.member(extraID) != 0 || l.scalar(`SELECT group_concat(id||member_id) FROM event_guests`) != before {
 		t.Fatal("looking changed something")
 	}
-	if err := l.undo(); err != nil {
+	if err := l.undoAs(cfsync.UndoRequest{ID: l.merges()[0].ID, By: "user-leadership", Seen: stays}); err != nil {
 		t.Fatal(err)
 	}
 	if l.state() != "" || l.member(extraID) != 1 || l.scalar(`SELECT member_id FROM event_guests WHERE id='g-1'`) != any(extraID) || l.scalar(`SELECT person_id FROM member_emails WHERE email='a1@mail.example'`) != any(keptID) {
@@ -97,10 +98,78 @@ func TestMergeUndoRefusesBeforeD1(t *testing.T) {
 			if err := l.undo(); !errors.As(err, &refused) || strings.Contains(err.Error(), "example") {
 				t.Fatalf("%v", err)
 			}
+			if refused.AlumMark != (name == "the alum mark was edited") {
+				t.Errorf("about an alum mark: %v", refused.AlumMark)
+			}
 			if l.d1.dump() != before || l.state() != store.MergeMerged || l.member(extraID) != 0 {
 				t.Fatalf("state %q, D1 has\n%s", l.state(), l.d1.dump())
 			}
 		})
+	}
+}
+
+// What the officer saw, and what the caller checks, hold in the transaction that saves it.
+func TestMergeIsWhatWasAgreedTo(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, mergeKinds[0])
+	l.visit("g-1", "vale@cs.example", extraID)
+	before, no := l.d1.dump(), errors.New("no")
+	r := l.request()
+	r.Agreed = func(q *store.Queries, plan cloudflare.MergePlan, local store.MergeLocal) error {
+		if _, err := q.Member(t.Context(), extraID); err != nil || len(plan.States) < 2 || local.Sections["guests"].Intended["g-1"] == nil {
+			t.Errorf("%v, %d states, moves %v", err, len(plan.States), local.Sections["guests"])
+		}
+		return no
+	}
+	merge := func() error {
+		return l.locked(func(s *cfsync.Service) error { _, err := s.Merge(t.Context(), r); return err })
+	}
+	if err := merge(); err != no || l.state() != "" || l.d1.dump() != before {
+		t.Fatalf("%v, state %q", err, l.state())
+	}
+	r.Agreed = func(*store.Queries, cloudflare.MergePlan, store.MergeLocal) error { return nil }
+	if err := merge(); err != nil {
+		t.Fatal(err)
+	}
+	merged := l.d1.dump()
+	seen, err := l.leaves()
+	if err != nil || len(seen) != 0 {
+		t.Fatalf("%v %v", seen, err)
+	}
+	undo := cfsync.UndoRequest{ID: l.merges()[0].ID, By: "user-leadership", Seen: seen, Agreed: func(*store.Queries) error { return no }}
+	if err := l.undoAs(undo); err != no {
+		t.Fatalf("%v", err)
+	}
+	// A guest moves to the kept member's address after the officer looked.
+	l.exec(`UPDATE event_guests SET email='rowan@home.example' WHERE id='g-1'`)
+	undo.Agreed = nil
+	var refused *cfsync.MergeRefused
+	if err := l.undoAs(undo); !errors.As(err, &refused) || l.d1.dump() != merged || l.state() != store.MergeMerged {
+		t.Fatalf("%v, state %q", err, l.state())
+	}
+	if undo.Seen, err = l.leaves(); err != nil || len(undo.Seen) != 1 {
+		t.Fatalf("%v %v", undo.Seen, err)
+	}
+	if err := l.undoAs(undo); err != nil || l.member(extraID) != 1 {
+		t.Fatal(err)
+	}
+}
+
+// Between D1's undo and the dashboard's, a sync brought somebody with one of their addresses.
+func TestMergeUndoFinishesDespiteATie(t *testing.T) {
+	t.Parallel()
+	l := mergedLab(t)
+	l.once(func(w http.ResponseWriter, body string) {
+		l.d1.later(body)
+		l.exec(`INSERT INTO members_mirror SELECT 'm-new',first_name,last_name,'new@uw.example',major,grad_year,campus,join_date,has_been_officer,json_set(record_json,'$.person_id','m-new','$.uw_email','new@uw.example','$.personal_email',NULL,'$.cs_email','vale@cs.example') FROM members_mirror WHERE person_id='m-rowan'`)
+		dropD1(w, body)
+	})
+	if err := l.undo(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) && err != nil {
+		t.Fatal(err)
+	}
+	l.settle()
+	if l.state() != "" || l.member(extraID) != 1 || l.scalar(`SELECT count(*) FROM member_email WHERE email='vale@cs.example'`) != int64(0) {
+		t.Fatalf("state %q, %d extra", l.state(), l.member(extraID))
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 // Taking back a merge: whatever nobody touched is as it was, and what somebody changed since stays.
 
 func (l *moveLab) back(moved MergeLocal) MergeBack {
-	b := MergeBack{Merged: l.move.Kept, Kept: l.move.WasKept, Extra: l.move.WasExtra, Moved: moved}
+	b := MergeBack{By: l.move.By, Now: 7000, Merged: l.move.Kept, Kept: l.move.WasKept, Extra: l.move.WasExtra, Moved: moved}
 	for _, row := range l.rows(`SELECT submission_id, person_id, payload_json, received_at FROM members_submissions_mirror WHERE person_id IN ('m-kept','m-extra')`) {
 		f := strings.Split(row, "|")
 		s := cloudflare.Submission{ID: f[0], PersonID: f[1], Payload: f[2], ReceivedAt: f[3]}
@@ -38,7 +38,7 @@ func (l *moveLab) undone(moved MergeLocal) []MergeStay {
 		l.t.Fatalf("the trial left something:\n%s\nwas\n%s", after, before)
 	}
 	l.write(func(q *Queries) (err error) { stays, err = q.MoveBack(l.ctx, b); return err })
-	if len(tried) != len(stays) {
+	if !slices.Equal(tried, stays) {
 		l.t.Errorf("the trial said %v, and it was %v", tried, stays)
 	}
 	return stays
@@ -60,7 +60,7 @@ func (l *moveLab) stayed(stays []MergeStay, want ...string) {
 	l.t.Helper()
 	got := []string{}
 	for _, s := range stays {
-		got = append(got, s.Section+map[bool]string{true: "?"}[s.Unclear])
+		got = append(got, s.Section+map[bool]string{true: "?"}[s.Unclear]+map[bool]string{true: ">"}[s.ToExtra])
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -160,7 +160,23 @@ func TestMergeUndoSplitsVisits(t *testing.T) {
 		"the kept member's own guest has the other's address now": {
 			before: func(l *moveLab) { l.attach("ev-1", guest("rowan@uw.example", "", "g-1", 50)) },
 			since:  func(l *moveLab) { l.attach("ev-1", guest("vale@uw.example", "", "g-1", 50)) },
-			want:   []string{"ev-1|vale@uw.example|m-kept|50"}, stays: []string{"guests?"},
+			want:   []string{"ev-1|vale@uw.example|m-extra|50"}, stays: []string{"guests?>"},
+		},
+		"the other's guest has the kept member's address now": {
+			before: func(l *moveLab) { l.attach("ev-1", guest("vale@uw.example", "", "g-1", 50)) },
+			since:  func(l *moveLab) { l.exec(`UPDATE event_guests SET email='rowan@uw.example'`) },
+			want:   []string{"ev-1|rowan@uw.example|m-kept|50"}, stays: []string{"guests?"},
+		},
+		"two registrations became one under the other's address": {
+			before: func(l *moveLab) {
+				l.attach("ev-1", guest("rowan@uw.example", "", "g-1", 0))
+				l.attach("ev-1", guest("vale@uw.example", "", "g-2", 60))
+			},
+			since: func(l *moveLab) {
+				l.exec(`DELETE FROM event_guest_addresses`)
+				l.exec(`UPDATE event_guests SET email='vale@uw.example', luma_guest_id='g-1'`)
+			},
+			want: []string{"ev-1|vale@uw.example|m-extra|60"}, stays: []string{"guests?>"},
 		},
 		"the other's guest has a new address now": {
 			before: func(l *moveLab) { l.attach("ev-1", guest("vale@uw.example", "", "g-1", 50)) },
@@ -193,6 +209,8 @@ func TestMergeUndoSplitsVisits(t *testing.T) {
 			c.since(l)
 			l.stayed(l.undone(moved), c.stays...)
 			l.want("visits", c.want, all)
+			l.merge()
+			l.want("visits after a sync", c.want, all)
 		})
 	}
 }
@@ -213,6 +231,11 @@ func TestMergeUndoKeepsLaterDecisions(t *testing.T) {
 			`SELECT candidate_person_id, status FROM match_reviews`, []string{"m-kept|rejected"}, []string{"reviews"}},
 		"an answer about duplicates was taken back": {`INSERT INTO duplicate_dismissals VALUES('d','members','m-extra','m-third','name',NULL,1)`, `DELETE FROM duplicate_dismissals`,
 			`SELECT id FROM duplicate_dismissals`, []string{}, []string{"dismissals"}},
+		// A sync decides nothing for a person.
+		"a sync closed a question": {`INSERT INTO match_reviews(id,email,guest_name,candidate_person_id,created_at) VALUES('r','x@mail.example','G','m-extra',1)`, `UPDATE match_reviews SET status='superseded',decided_at=9`,
+			`SELECT candidate_person_id, status, decided_at FROM match_reviews`, []string{"m-extra|pending|-"}, nil},
+		"the guest of a Not them is gone": {`INSERT INTO attendees(id,email,first_seen_at,created_at) VALUES('a-x','x@mail.example',1,1); INSERT INTO match_reviews(id,attendee_id,email,guest_name,candidate_person_id,status,decided_by,created_at) VALUES('r','a-x','x@mail.example','G','m-extra','rejected','u-priya',1)`, `DELETE FROM attendees`,
+			`SELECT candidate_person_id, status, attendee_id FROM match_reviews`, []string{"m-extra|rejected|-"}, nil},
 		"the same answer was given again": {`INSERT INTO duplicate_dismissals VALUES('d','members','m-extra','m-kept','name',NULL,1)`, `INSERT INTO duplicate_dismissals VALUES('later','members','m-extra','m-kept','name',NULL,9)`,
 			`SELECT id FROM duplicate_dismissals`, []string{"later"}, []string{"dismissals"}},
 		"an alum mark that wasn't there before": {``, `INSERT INTO member_flags VALUES('m-kept',5,NULL,'new',NULL)`,
@@ -354,4 +377,63 @@ func TestMergeUndoSplitsOneRowInThree(t *testing.T) {
 	l.stayed(l.undone(moved))
 	l.want("rows", before, all)
 	l.want("registrations", parts, `SELECT * FROM event_guest_addresses ORDER BY email`)
+}
+
+// A guest with the address both records have becomes the kept member, and comes back: also one the
+// merge took only in part, because another visit under that address is known to be somebody else's.
+func TestMergeUndoGivesGuestsBack(t *testing.T) {
+	t.Parallel()
+	for _, partly := range []bool{false, true} {
+		l := newMoveLab(t)
+		l.attach("ev-2", guest("shared@home.example", "", "g-2", 50))
+		if partly {
+			l.attach("ev-1", guest("shared@home.example", "Wren Else", "g-1", 60))
+			l.exec(`INSERT INTO guests_apart SELECT id FROM event_guests WHERE event_id='ev-1'`)
+		}
+		const all = `SELECT id, member_id, attendee_id, checked_in_at FROM event_guests ORDER BY event_id`
+		before := l.rows(all)
+		moved := l.moved()
+		l.want("claimed", []string{"m-kept"}, `SELECT member_id FROM event_guests WHERE event_id='ev-2'`)
+		if n := len(l.merges("m-kept")); n != 1 {
+			t.Fatalf("%d guests are listed as made part of the member", n)
+		}
+		l.stayed(l.undone(moved))
+		l.want("visits", before, all)
+		l.merge()
+		l.want("visits after a sync", before, all)
+		if list := l.merges("m-kept"); len(list) != 0 {
+			t.Errorf("partly %v: still listed as made part of the member: %+v", partly, list)
+		}
+		l.want("the log", []string{"u-priya|1|1|0"}, `SELECT u.actor_user_id, json_extract(u.before_json,'$.mergeId')=m.id, json_array_length(u.after_json,'$.eventIds'), instr(u.before_json||u.after_json,'example')
+		 FROM audit_log u, audit_log m WHERE u.action='attendee.unmerged' AND m.action='attendee.merged'`)
+	}
+}
+
+// Once D1 has undone it, an address that is on two records there is nobody's, whoever had it since.
+func TestMergeUndoAcceptsWhatD1Made(t *testing.T) {
+	t.Parallel()
+	l := newMoveLab(t)
+	l.exec(`INSERT INTO member_emails VALUES('vale@cs.example','m-extra',NULL,1)`)
+	moved := l.moved()
+	l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", "vale@cs.example", "", "2026-12-01")
+	l.officer("u-new")
+	l.exec(`UPDATE users SET personal_email='vale@cs.example' WHERE id='u-new'`)
+	l.exec(`DELETE FROM member_emails`)
+	l.notUndone(moved, ErrMergeAffects)
+	made := l.back(moved)
+	made.Made = true
+	l.write(func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err })
+	l.want("owners", []string{"m-extra", "m-new"}, `SELECT person_id FROM members_mirror WHERE person_id IN ('m-extra','m-new') ORDER BY 1`)
+	l.want("the address", []string{}, `SELECT person_id FROM member_email WHERE email='vale@cs.example'`)
+	// Anything else of a third member still counts.
+	l = newMoveLab(t)
+	l.officer("u-a")
+	l.exec(`UPDATE users SET personal_email='vale@cs.example' WHERE id='u-a'`)
+	moved = l.moved()
+	l.link("u-a", "m-kept")
+	made = l.back(moved)
+	made.Made = true
+	if err := l.db.Write(l.ctx, func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err }); !errors.Is(err, ErrMergeAffects) {
+		t.Errorf("a link in doubt: %v", err)
+	}
 }

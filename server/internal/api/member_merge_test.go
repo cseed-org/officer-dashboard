@@ -140,7 +140,12 @@ func (l *mergeLab) undo() error {
 	if len(rows) != 1 {
 		l.t.Fatalf("%d merges to undo", len(rows))
 	}
-	return l.locked(func(s *cfsync.Service) error { return s.UndoMerge(l.t.Context(), rows[0].ID, "user-leadership") })
+	return l.undoAs(cfsync.UndoRequest{ID: rows[0].ID, By: "user-leadership"})
+}
+
+func (l *mergeLab) undoAs(r cfsync.UndoRequest) error {
+	l.t.Helper()
+	return l.locked(func(s *cfsync.Service) error { return s.UndoMerge(l.t.Context(), r) })
 }
 
 func (l *mergeLab) merges() []store.MemberMerge {
