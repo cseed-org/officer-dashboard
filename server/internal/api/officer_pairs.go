@@ -125,6 +125,19 @@ type officerReviewDTO struct {
 	Member *linkedPersonDTO `json:"member"`
 }
 
+// reviewLink adds the paused link, and its member while they are one.
+func (c *Ctx) reviewLink(ctx context.Context, q *store.Queries, d *officerReviewDTO, l *store.OfficerLink) (err error) {
+	m, err := q.Member(ctx, l.MemberID)
+	if err == nil {
+		who := linkedPerson(m)
+		d.Member = &who
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	d.Link, err = c.officerLinkDTO(ctx, q, l)
+	return err
+}
+
 // officerLinksList is what only a correction, or a new decision, settles.
 func (c *Ctx) officerLinksList() error {
 	if err := c.linkAccess(c.S.db.Read()); err != nil {
@@ -176,15 +189,7 @@ func (c *Ctx) officerLinksList() error {
 				conflicts = append(conflicts, d)
 				continue
 			}
-			m, err := q.Member(ctx, l.MemberID)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
-			}
-			if err == nil {
-				who := linkedPerson(m)
-				d.Member = &who
-			}
-			if d.Link, err = c.officerLinkDTO(ctx, q, &l); err != nil {
+			if err := c.reviewLink(ctx, q, &d, &l); err != nil {
 				return err
 			}
 			paused = append(paused, d)
