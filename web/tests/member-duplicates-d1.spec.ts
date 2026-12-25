@@ -1,0 +1,154 @@
+import { expect, test, type Page } from '@playwright/test';
+import { devLogin, devLoginOwner, overflow } from './helpers';
+import type { fakeD1 } from './fake-d1';
+import { noDuplicates } from './person-fixture';
+
+/**
+ * Members → Needs review → Possible duplicates, against the real server. Only Cloudflare D1 is a
+ * stand-in, with a made-up pair of each kind. Runs with compose.e2e-d1.yaml, and skips itself anywhere else.
+ */
+const port = Number(process.env.E2E_FAKE_D1);
+test.skip(!port, 'needs the server from compose.e2e-d1.yaml');
+
+let d1: Awaited<ReturnType<typeof fakeD1>>;
+test.beforeEach(async () => {
+  d1 = await (await import('./fake-d1')).fakeD1(port);
+});
+test.afterEach(() => d1?.close());
+
+/** Reads D1. The stand-in has no analytics, so the answer is 502 although D1 was read. */
+const sync = (page: Page) => page.evaluate(async () => void (await fetch('/api/cloudflare/sync', { method: 'POST' })));
+
+/** A pair of each kind, the strongest first, and somebody who is nobody's double. Returns the IDs' stamp. */
+function pairs(project: string) {
+  const s = `${project}${Date.now().toString(36)}`;
+  const add = (id: string, first_name: string, last_name: string, join_date: string, more: Record<string, string>) => d1.save(`${id}-${s}`, { first_name, last_name, join_date, ...more });
+  add('rowan-1', 'Rowan', 'Sampleton', '2025-10-03', { uw_email: 'rowan-sample@uw.edu', cs_email: 'rowan@cs.example.com' });
+  add('rowan-2', 'Rowan', 'Sampleton-Reyes', '2026-11-20', { uw_email: 'Rowan-Sample@u.washington.edu' });
+  add('dev-1', 'Devraj', 'Placeholder', '2025-10-09', { uw_email: 'devraj-sample@uw.edu', personal_email: 'dev.placeholder@example.com' });
+  add('dev-2', 'Dev', 'Placeholder', '2026-03-30', { personal_email: 'dev.placeholder@example.com' });
+  add('imogen-1', 'Imogen', 'Testerly', '2024-10-01', { uw_email: 'imogen-sample@uw.edu' });
+  add('imogen-2', 'Imogen', 'Testerly', '2026-11-14', { personal_email: 'i.testerly@example.com' });
+  add('theo-1', 'Theodora', 'Fakeworth', '2026-01-08', { preferred_name: 'Theo', uw_email: 'theo-sample@uw.edu' });
+  add('theo-2', 'Theo', 'Fakeworth', '2026-10-06', { personal_email: 'theo.f@example.com' });
+  add('casey-1', 'Casey', 'Examplesen', '2026-01-09', { uw_email: 'casey-sample@uw.edu' });
+  return s;
+}
+
+const review = (page: Page) => page.locator('[data-needs-review]');
+const rows = (page: Page) => page.locator('[data-duplicates] .guest-review-row');
+const not = (page: Page, names: string) => page.getByRole('button', { name: `Not the same person: ${names}` });
+
+test('any officer sees a pair of each kind, the strongest first, and can only open the profiles', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = pairs(info.project.name);
+  await sync(page);
+  await devLogin(page, 'officer');
+  await page.goto('/members');
+  await expect(review(page).getByRole('heading', { name: 'Needs review (4)' })).toBeVisible();
+  await expect(rows(page).locator('.badge')).toHaveText(['Same UW email', 'Same personal email', 'Same name, different emails', 'Same name, by the name they go by']);
+  await expect(rows(page).nth(0).getByRole('listitem')).toHaveText([
+    'Rowan Sampleton · rowan-sample@uw.edu · joined Oct 3, 2025',
+    'Rowan Sampleton-Reyes · Rowan-Sample@u.washington.edu · joined Nov 20, 2026',
+  ]);
+  await expect(rows(page).nth(1).getByRole('listitem').first()).toHaveText('Devraj Placeholder · dev.placeholder@example.com · joined Oct 9, 2025');
+  await expect(rows(page).nth(3).getByRole('listitem').first()).toHaveText('Theodora Fakeworth, goes by Theo · theo-sample@uw.edu · joined Jan 8, 2026');
+  await expect(rows(page).nth(0).getByRole('link')).toHaveCount(2);
+  await expect(rows(page).nth(0).getByRole('link', { name: 'Rowan Sampleton-Reyes' })).toHaveAttribute('href', `/members/rowan-2-${s}`);
+  await expect(review(page).getByRole('button')).toHaveCount(0);
+  await expect(review(page)).toContainText('Answering that they are different people needs the Edit officers permission.');
+  await expect(review(page)).not.toContainText(/merg|Casey/i);
+  expect(await overflow(page)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('duplicates-officer.png'), animations: 'disabled' });
+  await rows(page).nth(0).getByRole('link', { name: 'Rowan Sampleton-Reyes' }).click();
+  await expect(page.getByRole('heading', { name: 'Rowan Sampleton-Reyes' }).first()).toBeVisible();
+});
+
+test('"Not the same person" is remembered, until there is a stronger reason', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(review(page)).not.toContainText(/merg/i);
+  expect(await overflow(page)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('duplicates.png'), animations: 'disabled' });
+
+  const imogen = 'Imogen Testerly and Imogen Testerly';
+  await not(page, imogen).press('Enter');
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.locator('.toast')).toHaveText(`${imogen} stay two members. They are listed again only for a stronger reason.`);
+  await expect(review(page).getByRole('heading', { name: 'Needs review (3)' })).toBeVisible();
+  await expect(not(page, 'Theodora Fakeworth and Theo Fakeworth')).toBeFocused();
+  await sync(page);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(review(page)).not.toContainText('Imogen');
+
+  // One of them changes to the other's address at Cloudflare.
+  d1.save(`imogen-2-${s}`, { personal_email: 'imogen-sample@washington.edu' });
+  await sync(page);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page).filter({ hasText: imogen }).locator('.badge')).toHaveText('Same UW email');
+});
+
+test('a pair that changed since the officer saw it is not answered, but shown again', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  await expect(rows(page)).toHaveCount(4);
+  d1.save(`theo-2-${s}`, { personal_email: 'another.theo@example.com' });
+  await sync(page);
+  const names = 'Theodora Fakeworth and Theo Fakeworth';
+  await not(page, names).click();
+  await expect(review(page).getByRole('alert')).toContainText('One of these records changed since you saw it.');
+  await expect(rows(page).filter({ hasText: names })).toContainText('another.theo@example.com');
+  await not(page, names).click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(review(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('the duplicates and the other questions do not hide each other, and long lists have pages', async ({ page }) => {
+  const match = { id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', attendeeId: 'a-jordan', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } };
+  const pair = (n: number) => ({ reason: 'name', field: null, fingerprint: `f${n}`, people: ['a', 'b'].map((h) => ({ id: `m-${n}${h}`, name: `Pair ${n}`, preferredName: null, email: null, joinDate: '2026-01-02' })) });
+  let total = 11;
+  let broken = '';
+  const failure = { status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } };
+  await page.route('**/api/people/reviews', (route) => route.fulfill(broken === 'reviews' ? failure : { json: { matches: [match], holds: [] } }));
+  await page.route('**/api/people/duplicates?*', (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    const items = Array.from({ length: total }, (_, n) => pair(n + 1)).slice(offset, offset + 10);
+    return route.fulfill(broken === 'duplicates' ? failure : { json: { ...noDuplicates, items, total, offset, crowded: [{ reason: 'name', value: 'Sam Lee', members: 12 }] } });
+  });
+  await page.route('**/api/people/duplicates/dismiss', (route) => {
+    total--;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await devLoginOwner(page);
+  await page.goto('/members');
+  await expect(review(page).getByRole('heading', { name: 'Needs review (12)' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(10);
+  await expect(rows(page).first().locator('.badge')).toHaveText('Same name');
+  await expect(review(page)).toContainText('12 member records have the name “Sam Lee”. That is too many to list as pairs');
+  const pages = page.getByRole('navigation', { name: 'Possible duplicates pages' });
+  await expect(pages).toContainText('1–10 of 11');
+  await pages.getByRole('button', { name: 'Next' }).click();
+  await expect(rows(page)).toHaveCount(1);
+  // The only pair of the last page: back to the page before.
+  await not(page, 'Pair 11 and Pair 11').click();
+  await expect(rows(page)).toHaveCount(10);
+  await expect(pages).toHaveCount(0);
+
+  broken = 'duplicates';
+  await page.reload();
+  await expect(page.getByText("Couldn't load the possible duplicates")).toBeVisible();
+  await expect(review(page).getByRole('heading', { name: 'Needs review (1)' })).toBeVisible();
+  await expect(review(page)).toContainText('Is this Jordan Lee');
+  broken = 'reviews';
+  await page.reload();
+  await expect(page.getByText("Couldn't load the questions about guests and events")).toBeVisible();
+  await expect(review(page).getByRole('heading', { name: 'Needs review (10)' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(10);
+});

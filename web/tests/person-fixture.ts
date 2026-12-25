@@ -8,6 +8,9 @@ export const person = (id: string, first: string, more: object = {}) => ({
   agreed_to_membership_agreement: 1, has_been_cseed_officer: 0, ...more,
 });
 
+/** GET /api/people/duplicates when no two records look like one person. */
+export const noDuplicates = { items: [], total: 0, limit: 10, offset: 0, crowded: [] };
+
 const event = (id: string, name: string, day: string, term: string, more: Partial<PersonEvent> = {}): PersonEvent => ({
   id, name, startsAt: `${day}T18:00:00-08:00`, location: 'Maple Commons', term, cancelled: false, upcoming: false, rsvp: true, attended: true, hosted: false, noShow: false, beforeJoining: false, ...more,
 });
@@ -40,6 +43,7 @@ export const maya = (more: Partial<PersonProfile> = {}): PersonProfile => ({
 export async function directory(page: Page, items: Pick<ReturnType<typeof person>, 'person_id' | 'first_name' | 'last_name'>[], more: object = {}) {
   const queries: URLSearchParams[] = [];
   await page.route('**/api/people/reviews', (route) => route.fulfill({ json: { matches: [], holds: [] } }));
+  await page.route('**/api/people/duplicates?*', (route) => route.fulfill({ json: noDuplicates }));
   await page.route(/\/api\/members(\/|\?|$)/, (route) => {
     const url = new URL(route.request().url());
     const id = url.pathname.split('/')[3];
@@ -61,7 +65,7 @@ export async function directory(page: Page, items: Pick<ReturnType<typeof person
 
 /** Answers for profiles, by id. Change an entry to change what the next read says. */
 export async function profiles(page: Page, people: Record<string, PersonProfile>) {
-  await page.route(/\/api\/people\/(?!reviews|merges)[^/]+$/, (route) => {
+  await page.route(/\/api\/people\/(?!reviews|merges|duplicates)[^/]+$/, (route) => {
     const p = people[decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()!)];
     return p
       ? route.fulfill({ json: p })

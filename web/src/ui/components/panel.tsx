@@ -53,3 +53,17 @@ export function Failed({ children }: { children: ComponentChildren }) {
     </div>
   );
 }
+
+/** The answered buttons are gone: on to the next question, or the heading when it was the last. */
+export function focusNext(list: HTMLElement | null, answered: string) {
+  const heading = list?.closest('section, dialog')?.querySelector<HTMLElement>('[tabindex="-1"]');
+  // As they are now: the list may be read again, without the answered one, before the focus moves.
+  const rows = [...(list?.querySelectorAll<HTMLElement>('[data-match]') ?? [])];
+  const at = rows.findIndex((row) => row.dataset.match === answered);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!nowhere()) return;
+    const next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0))].filter((row) => row.isConnected).map((row) => row.querySelector<HTMLElement>('button:enabled')).find(Boolean);
+    const target = next ?? (heading?.isConnected ? heading : document.getElementById('main'));
+    target?.focus({ preventScroll: !next });
+  }));
+}

@@ -927,6 +927,17 @@ await call('personProfile',{who:officer,params:{id:member.person_id}});
 await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:503});
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
+// The same person twice: any officer sees the pair, and Edit officers says they are two people.
+const secondAda = {...member,person_id:'contract-twin',uw_email:'ada.member@uw.example'};
+db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES(?,?,?,?,?,0,?)').run(secondAda.person_id,secondAda.first_name,secondAda.last_name,secondAda.uw_email,secondAda.join_date,JSON.stringify(secondAda));
+const doubles = await call('duplicatesList',{who:officer});
+must(doubles.json.total === 1 && doubles.json.items[0].reason === 'name', 'two records with one name are listed', doubles.json);
+const apart = {personIds:doubles.json.items[0].people.map((p) => p.id),fingerprint:doubles.json.items[0].fingerprint};
+await call('duplicateDismiss',{who:officer,body:apart,expect:403});
+await call('duplicateDismiss',{who:directorA,body:{...apart,fingerprint:'old'},expect:409});
+await call('duplicateDismiss',{who:directorA,body:apart});
+must((await call('duplicatesList',{who:officer})).json.total === 0, 'an answered pair is not listed again');
+db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_id);
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});

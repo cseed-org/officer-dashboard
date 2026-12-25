@@ -176,6 +176,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   analyticsEvents: { method: 'GET', path: '/api/analytics/events' },
   analyticsPeople: { method: 'GET', path: '/api/analytics/people' },
   peopleReviews: { method: 'GET', path: '/api/people/reviews' },
+  duplicatesList: { method: 'GET', path: '/api/people/duplicates' },
+  duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss' },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id' },
   personProfile: { method: 'GET', path: '/api/people/:id' },
   mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo' },

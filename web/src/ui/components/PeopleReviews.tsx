@@ -6,7 +6,8 @@ import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { type Question, useAsk } from './ask';
-import { nowhere } from './panel';
+import { DuplicateMembers, useDuplicates } from './DuplicateMembers';
+import { focusNext } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
 import './people-reviews.css';
 
@@ -176,19 +177,6 @@ export function HoldQuestion({ hold, onResolved, onSaving }: { hold: EventHold; 
   );
 }
 
-/** The answered buttons are gone: on to the next question, or the heading when it was the last. */
-function focusNext(list: HTMLElement | null, answered: string) {
-  const heading = list?.closest('section, dialog')?.querySelector<HTMLElement>('[tabindex="-1"]');
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (!nowhere()) return;
-    const rows = [...(list?.isConnected ? list.querySelectorAll<HTMLElement>('[data-match]') : [])];
-    const at = rows.findIndex((row) => row.dataset.match === answered);
-    const next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0))].map((row) => row.querySelector<HTMLElement>('button:enabled')).find(Boolean);
-    const target = next ?? (heading?.isConnected ? heading : document.getElementById('main'));
-    target?.focus({ preventScroll: !next });
-  }));
-}
-
 /** What arrived with this file: others that waited for the same answer. */
 export const waitingText = (w: NonNullable<CsvImportResponse['waiting']>) =>
   `${w.files === 1 ? 'A file that waited for this answer' : `${w.files} files that waited for this answer`} came in too: ${plural(w.guests, 'new guest')}.`;
@@ -200,14 +188,19 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
   return `Imported into ${into ? `“${into}”` : `a new event, “${h.name}”`}: ${r.created} new, ${r.updated} updated.${r.waiting ? ` ${waitingText(r.waiting)}` : ''}`;
 }
 
-/** Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. */
+/**
+ * Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. The
+ * possible duplicates load by themselves: when one of the two fails, the other still shows.
+ */
 export function NeedsReview({ version = 0 }: { version?: number }) {
   const state = useApi('peopleReviews');
+  const duplicates = useDuplicates();
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;
     seen.current = version;
     state.reload();
+    duplicates.reload();
   }, [version]);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
@@ -215,21 +208,41 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
     const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
   }, [toast]);
-  if (state.status === 'error') return <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load Needs review" />;
   // The last answer empties the list; what it did still shows.
   const said = toast && <p class="toast" role="status">{toast}</p>;
-  if (state.status !== 'ready' || !(state.data.matches.length + state.data.holds.length)) return <>{said}</>;
-  const { matches, holds } = state.data;
+  const failed = (
+    <>
+      {state.status === 'error' && <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load the questions about guests and events" />}
+      {duplicates.error !== null && <ErrorState error={duplicates.error} onRetry={duplicates.reload} title="Couldn't load the possible duplicates" />}
+    </>
+  );
+  const { matches, holds } = state.data ?? { matches: [], holds: [] };
+  const pairs = duplicates.data;
+  const count = matches.length + holds.length + (pairs?.total ?? 0);
+  if (!count && !pairs?.crowded.length) return <>{failed}{said}</>;
   const changed = (message: string) => {
     setToast(message);
     state.reload();
   };
   return (
     <>
+      {failed}
       <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
         <h2 id="needs-review-h" class="guest-review-title" tabIndex={-1}>
-          Needs review ({matches.length + holds.length})
+          Needs review{count > 0 && ` (${count})`}
         </h2>
+        {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
+          <DuplicateMembers
+            data={pairs}
+            loading={duplicates.loading}
+            onPage={duplicates.setOffset}
+            onStale={duplicates.reload}
+            onAnswered={(message) => {
+              setToast(message);
+              duplicates.reload();
+            }}
+          />
+        )}
         {holds.length > 0 && (
           <div class="guest-review-section">
             <h3>Is it the same event?</h3>

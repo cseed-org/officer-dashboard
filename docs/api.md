@@ -235,6 +235,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/orgcal/events/:id/rsvp` | officer | `OrgRSVPRequest` | `OkResponse` | invited officers, browser only |
 | GET | `/api/overview` | officer |  | `OverviewResponse` |  |
 | GET | `/api/people/:id` | officer |  | `PersonProfile` | a removed member needs `edit_officers` or `admin`, and refuses agents |
+| GET | `/api/people/duplicates` | officer | query `DuplicatesQuery` | `DuplicatesResponse` | browser only |
+| POST | `/api/people/duplicates/dismiss` | `edit_officers` | `DuplicateDismissRequest` | `OkResponse` | browser only |
 | POST | `/api/people/holds/:id` | officer | `EventHoldDecision` | `CsvImportResponse` |  |
 | POST | `/api/people/merges/:id/undo` | `edit_officers` |  | `MergeUndoneResponse` | agents refused |
 | GET | `/api/people/reviews` | officer |  | `PeopleReviewsResponse` |  |
@@ -907,6 +909,27 @@ passed on: the row is the new person's from then on, under the new name.
 
 A **potential alum** mark (`admin` only, with an optional note) works on current and removed members. Only
 `admin` sees it.
+
+### Possible duplicates
+
+`GET /api/people/duplicates` lists pairs of member records that may be one person, for any officer. Agents are
+refused, and `GET /api/people/reviews` doesn't mention them. `reason` is the strongest one that holds, and the
+strongest come first:
+
+| `reason` | The two records have |
+| --- | --- |
+| `uw_email` | one UW address in any case, or one NetID at `uw.edu`, `u.washington.edu` or `washington.edu` |
+| `email` | another address on both, in any of the three email fields |
+| `name` | the same first and last name (case, accents and punctuation ignored) |
+| `preferred_name` | the same name only with the name one of them goes by |
+
+- The NetID rule is for this list only. It never decides who signs in, whose an address is or what Delete erases.
+- A name or an address on more than ten records makes no pairs; `crowded` names it instead.
+- A member whose removal or undo isn't finished is left out.
+- `POST /api/people/duplicates/dismiss` says the two are different people. It needs `edit_officers` and the
+  `fingerprint` the list gave: 409 when the pair is gone or a record changed since.
+- `duplicate_dismissals` keeps both IDs, who, when and the reason, never the name or address. The pair is listed again
+  only for a stronger reason. Delete erases the answers that name the member; Remove keeps them.
 
 ## People analytics
 

@@ -37,6 +37,8 @@ export const NOTES = {
   designRequestDelete: 'requester while New, or an owner',
   designRequestMove: '`handles_design` or an owner; the requester for some moves',
   designRequestUpdate: 'requester or an owner',
+  duplicateDismiss: 'browser only',
+  duplicatesList: 'browser only',
   eventDesignNeed: "`not_needed` needs `handles_design` or to be the event's host",
   financeReport: 'most reports need `approve_purchases`; `format=csv` answers CSV',
   inviteUpdate: 'for an accepted invite, also `edit_officers`',

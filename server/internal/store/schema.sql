@@ -552,6 +552,17 @@ CREATE TABLE drive_google_account (
  root_folder_id TEXT NOT NULL DEFAULT ''
 , oauth_client_id TEXT);
 
+CREATE TABLE duplicate_dismissals (
+ pair TEXT NOT NULL CHECK(pair IN ('members','officer_member')),
+ a_id TEXT NOT NULL,
+ b_id TEXT NOT NULL,
+ reason TEXT NOT NULL CHECK(reason IN ('uw_email','email','name','preferred_name')),
+ decided_by TEXT REFERENCES users(id),
+ decided_at INTEGER NOT NULL,
+ PRIMARY KEY(pair, a_id, b_id),
+ CHECK(pair <> 'members' OR a_id < b_id)
+) WITHOUT ROWID;
+
 CREATE TABLE erased_guests (luma_guest_id TEXT PRIMARY KEY) WITHOUT ROWID;
 
 CREATE TABLE erased_hosts (
