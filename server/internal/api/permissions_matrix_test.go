@@ -12,6 +12,7 @@ import (
 // The request bodies and IDs deliberately stop many allowed calls at validation or at
 // a missing record. The assertion is that the operation reaches that stage only after authorization.
 func TestPermissionGatedRouteMatrix(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner, delegate, without := e.owner(), e.as("user-marcus"), e.officer()
 	// Every row also proves that a historical leadership value grants no access.

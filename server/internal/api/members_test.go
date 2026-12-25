@@ -17,6 +17,7 @@ import (
 )
 
 func TestMembersRolesValidationAndAudit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := newFakeD1(t)
 	d1.exec(`INSERT INTO People(person_id,first_name,last_name,join_date,agreed_to_membership_agreement,has_been_cseed_officer) VALUES('p1','Ada','Lovelace','2026-01-01',1,1)`)
@@ -66,6 +67,7 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 	}
 }
 func TestMembersNotConnectedAndCSV(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	o, d := e.officer(), e.director()
 	r := e.do("GET", "/api/cloudflare/widgets", nil, o)
@@ -83,6 +85,7 @@ func TestMembersNotConnectedAndCSV(t *testing.T) {
 }
 
 func TestMembersListIncludesActiveOfficersDedupedByEmail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if _, err := e.db.W.ExecContext(ctx, `UPDATE users SET email='priya@uw.example' WHERE id='user-priya'`); err != nil {
@@ -133,6 +136,7 @@ func TestMembersListIncludesActiveOfficersDedupedByEmail(t *testing.T) {
 func strp(s string) *string { return &s }
 
 func TestMembersOfficerFilterAndPagingCountOfficerRows(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if _, err := e.db.W.ExecContext(ctx, `UPDATE users SET email='priya@uw.example' WHERE id='user-priya'`); err != nil {
@@ -194,6 +198,7 @@ func TestMembersOfficerFilterAndPagingCountOfficerRows(t *testing.T) {
 // officer's mirrored member row whose has_been_officer flag is still 0, and holds only
 // real member rows.
 func TestMembersExportUsesTheDirectoryOfficerFilter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if _, err := e.db.W.ExecContext(ctx, `UPDATE users SET email='priya@uw.example' WHERE id='user-priya'`); err != nil {
@@ -234,6 +239,7 @@ func TestMembersExportUsesTheDirectoryOfficerFilter(t *testing.T) {
 
 // Pages of an export join up to the whole list, for an agent whose answer was cut.
 func TestMembersExportPages(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -281,6 +287,7 @@ func TestMembersExportPages(t *testing.T) {
 
 // The days of "Joined today" are the club's: this sync ran at 7 pm on Nov 9 in Seattle, already Nov 10 in UTC.
 func TestMemberSignupsCountClubDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(cfg *Config) {
 		cfg.Cloudflare = &cfsync.Service{Client: cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"}), DB: cfg.DB}
 	})
@@ -310,6 +317,7 @@ func TestMemberSignupsCountClubDays(t *testing.T) {
 }
 
 func TestMembersMatchAnOfficerWithoutAProfile(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -349,6 +357,7 @@ func (w *crashingWriter) Write(b []byte) (int, error) {
 
 // A crash after the first bytes are sent adds no error JSON to the CSV.
 func TestMembersExportCrashAddsNoJSON(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	req := httptest.NewRequest(http.MethodGet, "http://localhost:8090/api/members/export", nil)
 	req.AddCookie(e.director().cookie)

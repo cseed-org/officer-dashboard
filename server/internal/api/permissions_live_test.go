@@ -21,6 +21,7 @@ func permOf(t *testing.T, r reply) string {
 }
 
 func TestTeamPermissionChangesApplyOnTheNextRequestWithoutSigningOut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.owner()
 	officer := e.officer()
@@ -60,6 +61,7 @@ func TestTeamPermissionChangesApplyOnTheNextRequestWithoutSigningOut(t *testing.
 }
 
 func TestTeamPermissionEscalationIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.owner()
 	director := e.director()
@@ -80,6 +82,7 @@ func TestTeamPermissionEscalationIsRefused(t *testing.T) {
 }
 
 func TestDeactivationEndsTheSessionOnTheNextRequest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ava := e.as("user-ava")
 	e.mustOK(e.get("/api/me", ava))
@@ -89,6 +92,7 @@ func TestDeactivationEndsTheSessionOnTheNextRequest(t *testing.T) {
 }
 
 func TestOwnerAndSubteamChangesBumpThePermissionVersion(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.owner()
 	ava := e.as("user-ava")
@@ -121,6 +125,7 @@ func TestOwnerAndSubteamChangesBumpThePermissionVersion(t *testing.T) {
 }
 
 func TestPermissionVersionOnlyForSignedInResponses(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if v := e.get("/api/health", anon).Header.Get(permVersionHeader); v != "" {
 		t.Errorf("anonymous response carries %s=%q", permVersionHeader, v)
@@ -131,6 +136,7 @@ func TestPermissionVersionOnlyForSignedInResponses(t *testing.T) {
 }
 
 func TestMCPAgentFollowsGrantedAndRevokedTeamPermissions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, tokens := connectAgent(t, e, "user-priya", "Permissions test")
 	token := tokens.str("access_token")
@@ -153,6 +159,7 @@ func TestMCPAgentFollowsGrantedAndRevokedTeamPermissions(t *testing.T) {
 }
 
 func TestTeamPermissionsAreAUnionAcrossMemberships(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner, ava := e.owner(), e.as("user-ava")
 	for _, path := range []string{

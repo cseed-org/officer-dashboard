@@ -10,6 +10,7 @@ import (
 // this builds the state the gate does not cover: someone with Invite and add officers whose latest invite finished
 // setup and who still has an older, unfinished accepted invite on their account.
 func TestInviteEditorRefusesADesignTeamForTheEditorThemself(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,created_at,accepted_at,user_id) VALUES
@@ -28,6 +29,7 @@ func TestInviteEditorRefusesADesignTeamForTheEditorThemself(t *testing.T) {
 // A PATCH without teams and a re-invite without teams keep the invite's current teams, so a
 // page loaded before another person's change cannot put a removed team back.
 func TestInviteEditsWithoutTeamsKeepTheCurrentTeams(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	inv := e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000911", "subteamIds": []string{"team-events", "team-design"}, "schoolEmail": "sam911@school.example"}, e.as("user-leadership")))
@@ -50,6 +52,7 @@ func TestInviteEditsWithoutTeamsKeepTheCurrentTeams(t *testing.T) {
 // lists but the profile no longer has counts as an addition: it would restore design powers
 // that someone took away on the officer page.
 func TestInviteEditorRefusesADesignTeamTheProfileNoLongerHas(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,created_at,accepted_at,user_id) VALUES
@@ -69,6 +72,7 @@ func TestInviteEditorRefusesADesignTeamTheProfileNoLongerHas(t *testing.T) {
 // A re-invite that leaves the teams out must still end with at least one team: a pending
 // invite with no team rows (inconsistent data) is not reissued with none.
 func TestReinviteWithoutTeamsRefusesAnInviteThatHasNone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	inv := e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000913", "subteamIds": []string{"team-events"}, "schoolEmail": "sam913@school.example"}, d))

@@ -10,6 +10,7 @@ import (
 // M-113: an explicit asOf outside fiscalYear is clamped into that year, so FY2026 reports
 // never include FY2027 activity.
 func TestFinanceAsOfOutsideFiscalYearIsClamped(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	for _, c := range []struct{ query, asOf string }{
@@ -46,6 +47,7 @@ func (e *testEnv) committed(query string) int64 {
 // M-036: a request approved in June and still open in July counts as committed in the new
 // fiscal year (its actual will post there), and moves to spent once settled.
 func TestPriorYearOpenCommitmentCountsInNewFiscalYear(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	baseCommitted := e.committed("fiscalYear=2027")
 	baseSpent := e.mustOK(e.get("/api/finance/summary?fiscalYear=2027", e.director())).num("totals", "spentCents")
@@ -73,6 +75,7 @@ func TestPriorYearOpenCommitmentCountsInNewFiscalYear(t *testing.T) {
 
 // 05-finance-V004: today's open purchases count in this year only, not in one that has not started.
 func TestFutureFiscalYearHasNoCommitments(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	base := e.committed("fiscalYear=2027")
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
@@ -91,6 +94,7 @@ func TestFutureFiscalYearHasNoCommitments(t *testing.T) {
 // M-047: sending a request back from buying to approved keeps its decision date, and a
 // report dated between approval and send-back still counts the commitment.
 func TestSendBackKeepsDecisionDateAndHistoricalCommitment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	base := e.committed("fiscalYear=2027&asOf=2026-10-10")
 	e.clock = time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestLogoutRejectsCrossSiteWithoutSessionAndOversizedBody(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, headers := range []map[string]string{{"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}} {
 		r := e.post("/auth/logout", url.Values{}, actor{headers: headers})
@@ -24,6 +25,7 @@ func TestLogoutRejectsCrossSiteWithoutSessionAndOversizedBody(t *testing.T) {
 }
 
 func TestOfficerUpdateReloadsDirectorAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	status := pausedMutation(t, e, "PATCH", "/api/officers/user-priya", map[string]any{"title": "Unauthorized"}, e.director(), func() { demoteDirector(e) })
 	if status != 403 {
@@ -32,6 +34,7 @@ func TestOfficerUpdateReloadsDirectorAtCommit(t *testing.T) {
 }
 
 func TestLegacyProfileCannotSelfAssignDesign(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
 	expectStatus(t, "self-assigned design", e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamIds": []string{"team-design"}}, e.officer()), 403)
@@ -39,6 +42,7 @@ func TestLegacyProfileCannotSelfAssignDesign(t *testing.T) {
 }
 
 func TestConsentLabelsSelfDeclaredNameAndDestination(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	client := registerClient(t, e, "Trusted-looking name")
 	_, challenge := pkcePair()
@@ -50,6 +54,7 @@ func TestConsentLabelsSelfDeclaredNameAndDestination(t *testing.T) {
 }
 
 func TestConsentFullDestination(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, uri := range []string{"https://example.com/callback?to=app&b=2", "cursor:callback"} {
 		client := registerClient(t, e, "Agent", uri)
@@ -65,6 +70,7 @@ func TestConsentFullDestination(t *testing.T) {
 }
 
 func TestOrgSyncStatusDoesNotExposeProviderError(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by) VALUES(1,'subject','account@example.invalid','refresh','access',0,'user-leadership')`)
 	e.srv.recordOrgSync(errors.New("private@example.invalid credential=secret"))
@@ -76,6 +82,7 @@ func TestOrgSyncStatusDoesNotExposeProviderError(t *testing.T) {
 }
 
 func TestRegistrationGlobalBudgetAndRefreshIsolation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit = 2 })
 	body := map[string]any{"client_name": "Client", "redirect_uris": []string{"https://client.example/callback"}}
 	for i := 0; i < 60; i++ {

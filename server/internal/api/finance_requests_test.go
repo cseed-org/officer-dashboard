@@ -24,6 +24,7 @@ func (e *testEnv) budgetVersion(year int, who actor) string {
 // 05-finance-002: with a fund chosen, an all-funds line keeps its own figures, outside the
 // fund's totals, while the fund's spending still counts in full.
 func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": []any{
@@ -52,6 +53,7 @@ func TestSummaryKeepsAllFundsBudgetsOutsideAFundsTotals(t *testing.T) {
 
 // 05-finance-012: a save made from an older copy of the year's budget, or from none, is refused.
 func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	a, b := e.director(), e.owner()
 	save := func(who actor, version string, cents int) reply {
@@ -108,6 +110,7 @@ func TestBudgetSaveRefusesAnOlderCopy(t *testing.T) {
 
 // 05-finance-013: only a missing row is a 404; a failing database is a logged 500.
 func TestDatabaseErrorsAreNotAnsweredAsMissingRecords(t *testing.T) {
+	t.Parallel()
 	const form = "%PDF-1.4\nTest"
 	receipt := formBody{files: []formFile{{"file", "r.pdf", "application/pdf", form}}}
 	setup := func(t *testing.T) (e *testEnv, id, job, file, token string) {
@@ -177,6 +180,7 @@ func TestDatabaseErrorsAreNotAnsweredAsMissingRecords(t *testing.T) {
 
 // 05-finance-015: a job stores no hand-built copy of its request.
 func TestApprovalStoresNoInvalidJobPayload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "vendor", "Caf\u007f & Co"), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
@@ -187,6 +191,7 @@ func TestApprovalStoresNoInvalidJobPayload(t *testing.T) {
 
 // 05-finance-016: the before and after images of one audit entry use the same keys.
 func TestFinanceAuditBeforeImagesUseTheAPIsKeys(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	e.mustOK(e.do("PUT", "/api/finance/budgets", map[string]any{"fiscalYear": 2027, "version": e.budgetVersion(2027, d), "lines": []any{}}, d))
@@ -211,6 +216,7 @@ func TestFinanceAuditBeforeImagesUseTheAPIsKeys(t *testing.T) {
 // 05-finance-018: the evening of June 30 in Washington is still last fiscal year, although
 // it is July 1 in UTC.
 func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	add := func(id, at string) {
@@ -233,6 +239,7 @@ func TestHomeAveragesStartTheFiscalYearInPacificTime(t *testing.T) {
 
 // 10-home-V002: best and low are the whole fiscal year's, as the average is, not the listed events'.
 func TestHomeBestAndLowCoverTheFiscalYear(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	add := func(name, at string, registered int) { // one of them checked in
@@ -267,6 +274,7 @@ func TestHomeBestAndLowCoverTheFiscalYear(t *testing.T) {
 
 // 10-home-002: a long calendar neither hides the soonest events nor pushes out the past ones.
 func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for i := 1; i <= 11; i++ {
 		status := "published"
@@ -288,6 +296,7 @@ func TestHomeListsTheNextEventsAndThePastOnes(t *testing.T) {
 
 // 03-events-024: Home counts a tentative event until its last day ends, as the Events page does.
 func TestHomeCountsTentativeEvents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	count := func() int64 { return e.mustOK(e.get("/api/overview", e.officer())).num("kpis", "upcomingEvents") }
 	base := count()
@@ -304,6 +313,7 @@ func TestHomeCountsTentativeEvents(t *testing.T) {
 
 // 10-home-V001: an event that did not happen, or whose check-ins are unknown, is not a 0%.
 func TestHomeAveragesLeaveOutUnknownRates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	overview := func() reply { return e.mustOK(e.get("/api/overview", e.officer())) }
@@ -334,6 +344,7 @@ func TestHomeAveragesLeaveOutUnknownRates(t *testing.T) {
 
 // 17-security-006: an attachment is stored with the uploader's authority at commit.
 func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		who    string
@@ -396,6 +407,7 @@ func TestAttachmentUsesTheUploadersAuthorityAtCommit(t *testing.T) {
 // 05-finance-V005: every receipt of a settled request is linked to its expense entry, also one
 // left out of the settlement or added after it. Quotes are not.
 func TestLateReceiptsLinkToTheSettlementEntry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
@@ -428,6 +440,7 @@ func TestLateReceiptsLinkToTheSettlementEntry(t *testing.T) {
 
 // 05-finance-021: a draft you can't open answers as a missing request does, whatever you try.
 func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
 	other, director := e.as("user-ava"), e.director()
@@ -464,6 +477,7 @@ func TestADraftYouCannotOpenAnswersLikeAMissingRequest(t *testing.T) {
 
 // 05-finance-020: an edit answers with the time it stored.
 func TestAnEditReturnsTheTimeItStored(t *testing.T) {
+	t.Parallel()
 	var ticks atomic.Int64
 	e := newEnv(t, func(cfg *Config) {
 		now := cfg.Now
@@ -478,6 +492,7 @@ func TestAnEditReturnsTheTimeItStored(t *testing.T) {
 
 // 05-finance-026: the engine's own refusal reaches the caller as a 409, when settling and when paying out.
 func TestPostingOutsideAnOpenPeriodIsAConflict(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "type", "reimbursement"), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
@@ -499,6 +514,7 @@ func TestPostingOutsideAnOpenPeriodIsAConflict(t *testing.T) {
 
 // 05-finance-040: one line per account and fund, and an all-funds line stands alone, in any order.
 func TestBudgetRefusesOverlappingLines(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := e.director()
 	line := func(account string, fund any) any {

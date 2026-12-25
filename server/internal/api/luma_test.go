@@ -49,6 +49,7 @@ const lumaSettingsPath = "/api/settings/luma"
 // Settings → Luma needs Manage connections; the key is saved as a file and
 // never sent back or written to the audit log.
 func TestLumaSettingsAndKey(t *testing.T) {
+	t.Parallel()
 	e, _, dir := lumaEnv(t)
 	owner := e.owner()
 	for _, call := range []struct {
@@ -117,6 +118,7 @@ func TestLumaSettingsAndKey(t *testing.T) {
 // A new install where no owner has chosen a plan runs Luma Free: a new event needs its
 // link unless it chooses No Luma.
 func TestLumaDefaultsToFree(t *testing.T) {
+	t.Parallel()
 	e, ownerID := newBareEnv(t)
 	owner := e.as(ownerID)
 	got := e.mustOK(e.get(lumaSettingsPath, owner))
@@ -146,6 +148,7 @@ func TestLumaDefaultsToFree(t *testing.T) {
 // Every template can choose No Luma; on Free a new event otherwise needs its link; the
 // event page shows the status and Refresh reads it again.
 func TestLumaFreeTemplateAndRefresh(t *testing.T) {
+	t.Parallel()
 	fake := &lumaFake{}
 	e, _, _ := lumaEnv(t, func(c *Config) {
 		c.LumaProvider = func(plan string) lumasync.Provider { return fake }
@@ -184,6 +187,7 @@ func TestLumaFreeTemplateAndRefresh(t *testing.T) {
 // Plus: publishing creates the Luma event; guests come from the API; officers approve and
 // decline; the webhook is public but signed.
 func TestLumaPlusGuestsAndWebhook(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
@@ -233,6 +237,7 @@ func TestLumaPlusGuestsAndWebhook(t *testing.T) {
 // Shutdown waits for the Luma worker: a create already sent gets its answer saved before the
 // database closes.
 func TestShutdownWaitsForALumaCreate(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
@@ -273,6 +278,7 @@ func TestShutdownWaitsForALumaCreate(t *testing.T) {
 
 // An empty Luma id or link, as a form may send it, is no Luma event: one is created, once.
 func TestLumaPlusEmptyReferenceCreatesOnce(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
@@ -327,6 +333,7 @@ func changedAtCommit(t *testing.T, e *testEnv, change string, call func() reply)
 // The Luma key changes only while the caller is still an owner, and only together with its
 // audit row.
 func TestLumaKeyChangesRecheckPermissionAtCommit(t *testing.T) {
+	t.Parallel()
 	for change, sql := range map[string]string{
 		"demote":     `UPDATE users SET is_owner=0 WHERE id='user-director'`,
 		"deactivate": `UPDATE users SET is_owner=0, active=0 WHERE id='user-director'`,
@@ -367,6 +374,7 @@ func TestLumaKeyChangesRecheckPermissionAtCommit(t *testing.T) {
 // Registering the webhook checks the permission before it changes anything at Luma and again
 // at commit, and takes back a webhook it may not keep. The dashboard then has what Luma has.
 func TestLumaWebhookRechecksPermission(t *testing.T) {
+	t.Parallel()
 	for during, wantHooks := range map[string]int{"GET /v1/webhooks/list": 1, "POST /v2/webhooks/create": 0} {
 		t.Run(during, func(t *testing.T) {
 			e, mock, dir := lumaEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
@@ -449,6 +457,7 @@ func TestLumaWebhookRechecksPermission(t *testing.T) {
 // Without a directory it can write to, the dashboard offers to save no key, and refuses to
 // change the key or the webhook before anything is deleted at Luma.
 func TestLumaKeepsAWorkingWebhookWhenKeysCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	e, mock, dir := lumaEnv(t, func(c *Config) {
 		c.AppURL = "https://dash.example.org"
 		c.Connections.Host[managed.LumaAPIKey] = "secret-key-1"
@@ -481,6 +490,7 @@ func TestLumaKeepsAWorkingWebhookWhenKeysCannotBeSaved(t *testing.T) {
 // Luma emails a guest who is approved or declined, so an officer deactivated while the body
 // was read sends nothing, and neither does a change whose request can't be audited.
 func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
@@ -526,6 +536,7 @@ func TestLumaGuestChangeRechecksTheOfficer(t *testing.T) {
 
 // A link corrected after an edit links the other Luma event and sends it nothing.
 func TestACorrectedLumaLinkSendsNoEdit(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))

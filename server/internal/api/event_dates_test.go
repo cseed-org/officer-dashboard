@@ -9,6 +9,7 @@ var springSocial = map[string]any{"name": "Spring social", "hostTeamIds": []stri
 
 // A date that arrives with a Luma ingest replaces the tentative range.
 func TestIngestDateEndsTheTentativeRange(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	id := e.mustOK(e.post("/api/events", with(springSocial, "lumaId", "evt-spring"), e.officer())).str("event", "id")
@@ -21,6 +22,7 @@ func TestIngestDateEndsTheTentativeRange(t *testing.T) {
 
 // A range on an event with a date needs startsAt null; a tentative event's range can change in part.
 func TestARangeDoesNotJoinAFixedDate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	patch := func(id string, body map[string]any) reply { return e.do("PATCH", "/api/events/"+id, body, e.officer()) }
 	fixed := e.mustOK(e.post("/api/events", map[string]any{"name": "Fixed", "hostTeamIds": []string{"team-events"}, "startsAt": "2027-01-11T18:00:00-08:00"}, e.officer())).str("event", "id")

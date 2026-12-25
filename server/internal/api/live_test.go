@@ -15,6 +15,7 @@ import (
 )
 
 func TestLiveTypingOffAnswers404(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.LiveTypingOff = true })
 	expectStatus(t, "stream", e.get("/api/live", e.officer()), 404)
 	expectStatus(t, "post", e.post("/api/live", map[string]any{"op": "join", "record": "event:event-hack-night"}, e.officer()), 404)
@@ -22,6 +23,7 @@ func TestLiveTypingOffAnswers404(t *testing.T) {
 
 // Each record kind follows the read rule of its own endpoint.
 func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -56,6 +58,7 @@ func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 
 // A meeting follows the calendar page, which lists only meetings that still stand.
 func TestLiveMeetingsAreTheOnesTheCalendarLists(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "allDay": true, "startsAt": "2026-11-24", "endsAt": "2026-11-25"})
 	readable := func(want bool) {
@@ -72,6 +75,7 @@ func TestLiveMeetingsAreTheOnesTheCalendarLists(t *testing.T) {
 // Two officers on a real HTTP server: one types, the other sees it, through the full
 // middleware stack (session cookie, Origin check, route).
 func TestLiveTypingEndToEnd(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
@@ -269,6 +273,7 @@ func (l *liveTab) next(want string) liveEvent {
 
 // Peers hear that a field was saved, never with what text: they read that from the record.
 func TestLiveSavedNoticeCarriesNoText(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := liveServer(e)
 	priya, marcus := openLive(t, srv, e.officer()), openLive(t, srv, e.as("user-marcus"))
@@ -284,6 +289,7 @@ func TestLiveSavedNoticeCarriesNoText(t *testing.T) {
 
 // The fields of the usePresence calls in web/src; anything else is refused.
 func TestLiveAcceptsOnlyTheFieldsOfTheRecord(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := liveServer(e)
 	tab := openLive(t, srv, e.officer())
@@ -303,6 +309,7 @@ func TestLiveAcceptsOnlyTheFieldsOfTheRecord(t *testing.T) {
 }
 
 func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	srv := liveServer(e)
 	tab := openLive(t, srv, e.officer())

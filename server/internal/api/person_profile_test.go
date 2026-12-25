@@ -75,6 +75,7 @@ var priyaTimeline = []string{
 }
 
 func TestPersonProfileOfAMember(t *testing.T) {
+	t.Parallel()
 	e := profileEnv(t)
 	expectStatus(t, "anonymous", e.get("/api/people/m-priya", anon), 401)
 	r := e.mustOK(e.get("/api/people/m-priya", e.officer()))
@@ -98,6 +99,7 @@ func TestPersonProfileOfAMember(t *testing.T) {
 }
 
 func TestPersonProfileOfAnAttendee(t *testing.T) {
+	t.Parallel()
 	e := profileEnv(t)
 	r := e.mustOK(e.get("/api/people/a-sam@mail.example", e.officer()))
 	if r.str("kind") != "attendee" || r.str("name") != "Sam Ray" || r.at("member") != nil || figures(r) != "1 1 0 1/1" || emails(r) != "luma:sam@mail.example" || timeline(r)[0] != "Missed Fall 2026 rsvp attended" {
@@ -118,6 +120,7 @@ func TestPersonProfileOfAnAttendee(t *testing.T) {
 
 // What they will host counts like what they have RSVP'd to, and a cancelled event like neither.
 func TestPersonProfileCountsUpcomingHosting(t *testing.T) {
+	t.Parallel()
 	e := profileEnv(t)
 	for _, id := range []string{"p-3", "p-5", "p-6"} {
 		e.exec(`INSERT INTO event_luma_hosts(event_id,host_id,email,name) VALUES(?,'h-1','priya@uw.example','Priya Member')`, id)
@@ -132,6 +135,7 @@ func TestPersonProfileCountsUpcomingHosting(t *testing.T) {
 }
 
 func TestPersonProfileOfARemovedMember(t *testing.T) {
+	t.Parallel()
 	e := profileEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
@@ -167,6 +171,7 @@ func TestPersonProfileOfARemovedMember(t *testing.T) {
 }
 
 func TestPotentialAlumMarkIsForAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := profileEnv(t)
 	e.mustOK(e.do("PUT", "/api/members/m-priya/potential-alum", map[string]any{}, e.owner()))
 	if r := e.mustOK(e.get("/api/people/m-priya", e.owner())); r.at("potentialAlum") == nil {
@@ -180,6 +185,7 @@ func TestPotentialAlumMarkIsForAdminOnly(t *testing.T) {
 }
 
 func TestUndoItsThemFromTheProfile(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.member("m-jordan", "Jordan", "Lee", "jordan@uw.example")
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
@@ -215,6 +221,7 @@ func TestUndoItsThemFromTheProfile(t *testing.T) {
 }
 
 func TestUndoItsThemSaysWhyItCannot(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
 	e.member("m-lena", "Lena", "T.", "lena.torres@mail.example")

@@ -25,6 +25,7 @@ func newInvitee(t *testing.T, dm *fakeDM) (e *testEnv, alex actor, inviteID stri
 var validProfile = map[string]any{"phone": "+1 206 555 0100", "birthday": "04-21"}
 
 func TestOnboardingGateBlocksTheAPIUntilSetupIsComplete(t *testing.T) {
+	t.Parallel()
 	e, alex, _ := newInvitee(t, nil)
 	for _, p := range []string{"/api/events", "/api/officers", "/api/requests", "/api/contacts", "/api/overview", "/api/search?q=a", "/api/lookups"} {
 		r := e.get(p, alex)
@@ -49,6 +50,7 @@ func TestOnboardingGateBlocksTheAPIUntilSetupIsComplete(t *testing.T) {
 }
 
 func TestAdminCreatedUsersGoThroughOnboarding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "no subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Sam"}, e.director()), 400)
 	expectStatus(t, "unknown subteam", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Sam", "subteamIds": []string{"team-nope"}}, e.director()), 400)
@@ -72,6 +74,7 @@ func TestAdminCreatedUsersGoThroughOnboarding(t *testing.T) {
 }
 
 func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e, alex, id := newInvitee(t, dm)
 	expectStatus(t, "officer edits", e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen"}, e.officer()), 403)
@@ -109,6 +112,7 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 // A shared browser: someone else is signed in when the invite link opens. Signing out
 // returns to that invite link; any other target falls back to /login.
 func TestLogoutCanReturnToAnInviteLink(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for next, want := range map[string]string{
 		"/login?invite=abc123": "/login?invite=abc123",
@@ -126,6 +130,7 @@ func TestLogoutCanReturnToAnInviteLink(t *testing.T) {
 // Only an owner edits an owner: an invite PATCH can't rename or move an owner's
 // account that is still in setup (the same rule as PATCH /api/officers/:id).
 func TestOfficersCannotEditAnOwnersInvite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "schoolEmail": "u100000000000000099@signin.example", "name": "Lee Boss", "subteamIds": []string{"team-build"}}, e.as("user-leadership")))
 	e.mustOK(e.post("/api/admin/owners/"+created.str("user", "id"), nil, e.as("user-leadership")))

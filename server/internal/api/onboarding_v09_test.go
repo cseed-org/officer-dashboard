@@ -12,6 +12,7 @@ import (
 )
 
 func TestCurrentTerm(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"2026-01-10": "Spring 2026", "2026-05-31": "Spring 2026", "2026-06-01": "Summer 2026", "2026-08-31": "Summer 2026", "2026-09-01": "Fall 2026", "2026-12-31": "Fall 2026"} {
 		d, _ := time.Parse("2006-01-02", in)
 		if got := currentTerm(d); got != want {
@@ -23,6 +24,7 @@ func TestCurrentTerm(t *testing.T) {
 // An account below the current onboarding version sees the flow once, with its profile
 // pre-filled; the start term stays as it was and only Edit officers changes it.
 func TestOnboardingVersionRollout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error { return q.SetOnboardingVersion(ctx, "user-priya", 0) }); err != nil {
@@ -59,6 +61,7 @@ func TestOnboardingVersionRollout(t *testing.T) {
 }
 
 func TestNewProfileGetsCurrentTerm(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
 	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0111", "birthday": "03-04", "subteamIds": []string{"team-events"}, "startTerm": "Spring 1999"}, e.officer()))
@@ -70,6 +73,7 @@ func TestNewProfileGetsCurrentTerm(t *testing.T) {
 
 // A profile saved before V0.9 with no term gets the one the intake showed.
 func TestExistingProfileWithoutTermGetsOne(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.db.Write(ctx, func(q *store.Queries) error {
@@ -86,6 +90,7 @@ func TestExistingProfileWithoutTermGetsOne(t *testing.T) {
 // A database error is answered as one: never as a missing profile, and never by finishing
 // setup around an invite that could not be read.
 func TestOnboardingAnswersDatabaseErrorsAsErrors(t *testing.T) {
+	t.Parallel()
 	e, alex, inviteID := newInvitee(t, nil)
 	expectStatus(t, "no profile yet", e.post("/api/me/onboarding/complete", nil, alex), 409)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
@@ -116,6 +121,7 @@ func TestOnboardingAnswersDatabaseErrorsAsErrors(t *testing.T) {
 
 // A sign-in whose onboarding cannot be read is logged, and the person still gets in.
 func TestSignInGoesOnWhenOnboardingCannotBeRead(t *testing.T) {
+	t.Parallel()
 	var logs syncBuffer
 	e := newEnv(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&logs, nil)) })
 	e.exec(`ALTER TABLE invites RENAME TO unavailable`)

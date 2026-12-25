@@ -9,6 +9,7 @@ import (
 )
 
 func TestEveryEventWritePathKeepsTimestampColumnInSync(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	check := func(id, want string) {

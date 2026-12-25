@@ -13,6 +13,7 @@ var personalOn = func(c *Config) { c.OrgCalendarPersonalMode = true }
 
 // The CSEED calendar mode stays hidden until ORG_CALENDAR_PERSONAL_MODE=1 (D-37).
 func TestPersonalCalendarModeOffByDefault(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.as("user-priya")
 	r := e.mustOK(e.get("/api/me/calendar", who))
@@ -38,6 +39,7 @@ func TestPersonalCalendarModeOffByDefault(t *testing.T) {
 }
 
 func TestPersonalCalendarReconcileIdleWhileOff(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	ctx := context.Background()
 	e.syncOrg(time.Minute) // bootstraps the four org calendars
@@ -55,6 +57,7 @@ func TestPersonalCalendarReconcileIdleWhileOff(t *testing.T) {
 }
 
 func TestPersonalCalendarModeOnWhenEnabled(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, personalOn)
 	r := e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	if r.at("calendarModeAvailable") != true || r.str("mode") != "calendar" {

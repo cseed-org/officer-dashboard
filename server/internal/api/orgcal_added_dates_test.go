@@ -12,6 +12,7 @@ import (
 
 // Dates added to a series in Google (RDATE) are listed beside those of its rule, each once.
 func TestOrgCalendarListsAddedDates(t *testing.T) {
+	t.Parallel()
 	const until = "RRULE:FREQ=WEEKLY;UNTIL=20260915T235959Z" // September 1, 8 and 15
 	for name, c := range map[string]struct {
 		start, end, rrule string
@@ -69,6 +70,7 @@ func TestOrgCalendarListsAddedDates(t *testing.T) {
 // A single added date changed or cancelled in Google, and an edit of an event that repeats by
 // added dates only: it keeps its first date.
 func TestOrgCalendarAddedDatesChangedInGoogle(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	at := func(s string) orgcal.Time { return orgcal.Time{DateTime: s, TimeZone: "America/Los_Angeles"} }
 	moved, gone := at("2027-02-02T18:00:00Z"), at("2027-02-09T18:00:00Z")
@@ -108,6 +110,7 @@ func TestOrgCalendarAddedDatesChangedInGoogle(t *testing.T) {
 // An edit of a series here keeps the dates added and removed in Google, there too, and moves them
 // with the series. It is one call that mails the same guests as any change of the time or repeat.
 func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
+	t.Parallel()
 	const weekly = "RRULE:FREQ=WEEKLY"
 	utc, ny, gone := "RDATE:20261006T170000Z", "RDATE;TZID=America/New_York:20261201T130000", "EXDATE;TZID=America/Los_Angeles:20260908T100000"
 	timed := []string{utc, ny, gone} // Tuesdays at 10:00; December is after the clock change
@@ -204,6 +207,7 @@ func TestOrgCalendarEditKeepsAddedDates(t *testing.T) {
 // An agent that sends back what it read of an event that repeats by added dates alone, rrule null
 // among it, keeps those dates.
 func TestOrgAgentEditKeepsDatesOfASeriesWithoutARule(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Added", "startsAt": "2026-09-01T17:00:00Z", "endsAt": "2026-09-01T18:00:00Z"})
 	gid := e.orgGoogleID(id)
@@ -231,6 +235,7 @@ func addedDate(e *testEnv, f *orgFake, invitees ...any) (gid string) {
 
 // The officers' own copies have the added date and follow the series until it is over.
 func TestCalendarCopyHasAddedDates(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	gid := addedDate(e, f, map[string]any{"kind": "user", "ref": "user-priya"})
@@ -253,6 +258,7 @@ func TestCalendarCopyHasAddedDates(t *testing.T) {
 // An added date brings no mail by itself: a roster change after the last regular date sends
 // Google nothing, and guests added by hand are invited as before.
 func TestOrgAddedDateInvitesNobodyByItself(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
 	gid := addedDate(e, f, map[string]any{"kind": "subteam", "ref": team})

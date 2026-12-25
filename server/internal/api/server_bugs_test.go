@@ -12,6 +12,7 @@ import (
 
 // M-123: a restricted gift posted with a future date is not available to a purchase settled today.
 func TestRestrictedAvailabilityIgnoresFutureDatedGifts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	today := "2026-10-31"
@@ -43,6 +44,7 @@ func TestRestrictedAvailabilityIgnoresFutureDatedGifts(t *testing.T) {
 
 // M-020: the first profile save during setup keeps the title someone gave the account.
 func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "schoolEmail": "u100000000000000098@signin.example", "name": "Tess Reyes", "subteamIds": []string{"team-events"}, "title": "Treasurer"}, e.director()))
 	id := created.str("user", "id")
@@ -63,6 +65,7 @@ func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
 // M-075: a weekly entry dated later this week does not complete today's check-in (the
 // builder's thisWeek and the mentor's awaiting flag both use weekStatus).
 func TestWeekStatusIgnoresFutureDatedEntries(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	pid := "bs-person-01"
 	cohort := e.scalar(`SELECT r.cohort_id FROM buildspace_launchpad_people p JOIN buildspace_launchpad_projects r ON r.id=p.project_id WHERE p.id=?`, pid).(string)
@@ -96,6 +99,7 @@ func TestWeekStatusIgnoresFutureDatedEntries(t *testing.T) {
 // M-082: with a frozen clock, a builder archived on their own in the same millisecond as
 // their project's archive stays archived when the project is restored.
 func TestProjectRestoreKeepsIndependentlyArchivedBuilder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t) // e.clock does not move between requests
 	d := e.director()
 	e.mustOK(e.post("/api/buildspace-launchpad/people/bs-person-01/archive", map[string]any{}, d))
@@ -112,6 +116,7 @@ func TestProjectRestoreKeepsIndependentlyArchivedBuilder(t *testing.T) {
 // M-039: CSV import and Luma ingest apply the editor's field limits and chronology check,
 // and an event matched through its lu.ma/event/<id> link stores that Luma id.
 func TestImportAndIngestValidateEventsAndStoreMatchedLumaID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	csv := []formFile{{"file", "guests.csv", "text/csv", "Email,Name\nnew@example.org,New Guest"}}
 	long := strings.Repeat("n", 201)
@@ -154,6 +159,7 @@ func TestImportAndIngestValidateEventsAndStoreMatchedLumaID(t *testing.T) {
 // M-040 (D-22): a purchase draft is private to its requester and Approve purchases in the list
 // (scope=all and its counts), detail, search and calendar.
 func TestDraftsArePrivateToRequesterAndDirectors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	draft := e.mustOK(e.post("/api/requests", with(purchase, "title", "Zq7private kit", "neededBy", "2026-11-12"), e.officer()))
 	id := draft.str("request", "id")

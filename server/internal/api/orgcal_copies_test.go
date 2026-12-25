@@ -21,6 +21,7 @@ func calendarOfficer(t *testing.T, e *testEnv) string {
 }
 
 func TestCalendarCopyLifecycle(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "external", "title": "Sponsor call", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -75,6 +76,7 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 }
 
 func TestCalendarCopyMirrorsGuestAnswers(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
@@ -93,6 +95,7 @@ func TestCalendarCopyMirrorsGuestAnswers(t *testing.T) {
 }
 
 func TestCalendarCopyGuestFallback(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	f.mu.Lock()
 	f.refuseCopyGuests = true
@@ -106,6 +109,7 @@ func TestCalendarCopyGuestFallback(t *testing.T) {
 }
 
 func TestCalendarCopyRecurringSeries(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-11-03T18:00:00Z", "endsAt": "2026-11-03T19:00:00Z", "rrule": "RRULE:FREQ=WEEKLY;COUNT=4", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -145,6 +149,7 @@ func TestCalendarCopyRecurringSeries(t *testing.T) {
 }
 
 func TestCalendarCopyProgramMovedSession(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	who := e.officer()
@@ -201,6 +206,7 @@ func TestCalendarCopyQuota(t *testing.T) {
 
 // One copy Google refuses with guests is written without them; the others keep theirs.
 func TestCalendarCopyGuestFallbackIsPerCopy(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	f.mu.Lock()
 	f.refuseCopyGuest = "bad@example.org"
@@ -223,6 +229,7 @@ func TestCalendarCopyGuestFallbackIsPerCopy(t *testing.T) {
 // A 400 that is not about guests fails the write (retried next pass) instead of being
 // hidden by writing the copy without guests.
 func TestCalendarCopyOther400Fails(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	f.mu.Lock()
@@ -242,6 +249,7 @@ func TestCalendarCopyOther400Fails(t *testing.T) {
 }
 
 func TestCalendarCopyExdateNeedsAStart(t *testing.T) {
+	t.Parallel()
 	start := orgcal.Time{DateTime: "2026-11-03T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
 	for _, key := range []string{"", "0001-01-01T00:00:00Z", "not a time", "2026-13-45"} {
 		if v := copyExdate(key, start); v != "" {
@@ -256,6 +264,7 @@ func TestCalendarCopyExdateNeedsAStart(t *testing.T) {
 // Offboarding keeps copies untouched while the calendar exists, then drops the rows when
 // the calendar is deleted 30 days later.
 func TestCalendarCopyOffboarding(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Offboard", "startsAt": "2027-02-24T18:00:00Z", "endsAt": "2027-02-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -284,6 +293,7 @@ func TestCalendarCopyOffboarding(t *testing.T) {
 }
 
 func TestCalendarCopyInboundAddresses(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	gid := f.invite("partner@acme.com")
 	e.syncOrg(0)
@@ -303,6 +313,7 @@ func TestCalendarCopyInboundAddresses(t *testing.T) {
 
 // The dashboard-only address never shows: not in the API, the org event or a copy.
 func TestCalendarCopyHidesDashboardAddress(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	e.exec(`UPDATE users SET name='' WHERE id='user-priya'`)
@@ -322,6 +333,7 @@ func TestCalendarCopyHidesDashboardAddress(t *testing.T) {
 }
 
 func TestGoogleImportFields(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, field, change string }{
 		{"missing UID", "iCalUID", `{"iCalUID":""}`},
 		{"both identifiers", "id", `{"id":"abcde"}`},
@@ -356,6 +368,7 @@ func TestGoogleImportFields(t *testing.T) {
 }
 
 func TestCopyImportNeedsReturnedID(t *testing.T) {
+	t.Parallel()
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{}"))
 	}))
@@ -368,6 +381,7 @@ func TestCopyImportNeedsReturnedID(t *testing.T) {
 }
 
 func TestImportRequiresCalendarOwnerParticipation(t *testing.T) {
+	t.Parallel()
 	const target = "officer@group.calendar.google.com"
 	const org = "org@example.com"
 	fake := &orgFake{events: map[string][]orgcal.Event{}}
@@ -403,6 +417,7 @@ func TestImportRequiresCalendarOwnerParticipation(t *testing.T) {
 }
 
 func TestCopyGuestRetryQuotaHoldsBack(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -429,6 +444,7 @@ func TestCopyGuestRetryQuotaHoldsBack(t *testing.T) {
 }
 
 func TestFakeAllowsFloatingAllDayRecurrence(t *testing.T) {
+	t.Parallel()
 	const target = "officer@group.calendar.google.com"
 	fake := &orgFake{events: map[string][]orgcal.Event{}}
 	google := httptest.NewServer(http.HandlerFunc(fake.serve))
@@ -464,6 +480,7 @@ func (f *orgFake) moveOccurrence(cal, master, original, start string) {
 // The last session of a series still to come, moved past its original time, reaches the copies
 // when it moves again.
 func TestCalendarCopyLastOccurrenceMovedTwice(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly", "startsAt": "2026-10-20T18:00:00Z", "endsAt": "2026-10-20T19:00:00Z", "rrule": "RRULE:FREQ=WEEKLY;COUNT=3", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})

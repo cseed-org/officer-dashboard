@@ -8,6 +8,7 @@ import (
 )
 
 func TestTimezonePreferencesAndClubPermissions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	initial := e.mustOK(e.get("/api/me/prefs", e.officer()))
 	if initial.str("timezoneMode") != "club" || initial.str("effectiveTimezone") != "America/Los_Angeles" {
@@ -50,6 +51,7 @@ func TestTimezonePreferencesAndClubPermissions(t *testing.T) {
 }
 
 func TestCSVImportsUseClubZoneAndAccountingStaysPacific(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "New York", "clubTimezone": "America/New_York"}, e.as("user-leadership")))
 	// The importing officer's personal zone must not override the club zone.

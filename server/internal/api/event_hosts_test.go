@@ -8,6 +8,7 @@ import (
 )
 
 func TestEventHostsAndLead(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Without a lead, whoever creates the event leads it.
 	mine := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
@@ -79,6 +80,7 @@ func TestEventHostsAndLead(t *testing.T) {
 // D-48: every event needs a host team. An event saved before that rule keeps working
 // until its next change, which must pick one.
 func TestEventHostTeamRequired(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	start := "2026-12-05T02:00:00Z"
 	for name, body := range map[string]map[string]any{
@@ -121,6 +123,7 @@ func TestEventHostTeamRequired(t *testing.T) {
 // D-53: a Luma ingest makes events with no lead or host team. Changing only the status
 // (publish, cancel) goes through; any other change still asks for both.
 func TestIngestedEventStatusWithoutHosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "hosts ingest", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-nohosts", "name": "Spring Gala", "startsAt": "2026-12-05T02:00:00Z"}, "guests": []any{}}, bearer(tok)))
@@ -160,6 +163,7 @@ func TestIngestedEventStatusWithoutHosts(t *testing.T) {
 // statusOnly must see every field of eventInput: a field added without updating it would let
 // a status-only PATCH carry that change past the lead and host team rules (D-53).
 func TestStatusOnlyCoversEveryEventField(t *testing.T) {
+	t.Parallel()
 	var base eventInput
 	base.Status.Set = true
 	if !base.statusOnly() {
@@ -209,6 +213,7 @@ func ids(r reply, key string) string {
 // Removing a member turns their account off and keeps its name. An event they host says "A former
 // officer" in the list, on its page and on the Design board, and saving it keeps them as its host.
 func TestAnEventLeavesAFormerHostUnnamed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-11-12T02:00:00Z", "status": "published", "designNeed": "needed",
 		"hostTeamIds": []string{"team-events"}, "hostUserId": "user-ava", "hostOfficerIds": []string{"user-marcus"}}, e.officer())).str("event", "id")
@@ -263,6 +268,7 @@ func TestAnEventLeavesAFormerHostUnnamed(t *testing.T) {
 
 // hostSubteam is the first of hostTeams, also when a change names both and they disagree.
 func TestHostTeamFieldsStayTogether(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-12-05T02:00:00Z", "hostTeamIds": []string{"team-build", "team-coordination"}}, e.officer())).str("event", "id")
 	same := []string{"team-build", "team-coordination"}

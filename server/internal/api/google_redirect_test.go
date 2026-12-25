@@ -9,6 +9,7 @@ import (
 )
 
 func TestGoogleStatusRedirectURI(t *testing.T) {
+	t.Parallel()
 	for _, configured := range []bool{false, true} {
 		// "" is local dev without APP_URL: the origin is the request's own host (the harness
 		// sends every request to http://localhost:8090), never a relative path.

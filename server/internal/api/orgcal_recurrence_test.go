@@ -7,6 +7,7 @@ import (
 )
 
 func TestOrgRecurrenceValidation(t *testing.T) {
+	t.Parallel()
 	monday := "2027-01-04T18:00:00Z" // Monday 10:00 in America/Los_Angeles
 	cases := []struct {
 		rule, start string
@@ -62,6 +63,7 @@ func TestOrgRecurrenceValidation(t *testing.T) {
 }
 
 func TestOrgCalendarBiweeklyMeetingListsAndPushes(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	rule := "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=6"
@@ -94,6 +96,7 @@ func TestOrgCalendarBiweeklyMeetingListsAndPushes(t *testing.T) {
 }
 
 func TestOrgCalendarRejectsUnsupportedManualRecurrence(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Yearly", "startsAt": "2027-03-01T18:00:00Z", "endsAt": "2027-03-01T19:00:00Z", "rrule": "RRULE:FREQ=YEARLY"}, e.officer())
 	if r.Status != 400 || !strings.Contains(string(r.Raw), "DAILY") {
@@ -102,6 +105,7 @@ func TestOrgCalendarRejectsUnsupportedManualRecurrence(t *testing.T) {
 }
 
 func TestOrgCalendarMovedStartMustMatchByday(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "MW", "startsAt": "2027-03-01T18:00:00Z", "endsAt": "2027-03-01T19:00:00Z", "rrule": "RRULE:FREQ=WEEKLY;BYDAY=MO,WE"}, who))
@@ -134,6 +138,7 @@ func orgStarts(t *testing.T, e *testEnv) (starts []string, r reply) {
 }
 
 func TestOrgCalendarOccurrencesCarrySeriesTimes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createWeeklySeries(t, e)
 	e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Once", "startsAt": "2027-03-02T18:00:00Z", "endsAt": "2027-03-02T19:00:00Z"}, e.officer()))
@@ -152,6 +157,7 @@ func TestOrgCalendarOccurrencesCarrySeriesTimes(t *testing.T) {
 }
 
 func TestOrgCalendarPatchFromOccurrenceKeepsSeriesDate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := createWeeklySeries(t, e)
 	// The drawer opened the 2027-03-15 occurrence and moved it to 11:00 (after spring DST).
@@ -176,6 +182,7 @@ func TestOrgCalendarPatchFromOccurrenceKeepsSeriesDate(t *testing.T) {
 }
 
 func TestOrgCalendarPatchAllDaySeriesKeepsDate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Days", "startsAt": "2027-03-01", "endsAt": "2027-03-02", "allDay": true, "rrule": "RRULE:FREQ=WEEKLY"}, e.officer()))
 	id := r.str("event", "id")
@@ -186,6 +193,7 @@ func TestOrgCalendarPatchAllDaySeriesKeepsDate(t *testing.T) {
 }
 
 func TestOrgCalendarPatchEndOnlyFromOccurrence(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := createWeeklySeries(t, e)
 	r := e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"endsAt": "2027-03-15T18:30:00Z"}, e.officer()))
@@ -197,6 +205,7 @@ func TestOrgCalendarPatchEndOnlyFromOccurrence(t *testing.T) {
 
 // A series over several days keeps its length when its end moves.
 func TestOrgCalendarPatchSeveralDaySeriesKeepsItsLength(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Retreat", "startsAt": "2027-03-05T17:00:00Z", "endsAt": "2027-03-08T01:00:00Z", "rrule": "RRULE:FREQ=WEEKLY"}, e.officer()))
 	r = e.mustOK(e.do("PATCH", "/api/orgcal/events/"+r.str("event", "id"), map[string]any{"startsAt": "2027-03-05T17:00:00Z", "endsAt": "2027-03-08T02:00:00Z"}, e.officer()))
@@ -206,6 +215,7 @@ func TestOrgCalendarPatchSeveralDaySeriesKeepsItsLength(t *testing.T) {
 }
 
 func TestOrgCalendarPatchEndOnlyKeepsSeveralDays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for was, end := range map[string]string{"2027-03-08T01:00:00Z": "2027-03-08T02:00:00Z", "2027-03-06T17:00:00Z": "2027-03-06T18:00:00Z"} {
 		r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Retreat", "startsAt": "2027-03-05T17:00:00Z", "endsAt": was, "rrule": "RRULE:FREQ=WEEKLY"}, e.officer()))

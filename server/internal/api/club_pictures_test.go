@@ -44,6 +44,7 @@ func clubBody(kv ...any) map[string]any {
 }
 
 func TestLinkIconsFromTheList(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.as("user-leadership")
 	first := e.mustOK(e.get("/api/club/settings", e.officer()))
@@ -70,6 +71,7 @@ func TestLinkIconsFromTheList(t *testing.T) {
 }
 
 func TestLinkIconUpload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.as("user-leadership")
 	const path = "/api/club/link-icons/notion"
@@ -134,6 +136,7 @@ func TestLinkIconUpload(t *testing.T) {
 }
 
 func TestClubPictureUploadLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.as("user-leadership")
 	png := pictureFile(t, 2, 2)
@@ -161,6 +164,7 @@ func TestClubPictureUploadLimits(t *testing.T) {
 }
 
 func TestWelcomePictures(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.as("user-leadership")
 	const path = "/api/club/welcome-pictures"
@@ -224,6 +228,7 @@ func TestWelcomePictures(t *testing.T) {
 
 // The hello screen is the first thing an invitee sees, before anything else is open to them.
 func TestWelcomePicturesAreOpenDuringOnboarding(t *testing.T) {
+	t.Parallel()
 	e, alex, _ := newInvitee(t, nil)
 	const path = "/api/club/welcome-pictures"
 	list := e.mustOK(e.do("POST", path, upload("image/png", pictureFile(t, 20, 10), map[string]string{"alt": "x"}), e.owner()))
@@ -307,6 +312,7 @@ func TestAPictureIsNotReadBeforeItsTurn(t *testing.T) {
 }
 
 func TestWelcomePicturesTwoEditors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.as("user-leadership")
 	const path = "/api/club/welcome-pictures"

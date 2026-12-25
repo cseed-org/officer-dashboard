@@ -9,6 +9,7 @@ import (
 // and the list says who is invited, how they answered and whether it is the caller's.
 
 func TestOrgMoveBetweenCalendars(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Plan", "startsAt": "2026-11-24T10:00:00-08:00", "endsAt": "2026-11-24T11:00:00-08:00", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	gid := e.orgGoogleID(id)
@@ -53,6 +54,7 @@ func TestOrgMoveBetweenCalendars(t *testing.T) {
 }
 
 func TestOrgMoveRecoversALostAnswer(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Plan", "startsAt": "2026-11-24T10:00:00-08:00", "endsAt": "2026-11-24T11:00:00-08:00"})
 	gid := e.orgGoogleID(id)
@@ -75,6 +77,7 @@ func TestOrgMoveRecoversALostAnswer(t *testing.T) {
 }
 
 func TestOrgListAttendeesAndMine(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	mine := e.meeting(map[string]any{"calendarKey": "internal", "title": "With Priya", "startsAt": "2026-11-24T10:00:00-08:00", "endsAt": "2026-11-24T11:00:00-08:00", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
 	e.meeting(map[string]any{"calendarKey": "internal", "title": "Without", "startsAt": "2026-11-25T10:00:00-08:00", "endsAt": "2026-11-25T11:00:00-08:00", "invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}})

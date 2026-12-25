@@ -6,6 +6,7 @@ import (
 )
 
 func TestP2ServiceMutationsRevalidateBearerAtCommit(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"calendar", "purchase", "luma", "buildspace"} {
 		for _, change := range []string{"revoke", "expire", "deactivate", "demote", "scope"} {
 			t.Run(target+"/"+change, func(t *testing.T) {

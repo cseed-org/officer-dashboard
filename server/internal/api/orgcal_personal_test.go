@@ -10,6 +10,7 @@ import (
 )
 
 func TestPersonalCalendarDefaultAndChoice(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, personalOn)
 	who := e.as("user-priya")
 	r := e.mustOK(e.get("/api/me/calendar", who))
@@ -26,6 +27,7 @@ func TestPersonalCalendarDefaultAndChoice(t *testing.T) {
 }
 
 func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Mode switch", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
 	gid := e.orgGoogleID(id)
@@ -108,6 +110,7 @@ func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 }
 
 func TestPersonalCalendarTeamAndAllExpansion(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()
@@ -127,6 +130,7 @@ func TestPersonalCalendarTeamAndAllExpansion(t *testing.T) {
 }
 
 func TestPersonalCalendarRenameReshareRepairAndDailyReconcile(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	who := e.as("user-priya")
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, who))
@@ -175,6 +179,7 @@ func TestPersonalCalendarRenameReshareRepairAndDailyReconcile(t *testing.T) {
 }
 
 func TestPersonalCalendarQuotaAndBackoff(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	f.mu.Lock()
 	f.failACLInsert = true
@@ -212,6 +217,7 @@ func TestPersonalCalendarQuotaAndBackoff(t *testing.T) {
 }
 
 func TestPersonalCalendarOnboardingChoice(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, personalOn)
 	e.exec(`UPDATE users SET onboarding_version=0 WHERE id='user-priya'`)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
@@ -221,6 +227,7 @@ func TestPersonalCalendarOnboardingChoice(t *testing.T) {
 }
 
 func TestPersonalCalendarExplicitEmailKeepsItsAnswer(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Email guest", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "priya@example.org"}}})
 	gid := e.orgGoogleID(id)
@@ -240,6 +247,7 @@ func TestPersonalCalendarExplicitEmailKeepsItsAnswer(t *testing.T) {
 }
 
 func TestOrgQuotaHoldbackStillPulls(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Held writes", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	e.srv.orgRunMu.Lock()
@@ -254,6 +262,7 @@ func TestOrgQuotaHoldbackStillPulls(t *testing.T) {
 }
 
 func TestOrgRSVPRefusesAgents(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Agent answer", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	u, err := e.db.Read().UserByID(context.Background(), "user-priya")
@@ -275,6 +284,7 @@ func TestOrgRSVPRefusesAgents(t *testing.T) {
 }
 
 func TestPersonalCalendarMarkerRecoveryAndCaseOnlyEmail(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()

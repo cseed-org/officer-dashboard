@@ -51,6 +51,7 @@ func (e *testEnv) people(r reply, members, reviews, attendeesNew, attendeesKnown
 var hackNight = []string{"lumaEventId", "evt-hack", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
 
 func TestGuestImportPreviewGroupsPeopleAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.member("m-maya", "Maya", "Osei", "maya.osei@uw.example")
 	e.member("m-jordan", "Jordan", "Lee", "jordan@uw.example")
@@ -83,6 +84,7 @@ func TestGuestImportPreviewGroupsPeopleAndWritesNothing(t *testing.T) {
 }
 
 func TestTheSameFileTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	csv := lumaCSV(t, "hack-night.csv")
 	first := e.importCSV(csv, hackNight...)
@@ -115,6 +117,7 @@ func TestTheSameFileTwiceChangesNothing(t *testing.T) {
 }
 
 func TestARenamedCopyOfAnEventWaitsForAnOfficer(t *testing.T) {
+	t.Parallel()
 	copyFields := []string{"lumaEventId", "evt-copy", "eventName", "HACK-NIGHT!", "eventStartsAt", "2026-10-23T20:30:00-07:00"}
 	setup := func(t *testing.T) (*testEnv, string, string) {
 		e := newEnv(t)
@@ -192,6 +195,7 @@ func TestARenamedCopyOfAnEventWaitsForAnOfficer(t *testing.T) {
 }
 
 func TestOtherTitlesAndDaysAreNotHeld(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
 	for i, f := range [][2]string{{"Hack Night 2", "2026-10-23T18:00:00-07:00"}, {"Hack Night", "2026-10-30T18:00:00-07:00"}} {
@@ -203,6 +207,7 @@ func TestOtherTitlesAndDaysAreNotHeld(t *testing.T) {
 }
 
 func TestNameMatchesWaitForAnOfficer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	memberID := strings.Repeat("b", 71)
 	e.member(memberID, "Jordan", "Lee", "jordan@uw.example")
@@ -251,6 +256,7 @@ func TestNameMatchesWaitForAnOfficer(t *testing.T) {
 // A guest of two events joins the club: the member edit that records their address moves the
 // history and removes the attendee.
 func TestMemberEditMovesAttendeeHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
 	d1 := newFakeD1(t)
@@ -277,6 +283,7 @@ func TestMemberEditMovesAttendeeHistory(t *testing.T) {
 }
 
 func TestNotThemNeedsNoPermissionAndAnOutdatedYesIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.member("m-jordan", "Jordan", "Lee", "jordan@uw.example")
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
@@ -296,6 +303,7 @@ const survey = "Email,Timestamp\nlena.torres@mail.example,2026-10-24T09:00:00Z\n
 // A survey file can make an event too, so it waits like a guest file, and one answer about
 // the event settles both.
 func TestASurveyOfALikelyDuplicateWaitsToo(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
 	asSurvey := append([]string{"kind", "reflections"}, hackNightCopy...)
@@ -326,6 +334,7 @@ func TestASurveyOfALikelyDuplicateWaitsToo(t *testing.T) {
 }
 
 func TestADiscardedImportLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
 	people := `SELECT (SELECT count(*) FROM attendees) || ' ' || (SELECT count(*) FROM event_guests) || ' ' || (SELECT count(*) FROM events) || ' ' || (SELECT count(*) FROM import_batches) || ' ' || (SELECT count(*) FROM event_holds)`
@@ -346,6 +355,7 @@ func TestADiscardedImportLeavesNothingBehind(t *testing.T) {
 }
 
 func TestEveryPossibleDuplicateIsOffered(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ids := []string{}
 	for i, status := range []string{"cancelled", "published", "published"} {
@@ -369,6 +379,7 @@ func TestEveryPossibleDuplicateIsOffered(t *testing.T) {
 
 // The ingest API has nobody to ask, so it imports and an officer is shown the pair.
 func TestAnIngestedDuplicateIsListed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	first := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
 	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"ingest:luma"}}, e.owner())).str("plaintext")
@@ -406,6 +417,7 @@ func TestAnIngestedDuplicateIsListed(t *testing.T) {
 
 // The same guest with another email stays one row, however the id was sent.
 func TestIngestTrimsTheLumaGuestID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"ingest:luma"}}, e.owner())).str("plaintext")
 	for _, g := range [][2]string{{" g-1 ", "new@mail.example"}, {"g-1", "other@mail.example"}} {
@@ -418,6 +430,7 @@ func TestIngestTrimsTheLumaGuestID(t *testing.T) {
 
 // Luma Plus keeps the Luma event id in luma_links, not on the event.
 func TestACSVFindsTheEventPlusPublished(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Hack Night", "Renamed on Luma"} {
 		e := newEnv(t)
 		if err := e.db.Write(context.Background(), func(q *store.Queries) error {
@@ -436,6 +449,7 @@ func TestACSVFindsTheEventPlusPublished(t *testing.T) {
 }
 
 func TestTheSameFileAfterATimeZoneFixIsImported(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	csv := "name,email,created_at,checked_in_at\nAnn Lee,ann@mail.example,2026-10-20 10:00,2026-10-23 18:10\n"
 	id := e.importCSV(csv, hackNight...).str("eventId")
@@ -454,6 +468,7 @@ func TestTheSameFileAfterATimeZoneFixIsImported(t *testing.T) {
 }
 
 func TestUnreadableAndHugeFilesAreRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u16 := "\xff\xfe"
 	for _, c := range utf16.Encode([]rune("name,email\nZoë,zoe@mail.example\n")) {
@@ -481,6 +496,7 @@ func TestUnreadableAndHugeFilesAreRefused(t *testing.T) {
 }
 
 func TestAFileWithNothingToImportSavesNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	saved := `SELECT (SELECT count(*) FROM events) || ' ' || (SELECT count(*) FROM import_batches)`
 	before := e.scalar(saved)
@@ -510,6 +526,7 @@ func TestAFileWithNothingToImportSavesNothing(t *testing.T) {
 
 // Same day and mostly the same people under another title: a notice, never a hold.
 func TestARenamedEventWithTheSameGuestsIsPointedOut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	first := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
 	renamed := []string{"lumaEventId", "evt-renamed", "eventName", "Autumn Hackathon", "eventStartsAt", "2026-10-23T12:00:00-07:00"}
@@ -550,6 +567,7 @@ func TestARenamedEventWithTheSameGuestsIsPointedOut(t *testing.T) {
 }
 
 func TestANameTwoMembersHaveIsExplained(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.member("m-jordan", "Jordan", "Lee", "jordan@uw.example")
 	e.member("m-jordan2", "Jordan", "Lee", "jordan2@uw.example")

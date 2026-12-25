@@ -21,6 +21,7 @@ import (
 // M1: someone with Approve purchases cannot pay out their own request. Settling
 // (reimbursed / fulfilled) and closing their own request needs another approver.
 func TestRequesterCannotSettleOrCloseOwnRequest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
 	made := e.mustOK(e.post("/api/requests", with(purchase, "type", "reimbursement", "submit", true), dir))
@@ -61,6 +62,7 @@ func TestRequesterCannotSettleOrCloseOwnRequest(t *testing.T) {
 // M1: Approve purchases settles at most the approved estimate plus the agent tolerance; more
 // than that needs an owner. The ceiling is shown in the detail.
 func TestDirectorSettlementIsCappedByTolerance(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id") // 2 × $50
@@ -88,6 +90,7 @@ func TestDirectorSettlementIsCappedByTolerance(t *testing.T) {
 // creator lacks the permission and works again once they have it back. Deactivating the
 // creator revokes it outright.
 func TestServiceTokenFollowsItsCreator(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	issue := func(userID string) (id, secret string) {
@@ -128,6 +131,7 @@ func TestServiceTokenFollowsItsCreator(t *testing.T) {
 // A session used every day still ends 30 days after sign-in: the expiry slides while used
 // but never past created_at + 30 days, and day 30 answers 401.
 func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
+	t.Parallel()
 	if sessionMaxAge != 30*24*time.Hour {
 		t.Fatalf("sessionMaxAge = %v, want 30 days", sessionMaxAge)
 	}
@@ -163,6 +167,7 @@ func TestSessionsHaveAnAbsoluteLifetime(t *testing.T) {
 // On both sides an unused session ends at its stored expiry. A used one slides, and never lasts
 // past 30 days after sign-in, whatever its row says.
 func TestOfficerAndPortalSessionLimits(t *testing.T) {
+	t.Parallel()
 	const day = 24 * time.Hour
 	for _, side := range []struct {
 		name, table, path string
@@ -210,6 +215,7 @@ func TestOfficerAndPortalSessionLimits(t *testing.T) {
 
 // A token of one side is nothing to the other, even under the other side's cookie name.
 func TestOfficerAndPortalSessionsDoNotCross(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer, builder := e.officer(), e.portalLogin("lp-account-alex")
 	for _, name := range []string{e.srv.sessionCookieName(), e.srv.portalCookieName()} {
@@ -222,6 +228,7 @@ func TestOfficerAndPortalSessionsDoNotCross(t *testing.T) {
 
 // A fresh sign-in sets a cookie that ends exactly 30 days later.
 func TestNewSessionCookieEndsAtDay30(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	rec := httptest.NewRecorder()
 	if err := e.srv.createSession(context.Background(), rec, "user-priya", "test", ""); err != nil {
@@ -250,6 +257,7 @@ func TestNewSessionCookieEndsAtDay30(t *testing.T) {
 // Sessions issued under the old 90-day cap that are more than 30 days old stop working on
 // deploy, even with an expiry still in the future.
 func TestOldLongSessionsAreRejectedAfterDeploy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := auth.RandomToken(32)
 	created := e.clock.Add(-31 * 24 * time.Hour)
@@ -267,6 +275,7 @@ func TestOldLongSessionsAreRejectedAfterDeploy(t *testing.T) {
 
 // Signing in again replaces the browser's previous session instead of leaving it alive.
 func TestReLoginReplacesTheOldSession(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
 	old := e.login("user-priya")
 	cs, state := startLogin(t, e, "/")
@@ -281,6 +290,7 @@ func TestReLoginReplacesTheOldSession(t *testing.T) {
 }
 
 func TestHealthShowsTheVersionOnlyToSignedInUsers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	anonHealth := e.mustOK(e.get("/api/health", anon))
 	if anonHealth.at("version") != nil || anonHealth.at("ok") != true {
@@ -294,6 +304,7 @@ func TestHealthShowsTheVersionOnlyToSignedInUsers(t *testing.T) {
 // Receipts are financial records: the requester and Approve purchases may download them, other
 // officers may not.
 func TestReceiptDownloadIsLimitedToRequesterAndDirectors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Submitted, so every officer can open the request (drafts are private).
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
@@ -323,6 +334,7 @@ func TestReceiptDownloadIsLimitedToRequesterAndDirectors(t *testing.T) {
 // user, an inactive one, or the last owner. (Making someone an owner also sets the stored
 // role, which a database check needs.)
 func TestOwnerChangeErrorsAreFriendly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, owner))
@@ -352,6 +364,7 @@ func TestOwnerChangeErrorsAreFriendly(t *testing.T) {
 // M5: any officer may page through members, but reading past the first page is
 // recorded in the audit log (bulk reads leave a trace; the first page does not).
 func TestMemberPagingPastTheFirstPageIsAudited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.get("/api/members?limit=50", e.officer()))
 	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'members.paged'`); n != int64(0) {
@@ -375,6 +388,7 @@ func TestMemberPagingPastTheFirstPageIsAudited(t *testing.T) {
 // Sign-in, dev login and upload/import routes are rate limited per client IP. Behind the
 // local reverse proxy (a loopback peer) the client is the last X-Forwarded-For hop.
 func TestAuthAndUploadRoutesAreRateLimitedPerIP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit, c.UploadRateLimit = 3, 2 })
 	a := actor{remote: "198.51.100.7:5000"}
 	for i := 0; i < 3; i++ {
@@ -429,6 +443,7 @@ func TestAuthAndUploadRoutesAreRateLimitedPerIP(t *testing.T) {
 // script hashes; everything else (JSON, files, errors, redirects) gets a CSP that allows
 // nothing, so a response that is somehow rendered as a document cannot run script.
 func TestEveryResponseIsTypedAndCarriesACSP(t *testing.T) {
+	t.Parallel()
 	site := fstest.MapFS{
 		"index.html": {Data: []byte("<!doctype html><script>document.documentElement.dataset.x='1'</script><h1>home</h1>")},
 		"404.html":   {Data: []byte("<h1>nope</h1>")},
@@ -495,6 +510,7 @@ func TestEveryResponseIsTypedAndCarriesACSP(t *testing.T) {
 // Behind a proxy on another host (the container topology), TRUSTED_PROXIES names it, so
 // each forwarded client gets its own budget. Untrusted peers' X-Forwarded-For is ignored.
 func TestRateLimitTrustsConfiguredProxies(t *testing.T) {
+	t.Parallel()
 	_, docker, _ := net.ParseCIDR("172.18.0.0/16")
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit, c.TrustedProxies = 2, []*net.IPNet{docker} })
 	via := func(peer, xff string) actor {
@@ -524,6 +540,7 @@ func TestRateLimitTrustsConfiguredProxies(t *testing.T) {
 // IPv6 clients are limited per /48 (one host usually owns the whole prefix), and the
 // bucket map never grows past its cap however many addresses an attacker rotates through.
 func TestRateLimiterKeysIPv6By48AndCapsItsMemory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AuthRateLimit = 2 })
 	for i, addr := range []string{"[2001:db8:1:2::1]:1", "[2001:db8:1:2::ffff]:1"} {
 		expectStatus(t, fmt.Sprintf("v6 %d", i), e.get("/auth/login", actor{remote: addr}), 503)
@@ -545,6 +562,7 @@ func TestRateLimiterKeysIPv6By48AndCapsItsMemory(t *testing.T) {
 // own request. The job is hidden from that token and refused on claim; a
 // completion that somehow arrives is held for another approver instead of settling.
 func TestAgentTokenCannotFulfilTheCreatorsOwnRequest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	dir, lead := e.director(), e.as("user-leadership")
 	own := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "mine", "scopes": []string{"agent:jobs"}}, dir)).str("plaintext")

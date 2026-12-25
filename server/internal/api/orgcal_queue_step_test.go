@@ -47,6 +47,7 @@ func (e *testEnv) inStep(id string) bool {
 
 // Filing an invitation while a guest add waits keeps the add, on its own retry time.
 func TestOrgInboundFilingKeepsAWaitingGuestAdd(t *testing.T) {
+	t.Parallel()
 	e, f, gid, id := waitingGuestAdd(t)
 	due := e.scalar(`SELECT next_attempt_at FROM org_cal_outbox WHERE event_id=?`, id)
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"calendarKey": "internal"}, e.officer()))
@@ -70,6 +71,7 @@ func TestOrgInboundFilingKeepsAWaitingGuestAdd(t *testing.T) {
 
 // A cancelled invitation has nothing left to send, and can come back.
 func TestOrgInboundCancelledWhileAGuestAddWaits(t *testing.T) {
+	t.Parallel()
 	e, f, gid, id := waitingGuestAdd(t)
 	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
 	f.edit("primary", gid, func(g *orgcal.Event) { g.Status = "cancelled" })
@@ -102,6 +104,7 @@ func TestOrgInboundCancelledWhileAGuestAddWaits(t *testing.T) {
 // Rows an older version left out of step free themselves: a live one is sent, a cancelled
 // one is dropped, and neither stops the meetings behind it.
 func TestOrgQueueRowsLeftOutOfStepFreeThemselves(t *testing.T) {
+	t.Parallel()
 	for _, cancelled := range []bool{false, true} {
 		e, f, gid, id := waitingGuestAdd(t)
 		e.exec(`UPDATE org_cal_events SET revision=revision+1 WHERE id=?`, id)
@@ -126,6 +129,7 @@ func TestOrgQueueRowsLeftOutOfStepFreeThemselves(t *testing.T) {
 // An edit made while the drain is sending goes out in the same drain, whether it changes
 // the meeting being sent or one further down the list.
 func TestOrgDrainPicksUpConcurrentEdits(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	ids := map[string]string{}
 	for _, title := range []string{"A", "B"} {
@@ -170,6 +174,7 @@ func TestOrgDrainPicksUpConcurrentEdits(t *testing.T) {
 // Google refuses a guest add on an invitation that lists an officer under another of their
 // addresses: the add is over, not retried.
 func TestOrgInboundRefusedAddEndsWithAnotherOfficerAddress(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
 	gid := f.invite("partner@acme.com", "priya@uw.edu")
@@ -192,6 +197,7 @@ func TestOrgInboundRefusedAddEndsWithAnotherOfficerAddress(t *testing.T) {
 // The series was announced, then one of its sessions failed: the retry finishes the sessions
 // and emails nobody about the series again.
 func TestOrgProgramSessionFailureAnnouncesTheSeriesOnce(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	original := orgcal.Time{DateTime: "2026-11-24T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
 	f.instances = []orgcal.Event{{ID: "session", Start: original, End: orgcal.Time{DateTime: "2026-11-24T11:00:00-08:00"}, OriginalStartTime: &original, Status: "confirmed"}}
@@ -233,6 +239,7 @@ func (e *testEnv) saveOrgEvent(ev store.OrgEvent, enqueue bool) error {
 }
 
 func TestOrgInboundGuestAlreadyAtSchoolAddress(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
 	gid := f.invite("partner@acme.com", "priya@uw.edu")
@@ -260,6 +267,7 @@ func TestOrgInboundGuestAlreadyAtSchoolAddress(t *testing.T) {
 }
 
 func TestOrgInboundGuestSharesAnAddress(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"other officer", "self", "account", "room"} {
 		t.Run(kind, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)

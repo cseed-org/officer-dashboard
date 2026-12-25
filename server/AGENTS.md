@@ -34,3 +34,8 @@ SQL for the dashboard SQLite database goes in `server/internal/store/`. A packag
 
 After a request: `s.bg.Go`, with a context of its own. On a schedule: start it in
 `server/cmd/dashboard/main.go`, beside `sessionJanitor`. Either may stop half way or run twice.
+
+## Tests
+
+Start a test in `server/internal/api` with `t.Parallel()`, unless it or a subtest sets an environment or
+package variable (a hook, `live.Heartbeat`) or measures the whole process (allocations, goroutines).

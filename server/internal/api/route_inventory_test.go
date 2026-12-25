@@ -99,6 +99,7 @@ func stringValues(e ast.Expr, names map[string][]string) (out []string) {
 // TestRouteAuthorizationMatrixListsEveryRoute: each registered route has one row in the matrix and
 // answers its own path, and each row has a route. A row for every method is written `* /path`.
 func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
+	t.Parallel()
 	files := token.NewFileSet()
 	var parsed []*ast.File
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -154,6 +155,7 @@ func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
 }
 
 func TestRouteScanner(t *testing.T) {
+	t.Parallel()
 	for body, want := range map[string]string{
 		`mux.HandleFunc("GET /api/direct", s.wrap(list))`:                        "GET /api/direct",
 		`for _, p := range []string{"/a", path()} { h("OPTIONS "+p, cors) }`:     "",

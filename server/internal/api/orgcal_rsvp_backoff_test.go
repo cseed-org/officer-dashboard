@@ -23,6 +23,7 @@ func publishedEventWithFailingWrite(t *testing.T) (*testEnv, *orgFake, string, s
 // Review F-1: while a write is failing (Google 5xx, or the one-hour quota holdback), new
 // answers keep its schedule, attempts and error instead of re-arming it every two minutes.
 func TestOrgRSVPRefreshKeepsAFailingJobsBackoff(t *testing.T) {
+	t.Parallel()
 	e, f, id, gid, retry := publishedEventWithFailingWrite(t)
 	for i, status := range []string{"accepted", "tentative", "declined"} {
 		f.rsvp("events", gid, "priya@example.org", status)
@@ -56,6 +57,7 @@ func TestOrgRSVPRefreshKeepsAFailingJobsBackoff(t *testing.T) {
 
 // A changed revision is new work: the refresh resets the schedule and attempts.
 func TestOrgRSVPRefreshResetsBackoffForANewRevision(t *testing.T) {
+	t.Parallel()
 	e, f, id, gid, _ := publishedEventWithFailingWrite(t)
 	e.exec(`UPDATE org_cal_events SET revision=revision+1 WHERE id=?`, id)
 	f.rsvp("events", gid, "priya@example.org", "accepted")
@@ -76,6 +78,7 @@ func TestOrgRSVPRefreshResetsBackoffForANewRevision(t *testing.T) {
 
 // Without a failure, the refresh still waits for the burst of answers to settle.
 func TestOrgRSVPRefreshWaitsForTheBurst(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	ev := e.newEvent("Demo night")
 	e.mustOK(e.do("PATCH", "/api/events/"+ev, map[string]any{"status": "published"}, e.officer()))

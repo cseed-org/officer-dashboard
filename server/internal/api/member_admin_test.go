@@ -224,6 +224,7 @@ func grant(t *testing.T, e *testEnv, permissions ...auth.Permission) actor {
 // Remove, in one request: the D1 rows are gone, the linked officer account is off and the Access
 // change is queued. Undo puts all of it back, and the sync never resurrects them in between.
 func TestMemberRemoveAndUndoWithAccessSync(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	owner := s.owner()
 	d1 := withD1(t, s.testEnv)
@@ -322,6 +323,7 @@ func TestMemberRemoveAndUndoWithAccessSync(t *testing.T) {
 
 // A removal the Access sync's guards will hold says so at once, and the drawer keeps saying it.
 func TestMemberRemoveHeldForApproval(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	owner := s.owner()
 	withD1(t, s.testEnv)
@@ -345,6 +347,7 @@ func TestMemberRemoveHeldForApproval(t *testing.T) {
 }
 
 func TestMemberRemovePermissionsAndLinkedAccounts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	e.exec(`UPDATE users SET school_email='priya@uw.example' WHERE id='user-priya'`)
@@ -399,6 +402,7 @@ func TestMemberRemovePermissionsAndLinkedAccounts(t *testing.T) {
 
 // Removing a duplicate record of someone keeps their account: their other record still has the email.
 func TestMemberRemoveDuplicateKeepsTheAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	e.exec(`UPDATE users SET school_email='priya@uw.example' WHERE id='user-priya'`)
@@ -419,6 +423,7 @@ func TestMemberRemoveDuplicateKeepsTheAccount(t *testing.T) {
 // D1 decides: refused means nothing changed and the officer reads why; an answer that was lost is
 // settled by reading the rows back.
 func TestMemberRemoveWhenD1Fails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -491,6 +496,7 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 // With no answer and no read-back, the record is kept as unconfirmed, and removing again or
 // undoing it settles it.
 func TestMemberRemoveUnconfirmedCanBeFinished(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -521,6 +527,7 @@ func TestMemberRemoveUnconfirmedCanBeFinished(t *testing.T) {
 }
 
 func TestRemovedMembersList(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner, officer := e.owner(), e.officer()
@@ -552,6 +559,7 @@ func TestRemovedMembersList(t *testing.T) {
 }
 
 func TestMemberDeleteErases(t *testing.T) {
+	t.Parallel()
 	for _, removedFirst := range []bool{false, true} {
 		e := newEnv(t)
 		d1 := withD1(t, e)
@@ -619,6 +627,7 @@ func TestMemberDeleteErases(t *testing.T) {
 }
 
 func TestMemberPotentialAlum(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	path := "/api/members/m-plain/potential-alum"
@@ -671,6 +680,7 @@ func TestMemberPotentialAlum(t *testing.T) {
 
 // A pending officer invite also lets its email through Cloudflare, so a removal says so.
 func TestMemberRemoveNamesAPendingInvite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -683,6 +693,7 @@ func TestMemberRemoveNamesAPendingInvite(t *testing.T) {
 
 // While the sync is paused or backing off, a removal reads nothing from Cloudflare either.
 func TestMemberRemoveMakesNoCloudflareCallWhileTheSyncMakesNone(t *testing.T) {
+	t.Parallel()
 	for name, quiet := range map[string]func(s *syncEnv, owner actor){
 		"paused": func(s *syncEnv, owner actor) { s.mustOK(s.post("/api/admin/access-sync/pause", nil, owner)) },
 		"backing off": func(s *syncEnv, _ actor) {

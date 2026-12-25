@@ -32,6 +32,7 @@ func (q *countQueries) QueryRowContext(ctx context.Context, s string, args ...an
 }
 
 func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	q := e.db.Read()
@@ -123,6 +124,7 @@ func TestJobDetailsConstantQueriesAndParity(t *testing.T) {
 }
 
 func TestDesignDeliveredHistoryBoundedAndComplete(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	who := e.officer()
@@ -205,6 +207,7 @@ func TestDesignDeliveredHistoryBoundedAndComplete(t *testing.T) {
 }
 
 func TestMemberOfficersAllEmailKinds(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"uw", "cs", "personal"} {
 		t.Run(kind, func(t *testing.T) {
 			e := newEnv(t)
@@ -268,6 +271,7 @@ func BenchmarkMemberOfficers(b *testing.B) {
 }
 
 func TestScopedBuildspaceActivityParity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	q := e.db.Read()

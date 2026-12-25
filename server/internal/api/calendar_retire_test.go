@@ -31,6 +31,7 @@ func (ce *connEnv) personalGrant() bool {
 }
 
 func TestPersonalGoogleGrantsAreRevokedAndDeleted(t *testing.T) {
+	t.Parallel()
 	ce := retireEnv(t)
 	before := ce.fake.count("POST oauth2.googleapis.com/revoke")
 	ce.srv.retirePersonalGoogle(context.Background())
@@ -68,6 +69,7 @@ func TestPersonalGoogleGrantsAreRevokedAndDeleted(t *testing.T) {
 
 // A revoke ends every grant of the account: the club calendar and Drive keep theirs.
 func TestPersonalGoogleGrantOfAnAccountInUseIsOnlyDeleted(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		setup         string
 		revokes, kept int64
@@ -105,6 +107,7 @@ func TestPersonalGoogleGrantOfAnAccountInUseIsOnlyDeleted(t *testing.T) {
 }
 
 func TestPersonalGoogleRetireRetriesThenGivesUpAfterAWeek(t *testing.T) {
+	t.Parallel()
 	ce := retireEnv(t)
 	ce.fake.mu.Lock()
 	ce.fake.revokeStatus = 503
@@ -132,6 +135,7 @@ func TestPersonalGoogleRetireRetriesThenGivesUpAfterAWeek(t *testing.T) {
 }
 
 func TestPersonalCalendarRoutesAreGone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, rt := range [][2]string{{"GET", "/auth/google/callback?state=x&code=y"}, {"POST", "/api/me/calendar/test"}, {"GET", "/api/me/calendar/google/connect"}, {"DELETE", "/api/me/calendar/google"}, {"GET", "/api/me/calendar-emails"}, {"POST", "/api/me/calendar-emails"}} {
 		if r := e.do(rt[0], rt[1], nil, e.officer()); r.Status != 404 && r.Status != 405 {

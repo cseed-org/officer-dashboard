@@ -16,6 +16,7 @@ func (e *testEnv) guestData(id string) string {
 }
 
 func TestEventListGuestData(t *testing.T) {
+	t.Parallel()
 	const starts, ends = "2026-10-20T18:00:00-07:00", "2026-10-20T20:00:00-07:00"
 	during, after := time.Date(2026, 10, 21, 2, 0, 0, 0, time.UTC), time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC)
 	before := during.AddDate(0, 0, -3)
@@ -77,6 +78,7 @@ func TestEventListGuestData(t *testing.T) {
 
 // The ingest API records no import batch.
 func TestIngestedGuestsCountAsRead(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	for i, starts := range []string{"2026-10-20T18:00:00-07:00", "2026-11-20T18:00:00-08:00"} {
@@ -93,6 +95,7 @@ func TestIngestedGuestsCountAsRead(t *testing.T) {
 // After an early read by Luma Plus, a guest from the ingest API says that there is a later list. One
 // that Luma added alone does not.
 func TestIngestAfterAnEarlyPlusRead(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	ingest := func(at time.Time, email string) string {
@@ -119,6 +122,7 @@ func TestIngestAfterAnEarlyPlusRead(t *testing.T) {
 
 // A tentative event is over after its last day, in the club's time zone.
 func TestTentativeGuestDataWaitsForTheLastDay(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", with(springSocial, "tentativeFrom", "2026-10-19", "tentativeTo", "2026-10-20", "status", "published"), e.officer())).str("event", "id")
 	for _, tc := range []struct {

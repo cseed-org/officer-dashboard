@@ -8,6 +8,7 @@ import (
 )
 
 func TestCommitmentHistoryInterleaved(t *testing.T) {
+	t.Parallel()
 	cutoff := time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC)
 	id, other := "req", "other"
 	approved, closed, job := `{"status":"approved"}`, `{"status":"closed"}`, `{"requestId":"req"}`

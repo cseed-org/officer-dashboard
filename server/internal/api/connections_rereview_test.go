@@ -50,6 +50,7 @@ func withHostSecret(secret string) func(*Config) {
 // secret that nobody read are moved to the sealing key at start, so replacing the client
 // secret on the host afterwards strands nothing.
 func TestAHostSecretChangeAfterStartStrandsNoUnreadLegacyRow(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret})
 	ctx := context.Background()
 	sealTokens(t, ce, calendar.NewSealer(connOldSecret), nil)
@@ -90,6 +91,7 @@ func TestAHostSecretChangeAfterStartStrandsNoUnreadLegacyRow(t *testing.T) {
 // sealed with. Another key is reported, nothing is rewritten, and the Google client
 // cannot be changed until the right key is back.
 func TestAnotherSealingKeyIsDetectedAndNothingIsRewritten(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret})
 	ctx := context.Background()
 	if err := ce.restart(t); err != nil {
@@ -195,6 +197,7 @@ func TestALateCallbackAtTheChangeCommitIsRefused(t *testing.T) {
 // effect are not silently given to the next client: the change needs confirmation, and
 // they then report that they need reconnecting.
 func TestGrantsWithNoRecordedClientAreNotAdoptedByANewClient(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
 	sealTokens(t, ce, keyOnly(), nil) // stored before the client ID was recorded

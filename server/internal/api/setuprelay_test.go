@@ -136,6 +136,7 @@ func renewed(e *testEnv, r reply) bool {
 func showsRelay(r reply) bool { return strings.Contains(string(r.Raw), "Dashboard setup code") }
 
 func TestSetupRelayShowsTheCodeAndDoesNothingElse(t *testing.T) {
+	t.Parallel()
 	e, calls := relayEnv(t)
 	state := mintState(t, e, relaySecret)
 	cookies := signInCookies(t, e)
@@ -173,6 +174,7 @@ func TestSetupRelayShowsTheCodeAndDoesNothingElse(t *testing.T) {
 
 // F-10: the page tells the reader never to pass the code on.
 func TestSetupRelayPageWarnsNeverToSendTheCode(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	r := e.get(relayURL(mintState(t, e, relaySecret), relayCode), anon)
 	page := string(r.Raw)
@@ -188,6 +190,7 @@ func TestSetupRelayPageWarnsNeverToSendTheCode(t *testing.T) {
 }
 
 func TestSetupRelayHeaders(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	r := e.get(relayURL(mintState(t, e, relaySecret), relayCode), anon)
 	h := r.Header
@@ -232,6 +235,7 @@ func TestSetupRelayHeaders(t *testing.T) {
 // Anything that is not exactly a fresh, correctly signed setup callback takes the normal
 // sign-in path, which refuses it: the same redirect and cookie clearing as any bad state.
 func TestSetupRelayRefusesAnythingElseThroughTheNormalErrorPath(t *testing.T) {
+	t.Parallel()
 	e, calls := relayEnv(t)
 	normal := e.get("/auth/callback?code=x&state=tampered", anon)
 	if normal.Status != 302 || normal.Header.Get("Location") != "/login?error=state" {
@@ -287,6 +291,7 @@ func TestSetupRelayRefusesAnythingElseThroughTheNormalErrorPath(t *testing.T) {
 
 // With no Discord client secret configured, there is no relay.
 func TestSetupRelayIsOffWithoutAClientSecret(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	state, _ := auth.MintSetupState(relaySecret, e.clock, nil)
 	if r := e.get(relayURL(state, relayCode), anon); showsRelay(r) || r.Header.Get("Location") != "/login?error=state" {
@@ -301,6 +306,7 @@ func TestSetupRelayIsOffWithoutAClientSecret(t *testing.T) {
 // Review F-3: only the exact path the router sends to authCallback is the relay; any
 // other spelling gets the normal session handling (a due session is renewed) and no page.
 func TestSetupRelayMatchesOnlyTheRoutedPath(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	q := "?" + url.Values{"code": {relayCode}, "state": {mintState(t, e, relaySecret)}}.Encode()
 	for _, p := range []string{"/auth/callback/", "/auth//callback", "/auth/./callback", "/x/../auth/callback", "//auth/callback", "/auth/%63allback", "/auth%2Fcallback", "/AUTH/callback"} {
@@ -317,6 +323,7 @@ func TestSetupRelayMatchesOnlyTheRoutedPath(t *testing.T) {
 // Review F-7: the withAuth skip is for one page only. A setup query on any other route
 // changes nothing about its authentication.
 func TestSetupQueryDoesNotSkipAuthElsewhere(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	q := "?" + url.Values{"code": {relayCode}, "state": {mintState(t, e, relaySecret)}}.Encode()
 	if r := e.get("/api/me"+q, actor{cookie: renewalDueSession(t, e)}); r.Status != 200 || !renewed(e, r) {
@@ -336,6 +343,7 @@ func TestSetupQueryDoesNotSkipAuthElsewhere(t *testing.T) {
 // The normal sign-in is unchanged by the branch: its states never start with the prefix,
 // and a full sign-in still works with the relay in place.
 func TestSignInStatesNeverReachTheSetupRelay(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
 	// 20 sign-ins fit the per-IP /auth budget (30 a minute) with the requests below;
 	// auth.TestSignInStatesNeverLookLikeSetupStates draws thousands of states.
@@ -432,6 +440,7 @@ func (d *strictDiscord) approve(t *testing.T, link, discordUser string) string {
 // to approve it. The relay must not show the officer the code: the callback takes the
 // normal error path, and the attacker's own pending sign-in has nothing to finish with.
 func TestSetupRelayCannotBeUsedToStealASignInCode(t *testing.T) {
+	t.Parallel()
 	d := newStrictDiscord(t)
 	e := newEnv(t, func(c *Config) {
 		cl := auth.NewDiscord("cid", relaySecret, "http://localhost:8090/auth/callback")
@@ -474,6 +483,7 @@ func TestSetupRelayCannotBeUsedToStealASignInCode(t *testing.T) {
 // As deployed, /auth/callback is behind Cloudflare Access: the relay is reachable only
 // with a valid Access assertion, like the sign-in it sits in.
 func TestSetupRelayIsBehindCloudflareAccess(t *testing.T) {
+	t.Parallel()
 	signer := newAccessSigner(t)
 	e, _ := relayEnv(t, func(c *Config) { c.Access = signer.verifier })
 	state := mintState(t, e, relaySecret)
@@ -490,6 +500,7 @@ func TestSetupRelayIsBehindCloudflareAccess(t *testing.T) {
 // state, even with another code, takes the normal error path, with the normal session
 // handling.
 func TestSetupRelayShowsEachStateOnce(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	state := mintState(t, e, relaySecret)
 	if r := e.get(relayURL(state, relayCode), anon); !showsRelay(r) {
@@ -515,6 +526,7 @@ func TestSetupRelayShowsEachStateOnce(t *testing.T) {
 }
 
 func TestRelaySeenIsBoundedExpiresAndClaimsOnce(t *testing.T) {
+	t.Parallel()
 	var seen relaySeen
 	now := testNow
 	exp := now.Add(auth.SetupStateTTL)
@@ -558,6 +570,7 @@ func TestRelaySeenIsBoundedExpiresAndClaimsOnce(t *testing.T) {
 // apart from one minted just before the start, and refusing it fails closed (connect
 // prints a new link).
 func TestSetupRelayRefusesStatesMintedBeforeTheServerStarted(t *testing.T) {
+	t.Parallel()
 	a, _ := relayEnv(t)
 	shown := mintState(t, a, relaySecret)
 	if r := a.get(relayURL(shown, relayCode), anon); !showsRelay(r) {
@@ -584,6 +597,7 @@ func TestSetupRelayRefusesStatesMintedBeforeTheServerStarted(t *testing.T) {
 // skipped. Of many simultaneous first requests exactly one shows the page; every other one
 // gets the whole normal path, session renewal included.
 func TestSetupRelaySimultaneousFirstRequestsShowOnePage(t *testing.T) {
+	t.Parallel()
 	e, _ := relayEnv(t)
 	// Ten rounds of 30 simultaneous first requests, each round with a fresh state: a race
 	// between checking and claiming shows up as a loser without its session renewal.

@@ -10,6 +10,7 @@ import (
 )
 
 func TestRecoverHandlerPanic(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"early", "header", "flush"} {
 		t.Run(mode, func(t *testing.T) {
 			var log bytes.Buffer

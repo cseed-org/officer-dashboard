@@ -30,6 +30,7 @@ func onboard(e *testEnv, userID string) {
 // Other officers see which of the emails it is only for themselves.
 
 func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{
 		"discordId": "100000000000000901", "name": "Noor Ali", "subteamIds": []string{"team-events"}, "schoolEmail": "  Noor.Ali@Example.ORG ",
@@ -75,6 +76,7 @@ func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 }
 
 func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
 	r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "PRIYA@example.org"}, e.director())
@@ -98,6 +100,7 @@ func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
 }
 
 func TestAccessEmailOfOfficersAndOwners(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := map[string]any{"schoolEmail": "jordan@example.org"}
 	// Someone with Edit officers can't change their own, or an owner's.
@@ -126,6 +129,7 @@ func inviteWithEmail(method, email string) map[string]any {
 }
 
 func TestAccessEmailOnInvitesCarriesOverAtSignIn(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	inv := e.mustOK(e.post("/api/invites", inviteWithEmail("link", " Alex@Example.org"), e.director()))
 	id := inv.str("invite", "id")
@@ -190,6 +194,7 @@ func TestAccessEmailOnInvitesCarriesOverAtSignIn(t *testing.T) {
 }
 
 func TestAccessEmailInviteClashes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@example.org"}, e.director()))
 	r := e.post("/api/invites", inviteWithEmail("link", "priya@example.org"), e.director())
@@ -232,6 +237,7 @@ func TestAccessEmailInviteClashes(t *testing.T) {
 // which of the two it is (accessEmail, signInUses) and the sign-in state. A person sees
 // which of their own is theirs, in their own profile, so they know which one is locked.
 func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const secret = "zz-access-only@example.org" // appears nowhere else in the seed
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@school.edu", "personalEmail": secret, "usePersonalEmail": true}, e.director()))
@@ -311,6 +317,7 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 // on that invite, unless the request sets one itself. A null is refused: nobody is added
 // without a sign-in email.
 func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expire := func(discordID, email string) {
 		t.Helper()
@@ -353,6 +360,7 @@ func TestAccessEmailAddAccountOverExpiredInvite(t *testing.T) {
 // The sync keeps an owner's former sign-in email (accesssync.InputFrom). It reads the former
 // address from owner_access_emails, which database triggers fill when an account changes.
 func TestAnOwnersFormerSignInEmailIsRecordedForTheSync(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@example.org"}, owner))

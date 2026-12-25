@@ -79,6 +79,7 @@ func (r *gatedReadCloser) Read(p []byte) (int, error) {
 func (r *gatedReadCloser) Close() error { return nil }
 
 func TestPortalProfileRequiresLiveSessionAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	builder := e.portalLogin("lp-account-alex")
 	before := e.scalar(`SELECT name FROM buildspace_launchpad_people WHERE id='bs-person-01'`)
@@ -100,6 +101,7 @@ func TestPortalProfileRequiresLiveSessionAtCommit(t *testing.T) {
 
 // Archiving normally ends the sessions; one that outlives it opens nothing but the sign-out.
 func TestArchivedBuilderCanOnlySignOut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	builder, other := e.portalLogin("lp-account-alex"), e.portalLogin("lp-account-alex")
 	e.exec(`UPDATE buildspace_launchpad_people SET archived_at=1 WHERE id='bs-person-01'`)
@@ -123,6 +125,7 @@ func TestArchivedBuilderCanOnlySignOut(t *testing.T) {
 }
 
 func TestPortalProfileAndProjectRejectNewlyArchivedBuilder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		path   string
@@ -154,6 +157,7 @@ func TestPortalProfileAndProjectRejectNewlyArchivedBuilder(t *testing.T) {
 }
 
 func TestPortalBuilderActivityRequiresLiveSessionAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	builder := e.portalLogin("lp-account-alex")
 	body := map[string]any{"kind": "weekly", "date": "2026-10-31", "body": "Written after disable", "status": "on-track"}
@@ -173,6 +177,7 @@ func TestPortalBuilderActivityRequiresLiveSessionAtCommit(t *testing.T) {
 }
 
 func TestPortalOnboardingRequiresActiveAccountAndSessionAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	builder := e.activate("lp-invite-sky", "300000000000000010")
 	body := map[string]any{"name": "Sky Morales", "pronouns": "", "designation": "Founder", "bio": "", "project": map[string]any{"mode": "join", "projectId": "bs-sprout"}}
@@ -192,6 +197,7 @@ func TestPortalOnboardingRequiresActiveAccountAndSessionAtCommit(t *testing.T) {
 }
 
 func TestPortalMentorActivityRequiresActiveAccountAndSessionAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mentor := e.portalLogin("lp-account-maya")
 	body := map[string]any{"projectId": "bs-moss", "personId": "bs-person-02", "date": "2026-10-31", "body": "Mentor note after disable", "status": "on-track", "visibility": "team"}
