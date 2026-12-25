@@ -27,21 +27,30 @@ import (
 //	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restore --latest --output /data/restore.db.gz.age
 //
 // It writes ciphertext only; decryption happens offline (backup.py restore --input). In the
-// database it saves only a refreshed or refused Drive sign-in and the sealing key's check value.
+// database it saves only the Drive sign-in, when that is refreshed, refused or sealed again
+// under the token sealing key, and that key's check value.
 func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer) error {
-	err := driveBackup(args, getenv, stdout, nil)
-	if store.IsSchemaMismatch(err) {
-		return fmt.Errorf("this image does not fit the dashboard database, which has the structure of another version (%w). The database was not migrated. "+
-			"Run the command with the image the dashboard last ran, or %s", err, driveWebRestore)
+	return driveBackup(args, getenv, stdout, nil)
+}
+
+// driveBackup is driveBackupCmd; client is nil in production (default HTTP).
+func driveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
+	err := runDriveBackup(args, getenv, stdout, client)
+	if store.IsDatabaseError(err) {
+		return databaseUnusable(err)
 	}
 	return err
+}
+
+func databaseUnusable(err error) error {
+	return fmt.Errorf("the dashboard database could not be used, and was not migrated: %w. "+
+		"If another version made it, run the command with the image the dashboard last ran. Or %s", err, driveWebRestore)
 }
 
 // driveWebRestore is the way to a copy in Drive without the dashboard's database.
 const driveWebRestore = "download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>"
 
-// driveBackup is driveBackupCmd; client is nil in production (default HTTP).
-func driveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
+func runDriveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
 	cmd := "restore"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
@@ -72,7 +81,7 @@ func driveBackup(args []string, getenv func(string) string, stdout io.Writer, cl
 	if _, err := os.Stat(s.DBPath); errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Instead, %s", s.DBPath, driveWebRestore)
 	} else if err != nil {
-		return err
+		return databaseUnusable(err)
 	}
 	db, err := store.OpenUnmigrated(s.DBPath)
 	if err != nil {
@@ -153,7 +162,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 	drive, err := api.New(cfg).Drive(ctx)
 	var noRoot *api.APIError
 	switch {
-	case err != nil && fallbackErr != nil:
+	case err != nil && fallbackErr != nil && !store.IsDatabaseError(err):
 		return nil, fallbackErr
 	case errors.As(err, &noRoot):
 		return nil, fmt.Errorf("%s Or set DRIVE_ROOT_FOLDER_ID", noRoot.Message)

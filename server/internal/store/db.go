@@ -86,6 +86,8 @@ type DB struct {
 	R     *sql.DB
 	Path  string
 	cache *queryCache
+
+	unmigrated bool // opened by OpenUnmigrated: Close leaves the statistics alone
 }
 
 // queryCache stores only statements explicitly selected by read models. Their
@@ -107,26 +109,27 @@ func dsn(path string, params url.Values) string {
 
 // Open opens (creating if needed) the database in WAL mode, applies pending migrations and
 // returns the writer and reader handles.
-func Open(path string) (*DB, error) { return open(path, "rwc", migrate) }
+func Open(path string) (*DB, error) { return open(path, true) }
 
-// OpenUnmigrated is Open for a command that must leave the schema as it finds it: it never
-// migrates, and never creates the database. Another version may have made that schema, so a
-// query can fail with an error that IsSchemaMismatch recognises.
-func OpenUnmigrated(path string) (*DB, error) {
-	return open(path, "rw", func(context.Context, *sql.DB) error { return nil })
-}
+// OpenUnmigrated is Open for a command that only saves rows: it never creates or migrates the
+// database, and keeps its journal mode and statistics. Another version may have made the
+// schema, so any query can fail (IsDatabaseError).
+func OpenUnmigrated(path string) (*DB, error) { return open(path, false) }
 
-func open(path, mode string, prepare func(context.Context, *sql.DB) error) (*DB, error) {
+func open(path string, own bool) (*DB, error) {
 	common := func(p url.Values) url.Values {
 		p.Set("_busy_timeout", "5000")
 		p.Set("_foreign_keys", "on")
 		return p
 	}
 	wp := common(url.Values{})
-	wp.Set("_journal_mode", "WAL")
+	wp.Set("mode", "rw")
+	if own {
+		wp.Set("mode", "rwc")
+		wp.Set("_journal_mode", "WAL")
+	}
 	wp.Set("_synchronous", "NORMAL")
 	wp.Set("_txlock", "immediate")
-	wp.Set("mode", mode)
 	w, err := sql.Open(driverName, dsn(path, wp))
 	if err != nil {
 		return nil, err
@@ -137,9 +140,11 @@ func open(path, mode string, prepare func(context.Context, *sql.DB) error) (*DB,
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	if err := prepare(context.Background(), w); err != nil {
-		w.Close()
-		return nil, err
+	if own {
+		if err := migrate(context.Background(), w); err != nil {
+			w.Close()
+			return nil, err
+		}
 	}
 	rp := common(url.Values{})
 	rp.Set("mode", "ro")
@@ -154,12 +159,14 @@ func open(path, mode string, prepare func(context.Context, *sql.DB) error) (*DB,
 	}
 	r.SetMaxOpenConns(n)
 	r.SetMaxIdleConns(n)
-	return &DB{W: w, R: r, Path: path, cache: &queryCache{stmts: map[string]*sql.Stmt{}}}, nil
+	return &DB{W: w, R: r, Path: path, unmigrated: !own, cache: &queryCache{stmts: map[string]*sql.Stmt{}}}, nil
 }
 
 // Close checkpoints the WAL and closes both pools.
 func (d *DB) Close() {
-	_, _ = d.W.Exec(`PRAGMA optimize`)
+	if !d.unmigrated {
+		_, _ = d.W.Exec(`PRAGMA optimize`)
+	}
 	d.CloseReadOnly()
 	_ = d.W.Close()
 }
@@ -402,12 +409,11 @@ func IsConflict(err error) bool {
 	return true
 }
 
-// IsSchemaMismatch reports whether err is SQLite missing a table or column that a query names:
-// the database has the schema of another version. SQLite has no code of its own for it.
-func IsSchemaMismatch(err error) bool {
+// IsDatabaseError reports whether err comes from SQLite: another version's schema, a read-only
+// disk, a damaged file.
+func IsDatabaseError(err error) bool {
 	var se sqlite3.Error
-	return errors.As(err, &se) && se.Code == sqlite3.ErrError &&
-		(strings.Contains(se.Error(), "no such table") || strings.Contains(se.Error(), "no such column"))
+	return errors.As(err, &se)
 }
 
 // ErrNotFound is returned for a missing row.

@@ -205,6 +205,11 @@ $dc run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restor
   --latest --output /data/drive-restore.db.gz.age
 ```
 
+Neither migrates the database, but it must be writable: the command may save the Drive sign-in, when
+that is refreshed, refused or sealed again under the token sealing key, and that key's check value. If
+the database exists but can't be used (another version's, read-only or damaged), the command says why.
+Then download the copy in a browser, as below.
+
 Both look in the folder of the saved schedule (`monthly` when it is `off`). `--kind weekly`,
 `monthly` or `daily` looks elsewhere, `--kind all` lists every folder, and `--name <file>` restores
 one file. The restore checks the SHA-256, writes the still encrypted file and never overwrites one. The

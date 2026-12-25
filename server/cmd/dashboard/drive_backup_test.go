@@ -317,7 +317,8 @@ func databaseAt(t *testing.T, n int) string {
 	return path
 }
 
-// schemaOf is everything a migration changes: the tables and the record of what ran.
+// schemaOf is what the command must leave alone: the whole schema, SQLite's own tables
+// included, the record of the migrations and the journal mode.
 func schemaOf(t *testing.T, path string) string {
 	t.Helper()
 	db, err := store.OpenReadOnly(path)
@@ -325,15 +326,17 @@ func schemaOf(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	defer db.CloseReadOnly()
-	var schema, ran string
-	// PRAGMA optimize, at every close, may add SQLite's own sqlite_stat tables.
-	if err := db.R.QueryRow(`SELECT group_concat(name || coalesce(sql,''), char(10)) FROM (SELECT * FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY name)`).Scan(&schema); err != nil {
+	var schema, ran, journal string
+	if err := db.R.QueryRow(`SELECT group_concat(name || coalesce(sql,''), char(10)) FROM (SELECT * FROM sqlite_schema ORDER BY name)`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.R.QueryRow(`SELECT group_concat(name, char(10)) FROM (SELECT * FROM schema_migrations ORDER BY name)`).Scan(&ran); err != nil {
 		t.Fatal(err)
 	}
-	return schema + "\n" + ran
+	if err := db.R.QueryRow(`PRAGMA journal_mode`).Scan(&journal); err != nil {
+		t.Fatal(err)
+	}
+	return schema + "\n" + ran + "\n" + journal
 }
 
 // connectAccount is insertDriveAccount for a database that must not be migrated.
@@ -362,8 +365,8 @@ func TestDriveBackupNeverMigrates(t *testing.T) {
 		migrations int
 		also       []string
 	}{
-		"older database": {store.MigrationCount() - 1, nil},
-		"newer database": {store.MigrationCount(), []string{`INSERT INTO schema_migrations VALUES('9999_later.sql',0)`, `ALTER TABLE drive_google_account ADD COLUMN later TEXT`}},
+		"older database": {store.MigrationCount() - 1, []string{`PRAGMA journal_mode=DELETE`}},
+		"newer database": {store.MigrationCount(), []string{`PRAGMA journal_mode=WAL`, `INSERT INTO schema_migrations VALUES('9999_later.sql',0)`, `ALTER TABLE drive_google_account ADD COLUMN later TEXT`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := databaseAt(t, test.migrations)
@@ -409,11 +412,57 @@ func TestDriveBackupRefusesADatabaseItDoesNotFit(t *testing.T) {
 	before := schemaOf(t, path)
 	for _, args := range [][]string{{"list"}, {"list", "--kind", "monthly"}, {"restore", "--latest", "--output", filepath.Join(t.TempDir(), "copy.age")}} {
 		err := driveBackupCmd(args, driveBackupEnv(path, "root"), io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "does not fit the dashboard database") || !strings.Contains(err.Error(), "Drive web UI") {
+		if err == nil || !strings.Contains(err.Error(), "no such table") || !strings.Contains(err.Error(), "Drive web UI") {
 			t.Errorf("%v: %v, want a refusal that names the browser way", args, err)
 		}
 	}
 	if after := schemaOf(t, path); after != before {
 		t.Errorf("the database changed from\n%s\nto\n%s", before, after)
+	}
+}
+
+func TestDriveBackupDatabaseErrorsNameTheBrowserWay(t *testing.T) {
+	for name, test := range map[string]struct {
+		change   string
+		env      map[string]string
+		readOnly bool
+		want     string
+	}{
+		"column gone from an insert": {change: `ALTER TABLE token_sealing_key_check RENAME COLUMN recorded_at TO later`,
+			env: map[string]string{"TOKEN_SEALING_KEY": hex.EncodeToString(hostKey)}, want: "has no column named"},
+		"bad service account too": {change: `ALTER TABLE drive_google_account RENAME COLUMN subject TO later`,
+			env: map[string]string{"GOOGLE_SERVICE_ACCOUNT_JSON": "{}"}, want: "no such column"},
+		"sign-in not saved": {change: `CREATE TRIGGER refuse BEFORE UPDATE ON drive_google_account BEGIN SELECT RAISE(ABORT,'refused by the test'); END`,
+			want: "refused by the test"},
+		"read-only file": {change: `SELECT 1`, readOnly: true, want: "readonly database"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if test.readOnly && os.Geteuid() == 0 {
+				t.Skip("root may write a read-only file")
+			}
+			path := databaseAt(t, store.MigrationCount())
+			connectAccount(t, path, test.change)
+			if test.readOnly {
+				if err := os.Chmod(path, 0o400); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := schemaOf(t, path)
+			fake := drivefake.New()
+			base := driveBackupEnv(path, fake.RootID)
+			getenv := func(key string) string {
+				if v, ok := test.env[key]; ok {
+					return v
+				}
+				return base(key)
+			}
+			err := driveBackup([]string{"list"}, getenv, io.Discard, fakeHTTP(fake))
+			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "Drive web UI") {
+				t.Errorf("%v, want %q and the browser way", err, test.want)
+			}
+			if after := schemaOf(t, path); after != before {
+				t.Errorf("the database changed from\n%s\nto\n%s", before, after)
+			}
+		})
 	}
 }
