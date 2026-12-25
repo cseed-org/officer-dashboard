@@ -184,13 +184,15 @@ func TestEveryStopFinishesTheWorkThenClosesTheDatabase(t *testing.T) {
 	}
 }
 
+type stuckCase struct {
+	request, job, delivery, alert bool
+	logs                          []string
+}
+
 // Whatever never ends, stopping takes the budget and no longer, and the log names what was left. The
 // stuck job is inside a write of a real database, so closing must not wait for the writer.
 func TestStopGivesUpAtTheDeadline(t *testing.T) {
-	for name, tc := range map[string]struct {
-		request, job, delivery, alert bool
-		logs                          []string
-	}{
+	for name, tc := range map[string]stuckCase{
 		"request":  {request: true, delivery: true, logs: []string{"requests still running", "not waiting for background work"}},
 		"job":      {job: true, delivery: true, logs: []string{"job=stuck", "not waiting for background work"}},
 		"delivery": {delivery: true, logs: []string{"deliveries still running"}},
@@ -198,68 +200,70 @@ func TestStopGivesUpAtTheDeadline(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "app.db")
-			synctest.Test(t, func(t *testing.T) {
-				db, err := openDB(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				never := make(chan struct{})
-				f := newFakeProcess(func(http.ResponseWriter, *http.Request) { <-never })
-				f.db = db
-				waited := false
-				wait := f.deliveries
-				f.deliveries = func(d time.Duration) bool { waited = true; return wait(d) }
-				if tc.alert {
-					f.alerts = func(d time.Duration) bool { time.Sleep(d); return false }
-				}
-				if tc.delivery {
-					f.bg.Go(func() { <-never })
-				}
-				result := make(chan error, 1)
-				go func() {
-					result <- f.run(t.Context(), func(ctx context.Context) {
-						if tc.job {
-							f.start("stuck", func() {
-								_ = db.Write(context.Background(), func(*store.Queries) error { <-never; return nil })
-							})
-						}
-						f.start("quick", func() { <-ctx.Done() })
-					}, func() error { return f.http.Serve(f) })
-				}()
-				if tc.request {
-					client, server := net.Pipe()
-					defer client.Close()
-					f.conns <- server
-					_, _ = io.WriteString(client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
-				}
-				synctest.Wait()
-				began := time.Now()
-				close(f.broken)
-				if err := <-result; !errors.Is(err, errListener) {
-					t.Errorf("run returned %v", err)
-				}
-				if took := time.Since(began); took != ShutdownBudget {
-					t.Errorf("stopping took %s, want the budget of %s", took, ShutdownBudget)
-				}
-				if stuck := tc.request || tc.job; waited == stuck {
-					t.Errorf("waited for deliveries: %v, with a request or job still running: %v", waited, stuck)
-				}
-				if err := db.Ping(context.Background()); err == nil {
-					t.Error("the database is still open")
-				}
-				logs := f.logs.String()
-				for _, want := range tc.logs {
-					if !strings.Contains(logs, want) {
-						t.Errorf("the log lacks %q:\n%s", want, logs)
-					}
-				}
-				if strings.Contains(logs, "job=quick") {
-					t.Errorf("a job that ended is reported as running:\n%s", logs)
-				}
-				close(never)
-			})
+			synctest.Test(t, func(t *testing.T) { stopWithStuckWork(t, path, tc) })
 		})
 	}
+}
+
+func stopWithStuckWork(t *testing.T, path string, tc stuckCase) {
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	never := make(chan struct{})
+	f := newFakeProcess(func(http.ResponseWriter, *http.Request) { <-never })
+	f.db = db
+	waited := false
+	wait := f.deliveries
+	f.deliveries = func(d time.Duration) bool { waited = true; return wait(d) }
+	if tc.alert {
+		f.alerts = func(d time.Duration) bool { time.Sleep(d); return false }
+	}
+	if tc.delivery {
+		f.bg.Go(func() { <-never })
+	}
+	result := make(chan error, 1)
+	go func() {
+		result <- f.run(t.Context(), func(ctx context.Context) {
+			if tc.job {
+				f.start("stuck", func() {
+					_ = db.Write(context.Background(), func(*store.Queries) error { <-never; return nil })
+				})
+			}
+			f.start("quick", func() { <-ctx.Done() })
+		}, func() error { return f.http.Serve(f) })
+	}()
+	if tc.request {
+		client, server := net.Pipe()
+		defer client.Close()
+		f.conns <- server
+		_, _ = io.WriteString(client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	}
+	synctest.Wait()
+	began := time.Now()
+	close(f.broken)
+	if err := <-result; !errors.Is(err, errListener) {
+		t.Errorf("run returned %v", err)
+	}
+	if took := time.Since(began); took != ShutdownBudget {
+		t.Errorf("stopping took %s, want the budget of %s", took, ShutdownBudget)
+	}
+	if stuck := tc.request || tc.job; waited == stuck {
+		t.Errorf("waited for deliveries: %v, with a request or job still running: %v", waited, stuck)
+	}
+	if err := db.Ping(context.Background()); err == nil {
+		t.Error("the database is still open")
+	}
+	logs := f.logs.String()
+	for _, want := range tc.logs {
+		if !strings.Contains(logs, want) {
+			t.Errorf("the log lacks %q:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "job=quick") {
+		t.Errorf("a job that ended is reported as running:\n%s", logs)
+	}
+	close(never)
 }
 
 // holdLog holds whoever logs message until release is closed.
