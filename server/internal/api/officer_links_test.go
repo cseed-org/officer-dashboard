@@ -265,6 +265,59 @@ func TestAnUndoThatKeepsANewerRegistrationPausesTheLink(t *testing.T) {
 	e.wantLinked("synced", "user-ava", "m-priya registered_again")
 }
 
+// D1 can run a delete it never answered after the Undo, so the officer undoes a second time. What
+// they find by then decides about the link again, and is what the audit log says was kept.
+func TestASecondUndoLooksAtWhatIsThereNow(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		what, link string
+		newer      bool
+	}{
+		{"the record itself", "m-priya", false},
+		{"somebody registered since, with the same join date", "m-priya registered_again", true},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			d1 := withD1(t, e)
+			p := proxyD1(t, e, d1)
+			e.linkOfficer("user-ava", "m-priya")
+			joined := e.scalar(`SELECT join_date FROM members_mirror WHERE person_id='m-priya'`)
+			undo := func(what string, accept bool, status int) {
+				t.Helper()
+				expectStatus(t, what, e.post("/api/members/m-priya/restore", map[string]any{"registeredAgain": accept}, e.owner()), status)
+			}
+			gone := func() {
+				d1.exec(`DELETE FROM Membership_submissions WHERE person_id='m-priya'`)
+				d1.exec(`DELETE FROM People WHERE person_id='m-priya'`)
+			}
+			p.loseDelete()
+			expectStatus(t, "unheard", e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()), 502)
+			p.on(nil)
+			undo("first Undo", false, 200)
+			e.wantLinked("first Undo", "user-ava", "m-priya")
+			if e.scalar(`SELECT count(*) FROM member_status WHERE person_id='m-priya' AND state='restored'`) != int64(1) {
+				t.Fatal("setup: the first Undo is settled")
+			}
+			gone()
+			syncMembers(t, e)
+			e.wantLinked("deleted late", "user-ava", "m-priya removed")
+			if c.newer {
+				d1.exec(strings.Replace(priyaElsewhere, "2026-11-01", fmt.Sprint(joined), 1))
+				d1.exec(`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"another answer"}','2026-01-02')`)
+				undo("without accepting it", false, 409)
+			}
+			undo("second Undo", true, 200)
+			e.wantLinked("second Undo", "user-ava", c.link)
+			if kept := e.scalar(`SELECT after_json->>'$.keptNewer' FROM audit_log WHERE action='member.restored' ORDER BY rowid DESC LIMIT 1`); (kept == int64(1)) != c.newer {
+				t.Errorf("the audit log says keptNewer=%v, want %v", kept, c.newer)
+			}
+			syncMembers(t, e)
+			e.wantLinked("synced", "user-ava", c.link)
+		})
+	}
+}
+
 // The newer registration is gone again when the officer accepts it: the saved one is back, and so is
 // its link.
 func TestAnUndoThatFindsNoNewerRegistrationRestoresTheLink(t *testing.T) {

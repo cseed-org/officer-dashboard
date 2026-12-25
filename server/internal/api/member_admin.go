@@ -319,9 +319,9 @@ func (c *Ctx) memberRestore() error {
 	// The directory shows what D1 has now, which can be newer than the saved copy.
 	person, err := live.Member()
 	// What D1 holds says whether a newer registration stayed, not what the officer agreed to: it can
-	// be gone again by then. After an unfinished Undo this was settled the first time.
+	// be gone again by then, or have come after an earlier Undo.
 	var newer bool
-	if err == nil && t.state() != store.MemberRestored {
+	if err == nil {
 		var left cloudflare.Comparison
 		left, err = saved.Compare(live)
 		newer = registeredSince(t.state(), left)
@@ -357,7 +357,7 @@ func (c *Ctx) memberRestore() error {
 			if err := c.endRemoval(ctx, w, *t.status, undo, *live); err != nil {
 				return err
 			}
-			return c.audit(ctx, w, "member.restored", "member", id, nil, map[string]any{"operation": operation, "accounts": undo.Accounts, "keptNewer": keepNewer, "eventsMoved": visits})
+			return c.audit(ctx, w, "member.restored", "member", id, nil, map[string]any{"operation": operation, "accounts": undo.Accounts, "keptNewer": newer, "eventsMoved": visits})
 		})
 	}
 	if err != nil {
