@@ -206,9 +206,10 @@ func TestPersonEventsAreOnePersonsTimeline(t *testing.T) {
 		return q.InsertEvent(e.ctx, Event{ID: "ev-0", Name: "Draft", StartsAt: "2026-11-09T18:00:00-08:00", Status: "draft"})
 	})
 	e.attach("ev-0", guest("jordan@uw.example", "Jordan Lee", "g9", 0))
+	accounts := []string{}
 	read := func(emails ...string) (out []PersonEvent) {
 		t.Helper()
-		out, err := e.db.Read().PersonEvents(e.ctx, "member", "m-jo", emails)
+		out, err := e.db.Read().PersonEvents(e.ctx, "member", "m-jo", emails, accounts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,8 +234,9 @@ func TestPersonEventsAreOnePersonsTimeline(t *testing.T) {
 	if got := short(read()); !reflect.DeepEqual(got, want) {
 		t.Errorf("events\n got %q\nwant %q", got, want)
 	}
-	// Removed: the record is gone from the mirror, so hosting is found by the kept emails.
+	// Removed: the record is gone from the mirror, so an officer's hosting is found by their accounts.
 	e.exec(`DELETE FROM members_mirror`)
+	accounts = []string{"u-priya"}
 	if got := short(read("jordan@uw.example")); !reflect.DeepEqual(got, want) {
 		t.Errorf("removed\n got %q\nwant %q", got, want)
 	}

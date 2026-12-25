@@ -269,7 +269,8 @@ const FormerOfficer = "A former officer"
 
 // FormerOfficers finds which of these accounts an event must not name as a host. Removing or
 // deleting a member turns their account off and keeps its name, so a host whose account is off is
-// named only while one of its addresses is a current member's (Analytics has the same rule).
+// named only while one of its addresses is a current member's. Whose credit the event is, MatchOfficer
+// says; that doesn't matter here.
 func (q *Queries) FormerOfficers(ctx context.Context, users []User) (map[string]bool, error) {
 	out := map[string]bool{}
 	if !slices.ContainsFunc(users, func(u User) bool { return !u.Active }) {

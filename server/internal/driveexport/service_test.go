@@ -218,7 +218,9 @@ func TestExportLeavesAFormerLeadUnnamed(t *testing.T) {
 		`UPDATE events SET host_user_id='host' WHERE id='ev1'`)
 	export("off, a member", named, unnamed, `UPDATE users SET active=0 WHERE id='host'`,
 		`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-host','Host','Name','Host@example.invalid','2025-10-01',0,'{}')`)
-	export("off, no member", unnamed, named, `DELETE FROM members_mirror WHERE person_id='m-host'`)
+	export("off, the emails of two members", named, unnamed, `UPDATE users SET personal_email='second@example.invalid' WHERE id='host'`,
+		`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-second','Second','Name','second@example.invalid','2025-10-01',0,'{}')`)
+	export("off, no member", unnamed, named, `DELETE FROM members_mirror`)
 }
 
 func TestUnknownEventDateReadsToBeDecided(t *testing.T) {
