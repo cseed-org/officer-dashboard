@@ -360,13 +360,24 @@ func driveBackupEnv(path, root string) func(string) string {
 	return func(key string) string { return env[key] }
 }
 
+func withEnv(base func(string) string, more map[string]string) func(string) string {
+	return func(key string) string {
+		if v, ok := more[key]; ok {
+			return v
+		}
+		return base(key)
+	}
+}
+
 func TestDriveBackupNeverMigrates(t *testing.T) {
 	for name, test := range map[string]struct {
 		migrations int
 		also       []string
+		sealingKey string
 	}{
-		"older database": {store.MigrationCount() - 1, []string{`PRAGMA journal_mode=DELETE`}},
-		"newer database": {store.MigrationCount(), []string{`PRAGMA journal_mode=WAL`, `INSERT INTO schema_migrations VALUES('9999_later.sql',0)`, `ALTER TABLE drive_google_account ADD COLUMN later TEXT`}},
+		"older database":                    {store.MigrationCount() - 1, []string{`PRAGMA journal_mode=DELETE`}, ""},
+		"older database, token sealing key": {store.MigrationCount() - 1, nil, hex.EncodeToString(hostKey)},
+		"newer database":                    {store.MigrationCount(), []string{`PRAGMA journal_mode=WAL`, `INSERT INTO schema_migrations VALUES('9999_later.sql',0)`, `ALTER TABLE drive_google_account ADD COLUMN later TEXT`}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := databaseAt(t, test.migrations)
@@ -378,7 +389,7 @@ func TestDriveBackupNeverMigrates(t *testing.T) {
 			backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME, Parent: fake.RootID})
 			monthly := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
 			fake.Add(drivefake.File{Name: "dashboard-2026-11.db.gz.age", Parent: monthly, Body: body, AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:])}})
-			getenv := driveBackupEnv(path, fake.RootID)
+			getenv := withEnv(driveBackupEnv(path, fake.RootID), map[string]string{"TOKEN_SEALING_KEY": test.sealingKey})
 
 			var out bytes.Buffer
 			if err := driveBackup([]string{"list"}, getenv, &out, fakeHTTP(fake)); err != nil || !strings.Contains(out.String(), "dashboard-2026-11.db.gz.age") {
@@ -421,11 +432,12 @@ func TestDriveBackupRefusesADatabaseItDoesNotFit(t *testing.T) {
 	}
 }
 
-func TestDriveBackupDatabaseErrorsNameTheBrowserWay(t *testing.T) {
+func TestDriveBackupErrorsNameTheBrowserWay(t *testing.T) {
 	for name, test := range map[string]struct {
 		change   string
 		env      map[string]string
 		readOnly bool
+		refused  string
 		want     string
 	}{
 		"column gone from an insert": {change: `ALTER TABLE token_sealing_key_check RENAME COLUMN recorded_at TO later`,
@@ -434,13 +446,18 @@ func TestDriveBackupDatabaseErrorsNameTheBrowserWay(t *testing.T) {
 			env: map[string]string{"GOOGLE_SERVICE_ACCOUNT_JSON": "{}"}, want: "no such column"},
 		"sign-in not saved": {change: `CREATE TRIGGER refuse BEFORE UPDATE ON drive_google_account BEGIN SELECT RAISE(ABORT,'refused by the test'); END`,
 			want: "refused by the test"},
-		"read-only file": {change: `SELECT 1`, readOnly: true, want: "readonly database"},
+		"sign-in refused":       {change: `SELECT 1`, refused: "invalid_grant", want: files.ErrReconnect.Error()},
+		"no account":            {change: `DELETE FROM drive_google_account`, want: files.ErrNotConnected.Error()},
+		"sign-in can't be read": {change: `SELECT 1`, env: map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "synthetic-other-secret"}, want: calendar.ErrGoogleRevoked.Error()},
+		"read-only file":        {change: `SELECT 1`, readOnly: true, want: "readonly database"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if test.readOnly && os.Geteuid() == 0 {
 				t.Skip("root may write a read-only file")
 			}
-			path := databaseAt(t, store.MigrationCount())
+			db := testDB(t)
+			path := db.Path
+			db.Close()
 			connectAccount(t, path, test.change)
 			if test.readOnly {
 				if err := os.Chmod(path, 0o400); err != nil {
@@ -449,13 +466,8 @@ func TestDriveBackupDatabaseErrorsNameTheBrowserWay(t *testing.T) {
 			}
 			before := schemaOf(t, path)
 			fake := drivefake.New()
-			base := driveBackupEnv(path, fake.RootID)
-			getenv := func(key string) string {
-				if v, ok := test.env[key]; ok {
-					return v
-				}
-				return base(key)
-			}
+			fake.RefreshError = test.refused
+			getenv := withEnv(driveBackupEnv(path, fake.RootID), test.env)
 			err := driveBackup([]string{"list"}, getenv, io.Discard, fakeHTTP(fake))
 			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "Drive web UI") {
 				t.Errorf("%v, want %q and the browser way", err, test.want)

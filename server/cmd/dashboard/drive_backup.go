@@ -39,6 +39,11 @@ func driveBackup(args []string, getenv func(string) string, stdout io.Writer, cl
 	if store.IsDatabaseError(err) {
 		return databaseUnusable(err)
 	}
+	for _, signIn := range []error{files.ErrReconnect, files.ErrNotConnected, calendar.ErrGoogleRevoked} {
+		if errors.Is(err, signIn) {
+			return fmt.Errorf("%w (if the dashboard is down, %s)", err, driveWebRestore)
+		}
+	}
 	return err
 }
 
