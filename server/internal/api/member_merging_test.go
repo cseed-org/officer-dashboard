@@ -165,18 +165,28 @@ func TestMergeUndoSaysWhatStays(t *testing.T) {
 	}
 	l.mustOK(l.confirmUndo(seen, owner))
 
-	// A visit that can't be shown to be one member's says where it goes.
+	// One visit goes by another address since, the other can't be shown to be one member's.
 	l = openMergeLab(t)
 	owner = l.owner()
 	l.visit("g-1", "vale@cs.example", extraID)
+	l.exec(`INSERT INTO events(id,name,starts_at,status,created_at,updated_at) VALUES('ev-two','Second night','2026-10-02T18:00:00-07:00','published',1,1)`)
+	l.exec(`INSERT INTO event_guests(id,event_id,email,luma_guest_id,member_id,match) VALUES('g-2','ev-two','rowan@home.example','gst-2',?,'email')`, keptID)
 	l.mustOK(l.confirm(l.look(owner), owner))
 	l.exec(`UPDATE event_guests SET email='rowan@home.example' WHERE id='g-1'`)
+	l.exec(`UPDATE event_guests SET email='vale@cs.example' WHERE id='g-2'`)
 	seen = l.mustOK(l.get(mergePath+"/undo", owner))
-	if s := seen.list("stays"); len(s) != 1 || seen.str("stays", 0, "kind") != "guests" || seen.str("stays", 0, "name") != "rowan@home.example" || seen.str("stays", 0, "event") != "Test night" ||
-		seen.str("stays", 0, "goes") != "kept" || seen.at("stays", 0, "unclear") != true {
-		t.Errorf("stays %v", s)
+	got := []string{}
+	for i := range seen.list("stays") {
+		s := func(key string) any { return seen.at("stays", i, key) }
+		got = append(got, fmt.Sprint(s("kind"), s("name"), s("event"), s("goes"), s("unclear")))
+	}
+	if want := []string{fmt.Sprint("guests", "rowan@home.example", "Test night", "kept", false), fmt.Sprint("guests", "vale@cs.example", "Second night", "extra", true)}; !slices.Equal(got, want) {
+		t.Errorf("stays %q, want %q", got, want)
 	}
 	l.mustOK(l.confirmUndo(seen, owner))
+	if l.scalar(`SELECT member_id FROM event_guests WHERE id='g-2'`) != any(extraID) {
+		t.Error("the unclear visit didn't go where the list said")
+	}
 }
 
 // Anything that changed since the preview stops the merge before Cloudflare is written.
@@ -327,5 +337,3 @@ func TestMergeAnswersWhenCloudflareFails(t *testing.T) {
 	wantRefusal(t, "no answer", r, 502, "Both original records are saved")
 	wantRefusal(t, "meanwhile", l.post(mergePath+"/preview", mergeBody(), l.owner()), 409, "try again in 20 minutes")
 }
-
-func owner2(l *mergeLab) actor { return l.owner() }

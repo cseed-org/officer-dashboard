@@ -13,7 +13,9 @@ var mergeStayNames = map[string]string{
 	"links":      `SELECT name, NULL FROM users WHERE id=?1`,
 	"reviews":    `SELECT coalesce(nullif(guest_name,''),email), NULL FROM match_reviews WHERE id=?1`,
 	"attendees":  `SELECT coalesce(nullif(name,''),email), NULL FROM attendees WHERE id=?1`,
-	"guests":     `SELECT substr(?1,instr(?1,'/')+1), e.name FROM event_guests g JOIN events e ON e.id=g.event_id WHERE g.id=substr(?1,1,instr(?1,'/')-1)`,
+	// A visit is a row, or a row and the address in it.
+	"guests": `SELECT CASE instr(?1,'/') WHEN 0 THEN coalesce(nullif(g.name,''),g.email) ELSE substr(?1,instr(?1,'/')+1) END, e.name FROM event_guests g JOIN events e ON e.id=g.event_id
+	 WHERE g.id=CASE instr(?1,'/') WHEN 0 THEN ?1 ELSE substr(?1,1,instr(?1,'/')-1) END`,
 	"dismissals": `SELECT coalesce((SELECT name FROM users WHERE id=d.a_id),(SELECT group_concat(first_name||' '||last_name,', ') FROM members_mirror WHERE person_id IN (d.a_id,d.b_id))), NULL FROM duplicate_dismissals d WHERE d.id=?1`,
 }
 
