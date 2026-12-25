@@ -19,7 +19,7 @@ const (
 //	reimbursement:  approved → reimbursed → closed
 //
 // draft, submitted and approved can be cancelled. denied, closed, cancelled are final.
-// Who may perform each move (requester, Approve purchases, agent) is enforced by the API layer.
+// Decide says which officer may make each move; what an agent may do is in the API's jobs.go.
 var common = map[string][]string{
 	"draft":     {"submitted", "cancelled"},
 	"submitted": {"approved", "denied", "cancelled"},

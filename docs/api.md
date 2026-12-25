@@ -367,9 +367,10 @@ or a `limit` outside 1–50, is a 400.
   `approve_purchases`; for others it is a 404 and is left out of lists and `counts`.
 - **Editing.** Only the requester edits, deletes or submits a request, and only while it is a draft (409
   after).
-- **Status moves** must be allowed by `CanTransition` in `server/internal/purchases/lifecycle.go`, else 409
-  `invalid_transition`. `PurchaseRequestDetail.allowedTransitions` and `canEdit` tell the UI which buttons
-  to show. `totalCents` is always computed by the server.
+- **Status moves.** `Decide` in `server/internal/purchases/decide.go` says who may make each move, for the
+  buttons and the API alike. A move the lifecycle doesn't have is 409 `invalid_transition`.
+  `PurchaseRequestDetail.allowedTransitions` and `canEdit` tell the UI which buttons to show. `totalCents`
+  is always computed by the server.
 - **No self-approval or self-payout.** Whatever their permissions, nobody approves, settles (`fulfilled`,
   `reimbursed`) or closes their own request (403). The same holds for the purchasing agent: a token never
   sees or claims (409) a job for a request its creator filed, and a completion that arrives anyway is held

@@ -274,7 +274,7 @@ func (c *Ctx) agentJobComplete() error {
 		switch {
 		// Automation may not book more than the approved estimate plus tolerance. The
 		// attempt is recorded and the request stays `fulfilling` for an owner to settle:
-		// approvers share this ceiling (settlementCeiling).
+		// approvers share this ceiling (purchases.Decide).
 		case in.Outcome == "done" && in.Done.ActualCents > ceiling:
 			heldMsg = fmt.Sprintf("Actual %s is over the approved %s plus tolerance (max %s). Held for an owner to settle.",
 				money.Format(in.Done.ActualCents), money.Format(r.TotalCents), money.Format(ceiling))

@@ -176,7 +176,7 @@ func userName(ctx context.Context, q *store.Queries, id *string) (*string, error
 }
 
 func (c *Ctx) memberRemove() error {
-	if _, err := c.can(auth.EditOfficers); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	// The officer knows an unconfirmed removal's member registered again, and removes that too.
@@ -243,7 +243,7 @@ func (c *Ctx) memberRemove() error {
 }
 
 func (c *Ctx) memberRestore() error {
-	if _, err := c.can(auth.EditOfficers); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	// The officer knows they registered again, and keeps the newer details.
@@ -391,7 +391,7 @@ func (c *Ctx) endRemoval(ctx context.Context, w *store.Queries, st store.MemberS
 }
 
 func (c *Ctx) memberDelete() error {
-	if _, err := c.can(auth.EditOfficers); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	var confirm, seen string
@@ -624,6 +624,14 @@ func (c *Ctx) canSeeRemoved() error {
 		return nil
 	}
 	return forbidden("Requires permission: " + string(auth.EditOfficers))
+}
+
+// canChangeMembers: removing, restoring and deleting a member take Edit officers, and a person.
+func (c *Ctx) canChangeMembers() error {
+	if _, err := c.can(auth.EditOfficers); err != nil {
+		return err
+	}
+	return c.canSeeRemoved()
 }
 
 // removedMembersPage is the "Show removed" list: the members whose removal can still be undone or
