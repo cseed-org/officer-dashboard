@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRejectCloudflareErrors(t *testing.T) {
@@ -215,5 +216,60 @@ func TestRequestTimeoutIsNotARejection(t *testing.T) {
 	c.BaseURL = srv.URL
 	if _, err := c.DeleteMember(context.Background(), "m1"); err == nil || errors.Is(err, ErrRejected) {
 		t.Fatalf("408: %v", err)
+	}
+}
+
+// An answer may have 16 MiB. One that isn't complete by then can't be read, which asking again
+// wouldn't change; one that is broken before that isn't the same.
+func TestAnswerSizeLimit(t *testing.T) {
+	const limit = 16 << 20
+	const start, end = `{"success":true,"result":[{"success":true,"results":["`, `"]}]}`
+	body := func(n int) string { return start + strings.Repeat("x", n-len(start)-len(end)) + end }
+	for name, c := range map[string]struct {
+		body             string
+		read, unreadable bool
+	}{
+		"exactly the limit":               {body(limit), true, false},
+		"the limit and a new line":        {body(limit) + "\n", true, false},
+		"one byte more":                   {body(limit + 1), false, true},
+		"broken off, exactly the limit":   {body(limit + 1)[:limit], false, true},
+		"broken off, under the limit":     {body(limit)[:limit-1], false, false},
+		"broken from the start, and long": {"?" + body(limit+1), false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(c.body)) }))
+		client := New(Config{Token: "t", AccountID: "a", DatabaseID: "d"})
+		client.BaseURL = srv.URL
+		_, err := client.Query(context.Background(), "SELECT 1")
+		srv.Close()
+		if (err == nil) != c.read || errors.Is(err, ErrUnreadable) != c.unreadable {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Nothing is read past the limit, so a connection that stalls there holds nobody up.
+func TestAnswerStallsAfterTheLimit(t *testing.T) {
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"x":"` + strings.Repeat("x", 16<<20-21)))
+		w.(http.Flusher).Flush()
+		<-done
+	}))
+	defer srv.Close()
+	defer close(done)
+	client := New(Config{Token: "t", AccountID: "a", DatabaseID: "d"})
+	client.BaseURL = srv.URL
+	answer := make(chan error, 1)
+	go func() {
+		_, err := client.Query(context.Background(), "SELECT 1")
+		answer <- err
+	}()
+	select {
+	case err := <-answer:
+		if !errors.Is(err, ErrUnreadable) {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second): // the client itself gives up after 30
+		t.Fatal("it waits for more")
 	}
 }

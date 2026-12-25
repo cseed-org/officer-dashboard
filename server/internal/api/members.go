@@ -292,6 +292,9 @@ func (c *Ctx) memberUpdate() error {
 	}
 	defer svc.Unlock()
 	id := c.R.PathValue("id")
+	if err := c.mergeSettled(id); err != nil {
+		return err
+	}
 	before, err := c.S.db.Read().Member(c.Context(), id)
 	if err != nil {
 		return err

@@ -20,6 +20,9 @@ type Structure struct {
 	// Blocked says what stands in the way of every removal and what to do about it, for the
 	// officer who asked; "" when nothing does.
 	Blocked string
+	// Text is structureText for the same rows of sqlite_master that the rest was read from; only
+	// MergeStructure fills it.
+	Text string
 }
 
 // foreignKey is one row of PRAGMA foreign_key_list, with the table that has it.
@@ -45,35 +48,39 @@ func acts(action string) bool {
 
 const siteOwner = " Whoever runs the membership site has to change that first."
 
-// Structure reads the tables, foreign keys and triggers. It never guesses: whatever the dashboard
-// can't undo, or can't read for certain, is in Blocked.
-func (c *Client) Structure(ctx context.Context) (Structure, error) {
-	var out Structure
-	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','trigger')")
+// schemaObject is a table or a trigger, as sqlite_master lists it.
+type schemaObject struct {
+	Type string  `json:"type"`
+	Name string  `json:"name"`
+	On   string  `json:"tbl_name"`
+	SQL  *string `json:"sql"`
+}
+
+// schema is what sqlite_master and PRAGMA foreign_key_list say.
+type schema struct {
+	all, tables, triggers []schemaObject
+	keys                  []foreignKey
+}
+
+func (c *Client) schema(ctx context.Context) (schema, error) {
+	var out schema
+	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master")
 	if err != nil {
 		return out, err
 	}
-	if len(res[0].Results) == 0 {
-		return out, errors.New("D1 returned no tables")
-	}
-	type object struct {
-		Type string  `json:"type"`
-		Name string  `json:"name"`
-		On   string  `json:"tbl_name"`
-		SQL  *string `json:"sql"`
-	}
-	tables, triggers, keys := map[string]bool{}, []object{}, []foreignKey{}
 	for _, raw := range res[0].Results {
-		var o object
+		var o schemaObject
 		if err := json.Unmarshal(raw, &o); err != nil {
 			return out, err
 		}
+		out.all = append(out.all, o)
 		if o.Type == "trigger" {
-			triggers = append(triggers, o)
+			out.triggers = append(out.triggers, o)
+		}
+		if o.Type != "table" {
 			continue
 		}
-		// Only an ordinary table: a virtual one runs code of its own.
-		tables[strings.ToLower(o.Name)] = o.SQL != nil && ordinaryTable.MatchString(*o.SQL)
+		out.tables = append(out.tables, o)
 		if o.SQL == nil || !strings.Contains(strings.ToLower(*o.SQL), "references") {
 			continue
 		}
@@ -86,11 +93,35 @@ func (c *Client) Structure(ctx context.Context) (Structure, error) {
 			if err := json.Unmarshal(raw, &k); err != nil {
 				return out, err
 			}
-			keys = append(keys, k)
+			out.keys = append(out.keys, k)
 		}
 	}
+	if len(out.tables) == 0 {
+		return out, errors.New("D1 returned no tables")
+	}
+	return out, nil
+}
+
+const people, submissions = "People", "Membership_submissions"
+
+// Structure reads the tables, foreign keys and triggers. It never guesses: whatever the dashboard
+// can't undo, or can't read for certain, is in Blocked.
+func (c *Client) Structure(ctx context.Context) (Structure, error) {
+	s, err := c.schema(ctx)
+	if err != nil {
+		return Structure{}, err
+	}
+	return c.structureOf(ctx, s)
+}
+
+func (c *Client) structureOf(ctx context.Context, s schema) (Structure, error) {
+	var out Structure
+	tables, triggers, keys := map[string]bool{}, s.triggers, s.keys
+	for _, o := range s.tables {
+		// Only an ordinary table: a virtual one runs code of its own.
+		tables[strings.ToLower(o.Name)] = o.SQL != nil && ordinaryTable.MatchString(*o.SQL)
+	}
 	is := strings.EqualFold
-	const people, submissions = "People", "Membership_submissions"
 	for _, k := range keys {
 		// Submissions go by person_id, whatever that key's action: their rows are deleted first.
 		if !is(k.Parent, people) || is(k.child, submissions) && is(k.From, "person_id") {
@@ -145,7 +176,7 @@ func (c *Client) Structure(ctx context.Context) (Structure, error) {
 	// aside: an UPDATE of this table changes nothing else and no member's rows.
 	aside := func(table string) bool {
 		return tables[strings.ToLower(table)] && !touched(table) &&
-			!slices.ContainsFunc(triggers, func(t object) bool { return is(t.On, table) }) &&
+			!slices.ContainsFunc(triggers, func(t schemaObject) bool { return is(t.On, table) }) &&
 			!slices.ContainsFunc(keys, func(k foreignKey) bool { return is(k.Parent, table) && acts(k.OnUpdate) })
 	}
 	for _, t := range triggers {

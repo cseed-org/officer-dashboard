@@ -29,6 +29,8 @@ type fakeD1 struct {
 	mu sync.Mutex
 	// refuse answers a statement containing this text with HTTP 400 and reason, as D1 does.
 	refuse, reason string
+	// refused counts those.
+	refused int
 	// lose runs a request containing this text and then drops the connection without an answer.
 	lose string
 	// atomic undoes a batch that fails half way, as D1 says it does. Without it what ran before the
@@ -36,16 +38,16 @@ type fakeD1 struct {
 	atomic bool
 	// deaf drops every request unanswered and unrun.
 	deaf bool
+	// clock is what D1 thinks the time is.
+	clock func() time.Time
 	// seen is every statement that arrived.
 	seen []string
 }
 
 func newFakeD1(t *testing.T) *fakeD1 {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/d1.db?_foreign_keys=on")
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := &fakeD1{t: t, clock: time.Now}
+	db := sql.OpenDB(d1Connector{f, "file:" + t.TempDir() + "/d1.db?_foreign_keys=on"})
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	for _, stmt := range []string{
@@ -60,7 +62,7 @@ func newFakeD1(t *testing.T) *fakeD1 {
 			t.Fatal(err)
 		}
 	}
-	f := &fakeD1{t: t, db: db}
+	f.db = db
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -97,6 +99,7 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 		lose = lose || f.lose != "" && strings.Contains(s.SQL, f.lose)
 		rows, err := f.run(s)
 		if f.refuse != "" && strings.Contains(s.SQL, f.refuse) {
+			f.refused++
 			err = errString(f.reason)
 		}
 		if err != nil {
@@ -125,6 +128,7 @@ func (e errString) Error() string { return string(e) }
 // run executes one statement. The database enforces foreign keys and runs triggers, as D1 does.
 func (f *fakeD1) run(s cloudflare.Statement) ([]any, error) {
 	if f.refuse != "" && strings.Contains(s.SQL, f.refuse) {
+		f.refused++
 		return nil, nil
 	}
 	rows, err := f.db.Query(s.SQL, s.Params...)

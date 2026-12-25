@@ -52,6 +52,10 @@ func (c *Ctx) lockMembers() (*cloudflare.Client, func(), error) {
 	if !svc.Lock() {
 		return nil, nil, conflict("A sync or member update is already running")
 	}
+	if err := c.mergeSettled(c.R.PathValue("id")); err != nil {
+		svc.Unlock()
+		return nil, nil, err
+	}
 	c.R = c.R.WithContext(context.WithoutCancel(c.R.Context()))
 	return svc.Client, svc.Unlock, nil
 }
