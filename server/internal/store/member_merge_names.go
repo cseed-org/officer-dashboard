@@ -8,11 +8,11 @@ import (
 
 // mergeStayNames say in words what a row of a section of MergeLocal is, and at which event.
 var mergeStayNames = map[string]string{
-	"confirmed":  `SELECT ?1, NULL`,
-	"builders":   `SELECT name, NULL FROM buildspace_launchpad_people WHERE id=?1`,
-	"links":      `SELECT name, NULL FROM users WHERE id=?1`,
-	"reviews":    `SELECT coalesce(nullif(guest_name,''),email), NULL FROM match_reviews WHERE id=?1`,
-	"attendees":  `SELECT coalesce(nullif(name,''),email), NULL FROM attendees WHERE id=?1`,
+	"confirmed": `SELECT ?1, NULL`,
+	"builders":  `SELECT name, NULL FROM buildspace_launchpad_people WHERE id=?1`,
+	"links":     `SELECT name, NULL FROM users WHERE id=?1`,
+	"reviews":   `SELECT coalesce(nullif(guest_name,''),email), NULL FROM match_reviews WHERE id=?1`,
+	"attendees": `SELECT coalesce(nullif(name,''),email), NULL FROM attendees WHERE id=?1`,
 	// A visit is a row, or a row and the address in it.
 	"guests": `SELECT CASE instr(?1,'/') WHEN 0 THEN coalesce(nullif(g.name,''),g.email) ELSE substr(?1,instr(?1,'/')+1) END, e.name FROM event_guests g JOIN events e ON e.id=g.event_id
 	 WHERE g.id=CASE instr(?1,'/') WHEN 0 THEN ?1 ELSE substr(?1,1,instr(?1,'/')-1) END`,
