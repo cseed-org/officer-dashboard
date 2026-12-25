@@ -206,9 +206,10 @@ func (n need) expected(c caller) int {
 }
 
 // otherwise has every probe that a further condition answers differently from the rest of the need,
-// by route (and the body, for one of probeBodies) and caller. Only a route with andMore may be here.
+// by route (and the body, for one of probeBodies) and caller: the exact status, or 0 for let in.
+// Only a route with andMore may be here.
 var otherwise = map[string]map[string]int{
-	"GET /api/admin/users":                    {"all but edit_officers": 0, "only deactivate_accounts": 0},
+	"GET /api/admin/users":                    {"all but edit_officers": 0, "only deactivate_accounts": 200},
 	"PATCH /api/admin/users/{id} " + activate: {"only edit_officers": 403, "all but edit_officers": 0, "only deactivate_accounts": 0},
 	"POST /api/admin/tokens":                  {"only audit_log_and_tokens": 403},
 	"GET /api/finance/reports/{report}":       {"an officer": 403},
@@ -572,15 +573,19 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		{"/api/", "/api/missing", 404},
 	} {
 		p.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			rec := httptest.NewRecorder()
-			if wrong.status == 503 {
-				right.ServeHTTP(rec, r)
-			}
-			if r.URL.Path == wrong.path && rec.Code != 401 && rec.Code != 403 {
-				w.WriteHeader(wrong.status)
+			if r.URL.Path != wrong.path {
+				right.ServeHTTP(w, r)
 				return
 			}
-			right.ServeHTTP(w, r)
+			status := wrong.status
+			if status == 503 {
+				rec := httptest.NewRecorder()
+				right.ServeHTTP(rec, r)
+				if rec.Code == 401 || rec.Code == 403 {
+					status = rec.Code
+				}
+			}
+			w.WriteHeader(status)
 		})
 		if len(p.problems(wrong.pattern, needs[wrong.pattern])) == 0 {
 			t.Errorf("%s: a wrong %d at %s was not noticed", wrong.pattern, wrong.status, wrong.path)
