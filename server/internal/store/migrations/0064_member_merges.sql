@@ -10,7 +10,9 @@
 -- local_json is what the merge changes in the dashboard itself: {"version":1,"sections":{…}}, each
 -- section with its original and intended entries by a stable ID. A section that isn't there means
 -- the feature didn't exist yet, which is not the same as an empty one.
--- sent_at is when statements were last sent to D1. problem is why a person has to look.
+-- expires_at is when, by D1's own clock in seconds, the statements last sent there stop matching.
+-- revision goes up with every change, so of two processes only one goes on. problem is why a person
+-- has to look.
 CREATE TABLE member_merges (
  id TEXT PRIMARY KEY,
  kept_id TEXT NOT NULL,
@@ -22,9 +24,10 @@ CREATE TABLE member_merges (
  plan_json TEXT NOT NULL CHECK(json_valid(plan_json)),
  local_json TEXT NOT NULL CHECK(json_valid(local_json)),
  undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
- sent_at INTEGER,
+ expires_at INTEGER,
+ revision INTEGER NOT NULL DEFAULT 0,
  problem TEXT,
  CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
- CHECK((state = 'merged') = (sent_at IS NULL)),
+ CHECK(state <> 'merged' OR expires_at IS NULL),
  CHECK(state <> 'merged' OR problem IS NULL)
 );

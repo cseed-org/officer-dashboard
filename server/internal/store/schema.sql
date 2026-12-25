@@ -1162,10 +1162,11 @@ CREATE TABLE member_merges (
  plan_json TEXT NOT NULL CHECK(json_valid(plan_json)),
  local_json TEXT NOT NULL CHECK(json_valid(local_json)),
  undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
- sent_at INTEGER,
+ expires_at INTEGER,
+ revision INTEGER NOT NULL DEFAULT 0,
  problem TEXT,
  CHECK((state = 'undoing') = (undo_json IS NOT NULL)),
- CHECK((state = 'merged') = (sent_at IS NULL)),
+ CHECK(state <> 'merged' OR expires_at IS NULL),
  CHECK(state <> 'merged' OR problem IS NULL)
 );
 

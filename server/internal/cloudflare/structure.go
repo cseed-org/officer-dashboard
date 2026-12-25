@@ -20,6 +20,8 @@ type Structure struct {
 	// Blocked says what stands in the way of every removal and what to do about it, for the
 	// officer who asked; "" when nothing does.
 	Blocked string
+	// Text is structureText just before the rest was read; only MergeStructure fills it.
+	Text string
 }
 
 // foreignKey is one row of PRAGMA foreign_key_list, with the table that has it.

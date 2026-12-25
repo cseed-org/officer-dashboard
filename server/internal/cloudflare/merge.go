@@ -29,10 +29,25 @@ type MergePlan struct {
 	// Linked and Self are where another row could name the extra member (see Structure).
 	Linked []LinkedTable `json:"linked,omitempty"`
 	Self   []string      `json:"self,omitempty"`
-	// Sharers already held a UW address of these two when the merge was planned.
-	Sharers []string     `json:"sharers,omitempty"`
-	States  []MergeState `json:"states"`
+	// Structure is D1's own when this was planned (structureText). No statement runs under another.
+	Structure string `json:"structure"`
+	// Held are the others who had one of the plan's UW addresses already, for each address.
+	Held   []HeldAddress `json:"held,omitempty"`
+	States []MergeState  `json:"states"`
 }
+
+// HeldAddress is a UW address, folded, and the members who had it when a merge was planned.
+type HeldAddress struct {
+	Address string   `json:"address"`
+	By      []string `json:"by"`
+}
+
+var (
+	// ErrNotTheOriginal: a record or form may be another one that has the same ID.
+	ErrNotTheOriginal = errors.New("D1 may hold another record or form under the same ID")
+	// ErrStructureChanged: D1's tables changed in a way a plan can't follow.
+	ErrStructureChanged = errors.New("D1's structure changed")
+)
 
 // MergeState is what D1 holds of the two members at one point.
 type MergeState struct {
@@ -49,6 +64,8 @@ type MergeView struct {
 	Submissions []json.RawMessage
 	// Clock is D1's own, in seconds.
 	Clock int64
+	// Structure is structureText now.
+	Structure string
 }
 
 // First and Last are the two ends of a plan.
@@ -60,7 +77,7 @@ func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string) (MergeVi
 	var out MergeView
 	ids := []any{keptID, extraID}
 	res, err := c.Batch(ctx, []Statement{
-		{SQL: "SELECT unixepoch('now') AS clock", Params: []any{}},
+		{SQL: "SELECT unixepoch('now') AS clock, " + structureText + " AS structure", Params: []any{}},
 		{SQL: "SELECT * FROM People WHERE person_id IN (?,?)", Params: ids},
 		{SQL: "SELECT * FROM Membership_submissions WHERE person_id IN (?,?) ORDER BY submission_id", Params: ids},
 	})
@@ -71,14 +88,17 @@ func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string) (MergeVi
 		return out, errors.New("D1 answered only part of the batch")
 	}
 	var now struct {
-		Clock int64 `json:"clock"`
+		Clock     int64  `json:"clock"`
+		Structure string `json:"structure"`
 	}
 	if err := json.Unmarshal(res[0].Results[0], &now); err != nil {
 		return out, err
 	}
-	out.Clock, out.Submissions = now.Clock, res[2].Results
+	out.Clock, out.Structure, out.Submissions = now.Clock, now.Structure, res[2].Results
 	for _, raw := range res[1].Results {
-		var p Person
+		var p struct {
+			ID string `json:"person_id"`
+		}
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return out, err
 		}
@@ -98,7 +118,10 @@ func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string) (MergeVi
 // column; everything else of the kept record stays, except that having been an officer counts from
 // either record, and that it no longer names the extra one.
 func PlanMerge(keptID, extraID string, now MergeView, s Structure, changes map[string]any) (MergePlan, error) {
-	p := MergePlan{KeptID: keptID, ExtraID: extraID, Submissions: now.Submissions, Linked: s.Linked, Self: s.Self}
+	p := MergePlan{KeptID: keptID, ExtraID: extraID, Submissions: now.Submissions, Linked: s.Linked, Self: s.Self, Structure: now.Structure}
+	if now.Structure != s.Text {
+		return p, ErrStructureChanged
+	}
 	owned, err := submissionsOf(now.Submissions, extraID)
 	if err != nil {
 		return p, err
@@ -163,9 +186,22 @@ func (p *MergePlan) end(state MergeState, kept map[string]json.RawMessage) error
 
 // PlanUndo plans the way back from what D1 holds now. It puts back only what the merge changed:
 // the kept member's other details, and the forms they sent since, stay. conflicts are the columns
-// that the merge changed and somebody has edited since; there is no plan then.
+// that the merge changed and somebody has edited since; there is no plan then. The errors are
+// ErrNotTheOriginal and ErrStructureChanged, or that a row can't be read.
 func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflicts []string, err error) {
-	undo = MergePlan{KeptID: p.KeptID, ExtraID: p.ExtraID, Submissions: now.Submissions, Linked: s.Linked, Self: s.Self, Sharers: p.Sharers}
+	undo = MergePlan{KeptID: p.KeptID, ExtraID: p.ExtraID, Submissions: now.Submissions, Linked: s.Linked, Self: s.Self, Structure: now.Structure}
+	if now.Structure != s.Text {
+		return undo, nil, ErrStructureChanged
+	}
+	if ok, err := p.stillMerged(now); err != nil {
+		return undo, nil, err
+	} else if !ok {
+		return undo, nil, ErrNotTheOriginal
+	}
+	extra, err := fitted(p.First().Extra, now.Kept)
+	if err != nil {
+		return undo, nil, err
+	}
 	was, err := rawColumns(p.First().Kept)
 	if err != nil {
 		return undo, nil, err
@@ -211,7 +247,7 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 		return undo, nil, err
 	}
 	state = undo.Last()
-	state.Extra = p.First().Extra
+	state.Extra = extra
 	undo.States = append(undo.States, state)
 	if len(marks) > 0 {
 		for _, name := range marks {
@@ -222,17 +258,59 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 		}
 		state = undo.Last()
 	}
-	// Only their own from before, and only those the kept member still has.
-	kept, err := submissionsOf(now.Submissions, p.KeptID)
-	if err != nil {
-		return undo, nil, err
-	}
-	back := slices.DeleteFunc(slices.Clone(p.First().ExtraOwns), func(id string) bool { return !slices.Contains(kept, id) })
-	if len(back) > 0 {
+	if back := p.First().ExtraOwns; len(back) > 0 {
 		state.ExtraOwns = back
 		undo.States = append(undo.States, state)
 	}
 	return undo, nil, nil
+}
+
+// stillMerged: the kept record is the registration that the merge left, and every form that has to
+// go back is the one that came.
+func (p MergePlan) stillMerged(now MergeView) (bool, error) {
+	last, back := p.Last(), p.First().ExtraOwns
+	if ok, err := p.hasForms(now, last, func(id string) bool { return slices.Contains(back, id) }); err != nil || !ok {
+		return false, err
+	}
+	proven := len(back) > 0
+	for _, raw := range p.Submissions {
+		var form Submission
+		if err := json.Unmarshal(raw, &form); err != nil {
+			return false, err
+		}
+		if proven {
+			break
+		}
+		var err error
+		if proven, err = p.hasForms(now, last, func(id string) bool { return id == form.ID }); err != nil {
+			return false, err
+		}
+	}
+	return sameRegistration(now.Kept, last.Kept, proven)
+}
+
+// fitted is a saved row with the columns that its table has now, as another row of it shows them:
+// a newer column is empty.
+func fitted(saved, like json.RawMessage) (json.RawMessage, error) {
+	row, err := rawColumns(saved)
+	if err != nil {
+		return nil, err
+	}
+	columns, err := rawColumns(like)
+	if err != nil {
+		return nil, err
+	}
+	for name := range row {
+		if _, ok := columns[name]; !ok {
+			return nil, ErrStructureChanged
+		}
+	}
+	for name := range columns {
+		if _, ok := row[name]; !ok {
+			row[name] = json.RawMessage("null")
+		}
+	}
+	return json.Marshal(row)
 }
 
 // changed are the columns of the kept record that differ between any two states.
@@ -279,8 +357,8 @@ func (p MergePlan) UWAddresses() ([]string, error) {
 	return out, nil
 }
 
-// At finds the state D1 is in, -1 when it is none of them. In a state between the ends D1 has to
-// hold every saved value and nothing newer, or the next statement wouldn't run. At the ends nothing
+// At finds the state D1 is in, -1 when it is none of them for certain. In a state between the ends
+// D1 has to hold exactly the saved rows, or the next statement wouldn't run. At the ends nothing
 // more is sent, so details that the plan never touches may be newer, and there may be new forms.
 func (p MergePlan) At(now MergeView) (int, error) {
 	for i, s := range p.States {
@@ -304,14 +382,47 @@ func (p MergePlan) exactly(now MergeView, s MergeState) (bool, error) {
 	if now.Kept == nil || (now.Extra == nil) != (s.Extra == nil) || len(now.Submissions) != len(p.Submissions) {
 		return false, nil
 	}
-	if ok, err := Holds(now.Kept, s.Kept); err != nil || !ok {
+	if ok, err := sameRow(now.Kept, s.Kept); err != nil || !ok {
 		return false, err
 	}
 	if s.Extra != nil {
-		if ok, err := Holds(now.Extra, s.Extra); err != nil || !ok {
+		if ok, err := sameRow(now.Extra, s.Extra); err != nil || !ok {
 			return false, err
 		}
 	}
+	return p.hasForms(now, s, nil)
+}
+
+// inEffect: the original registrations are there or gone, the columns the plan changes have the
+// state's values, and every saved form is there with the state's owner.
+func (p MergePlan) inEffect(now MergeView, s MergeState, changed []string) (bool, error) {
+	if now.Kept == nil || (now.Extra == nil) != (s.Extra == nil) {
+		return false, nil
+	}
+	if ok, err := p.hasForms(now, s, nil); err != nil || !ok {
+		return false, err
+	}
+	if ok, err := sameColumns(now.Kept, s.Kept, changed); err != nil || !ok {
+		return false, err
+	}
+	if ok, err := sameRegistration(now.Kept, s.Kept, len(p.Submissions) > len(s.ExtraOwns)); err != nil || !ok || s.Extra == nil {
+		return ok, err
+	}
+	return sameRegistration(now.Extra, s.Extra, len(s.ExtraOwns) > 0)
+}
+
+// sameRegistration: a row is the saved registration, and not another one under its ID. The name
+// and the join date alone don't prove that. proven says that a saved form of theirs is still
+// theirs; without one the row has to have every saved value.
+func sameRegistration(row, saved json.RawMessage, proven bool) (bool, error) {
+	if !proven {
+		return Holds(row, saved)
+	}
+	return sameColumns(row, saved, []string{"first_name", "last_name", "join_date"})
+}
+
+// hasForms: the saved forms, all or only some, are there with their contents and the state's owner.
+func (p MergePlan) hasForms(now MergeView, s MergeState, only func(id string) bool) (bool, error) {
 	live, err := byKey(submissionsTable, now.Submissions)
 	if err != nil {
 		return false, err
@@ -321,6 +432,13 @@ func (p MergePlan) exactly(now MergeView, s MergeState) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		var was, is Submission
+		if err := json.Unmarshal(saved, &was); err != nil {
+			return false, err
+		}
+		if only != nil && !only(was.ID) {
+			continue
+		}
 		row, ok := live[key]
 		if !ok {
 			return false, nil
@@ -328,46 +446,28 @@ func (p MergePlan) exactly(now MergeView, s MergeState) (bool, error) {
 		if same, err := Holds(row, saved, submissionsTable.Column); err != nil || !same {
 			return false, err
 		}
-	}
-	return p.owners(now, s)
-}
-
-// inEffect: the same registrations are there or gone, the columns the plan changes have the
-// state's values, and the saved submissions that are left have the state's owner.
-func (p MergePlan) inEffect(now MergeView, s MergeState, changed []string) (bool, error) {
-	if now.Kept == nil || (now.Extra == nil) != (s.Extra == nil) {
-		return false, nil
-	}
-	if ok, err := sameColumns(now.Kept, s.Kept, append([]string{"join_date"}, changed...)); err != nil || !ok {
-		return false, err
-	}
-	if s.Extra != nil {
-		if ok, err := sameColumns(now.Extra, s.Extra, []string{"join_date"}); err != nil || !ok {
+		if err := json.Unmarshal(row, &is); err != nil {
 			return false, err
 		}
-	}
-	return p.owners(now, s)
-}
-
-func (p MergePlan) owners(now MergeView, s MergeState) (bool, error) {
-	saved, err := submissionsOf(p.Submissions, "")
-	if err != nil {
-		return false, err
-	}
-	extras, err := submissionsOf(now.Submissions, p.ExtraID)
-	if err != nil {
-		return false, err
-	}
-	all, err := submissionsOf(now.Submissions, "")
-	if err != nil {
-		return false, err
-	}
-	for _, id := range saved {
-		if slices.Contains(all, id) && slices.Contains(extras, id) != slices.Contains(s.ExtraOwns, id) {
+		owner := p.KeptID
+		if slices.Contains(s.ExtraOwns, was.ID) {
+			owner = p.ExtraID
+		}
+		if is.PersonID != owner {
 			return false, nil
 		}
 	}
 	return true, nil
+}
+
+// sameRow: two rows have the same columns with the same values. Holds takes a missing one for NULL.
+func sameRow(a, b json.RawMessage) (bool, error) {
+	x, err := columnsOf(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := columnsOf(b)
+	return reflect.DeepEqual(x, y), err
 }
 
 func sameColumns(a, b json.RawMessage, names []string) (bool, error) {
@@ -382,7 +482,7 @@ func sameColumns(a, b json.RawMessage, names []string) (bool, error) {
 	return !slices.ContainsFunc(names, func(n string) bool { return !reflect.DeepEqual(x[n], y[n]) }), nil
 }
 
-// submissionsOf are the IDs of a member's submissions among these, everybody's for "".
+// submissionsOf are the IDs of a member's submissions among these.
 func submissionsOf(rows []json.RawMessage, personID string) ([]string, error) {
 	out := []string{}
 	for _, raw := range rows {
@@ -393,7 +493,7 @@ func submissionsOf(rows []json.RawMessage, personID string) ([]string, error) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return nil, err
 		}
-		if personID == "" || s.PersonID == personID {
+		if s.PersonID == personID {
 			out = append(out, s.ID)
 		}
 	}
@@ -433,7 +533,7 @@ func (p MergePlan) Statements(from, to int, expires int64) ([]Statement, error) 
 // the state it starts from.
 func (p MergePlan) step(from, to MergeState, forward bool, expires int64) (Statement, error) {
 	b := &binder{}
-	guard, err := p.guard(b, from, forward, expires)
+	guard, err := p.guard(b, from, forward || givesAddress(from, to), expires)
 	if err != nil {
 		return Statement{}, err
 	}
@@ -484,11 +584,31 @@ func (p MergePlan) step(from, to MergeState, forward bool, expires int64) (State
 	return b.statement("UPDATE People SET " + strings.Join(set, ",") + " WHERE person_id=" + kept + " AND " + all(guard)), nil
 }
 
-// guard are the conditions that D1 holds this state, and nothing else of the two members. Going
-// forward, nobody new may have one of their UW addresses either: that is a later registration.
-func (p MergePlan) guard(b *binder, s MergeState, forward bool, expires int64) ([]string, error) {
+// givesAddress: the step gives a member a UW address, by a new row or a new value.
+func givesAddress(from, to MergeState) bool {
+	gives := func(from, to json.RawMessage) bool {
+		is := uwAddress(to)
+		return is != "" && is != uwAddress(from)
+	}
+	return gives(from.Kept, to.Kept) || gives(from.Extra, to.Extra)
+}
+
+// uwAddress is a row's UW address, as PeopleWithEmails folds it; "" for none.
+func uwAddress(row json.RawMessage) string {
+	var person Person
+	if row == nil || json.Unmarshal(row, &person) != nil || person.UWEmail == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(*person.UWEmail))
+}
+
+// guard are the conditions that D1 holds this state, and nothing else of the two members, under
+// the structure the plan was made for. addresses: nobody new may have one of their UW addresses
+// either, because that is a later registration. Every step forward asks for that, and one that is
+// taken back when it gives an address.
+func (p MergePlan) guard(b *binder, s MergeState, addresses bool, expires int64) ([]string, error) {
 	kept, extra := b.text(p.KeptID), b.text(p.ExtraID)
-	out := []string{fmt.Sprintf("unixepoch('now')<%d", expires)}
+	out := []string{fmt.Sprintf("unixepoch('now')<%d", expires), structureText + "=" + b.text(p.Structure)}
 	is, err := rowIs(b, kept, s.Kept)
 	if err != nil {
 		return nil, err
@@ -524,19 +644,29 @@ func (p MergePlan) guard(b *binder, s MergeState, forward bool, expires int64) (
 		}
 		out = append(out, fmt.Sprintf("(SELECT count(*) FROM Membership_submissions s JOIN json_each(%s) j ON s.submission_id=json_extract(j.value,'$.submission_id') WHERE %s)=%d", rows, all(same), len(p.Submissions)))
 	}
-	if !forward {
+	if !addresses {
 		return out, nil
 	}
-	addresses, err := p.UWAddresses()
-	if err != nil || len(addresses) == 0 {
+	held, err := p.held()
+	if err != nil || len(held) == 0 {
 		return out, err
 	}
-	taken, err := b.json(addresses)
-	if err != nil {
-		return nil, err
+	list, err := b.json(held)
+	return append(out, "NOT EXISTS (SELECT 1 FROM People h JOIN json_each("+list+") a ON lower(trim(h.uw_email))=json_extract(a.value,'$.address') WHERE h.person_id NOT IN ("+kept+","+extra+") AND h.person_id NOT IN (SELECT value FROM json_each(a.value,'$.by')))"), err
+}
+
+// held has an entry for each of the plan's UW addresses.
+func (p MergePlan) held() ([]HeldAddress, error) {
+	addresses, err := p.UWAddresses()
+	out := []HeldAddress{}
+	for _, address := range addresses {
+		h := HeldAddress{Address: address, By: []string{}}
+		if i := slices.IndexFunc(p.Held, func(o HeldAddress) bool { return o.Address == address }); i >= 0 {
+			h.By = append(h.By, p.Held[i].By...)
+		}
+		out = append(out, h)
 	}
-	known, err := b.json(append([]string{p.KeptID, p.ExtraID}, p.Sharers...))
-	return append(out, "NOT EXISTS (SELECT 1 FROM People WHERE lower(trim(uw_email)) IN (SELECT value FROM json_each("+taken+")) AND person_id NOT IN (SELECT value FROM json_each("+known+")))"), err
+	return out, err
 }
 
 // rowIs: this member's row has every value of a saved one.
@@ -607,13 +737,48 @@ func (b *binder) json(value any) (string, error) {
 
 func (b *binder) statement(sql string) Statement { return Statement{SQL: sql, Params: b.params} }
 
-// MergeBlocker says why a merge of these two couldn't be sent, or undone after, "" when it could.
-func (c *Client) MergeBlocker(ctx context.Context, p MergePlan) (string, error) {
-	if _, err := p.Statements(0, len(p.States)-1, 0); err != nil {
-		return err.Error(), nil
+// What D1 takes: developers.cloudflare.com/d1/platform/limits. A request has no limit of its own
+// there; Cloudflare takes 100 MB in any.
+const (
+	mostSQL     = 100_000
+	mostValue   = 2_000_000
+	mostParams  = 100
+	mostRequest = 50_000_000
+)
+
+// fits: every statement of the plan can be written, there and back, and D1 would take it.
+func (p MergePlan) fits() bool {
+	end := len(p.States) - 1
+	for _, way := range [][2]int{{0, end}, {end, 0}} {
+		statements, err := p.Statements(way[0], way[1], 1<<40)
+		if err != nil {
+			return false
+		}
+		for _, s := range statements {
+			if len(s.SQL) > mostSQL || len(s.Params) > mostParams {
+				return false
+			}
+			if slices.ContainsFunc(s.Params, func(v any) bool { text, _ := v.(string); return len(text) > mostValue }) {
+				return false
+			}
+		}
+		if raw, err := json.Marshal(statements); err != nil || len(raw) > mostRequest {
+			return false
+		}
 	}
-	if _, err := p.Statements(len(p.States)-1, 0, 0); err != nil {
-		return err.Error(), nil
+	return true
+}
+
+// Feasible: D1 would take every statement of the plan, there and back, and the extra member's rows
+// can be written back as they were.
+func (c *Client) Feasible(ctx context.Context, p MergePlan) (bool, error) {
+	if !p.fits() {
+		return false, nil
 	}
-	return c.UndoBlocker(ctx, MemberRecord{Person: p.First().Extra, Submissions: p.Submissions})
+	extra := p.First().Extra
+	if extra == nil {
+		extra = p.Last().Extra
+	}
+	blocker, err := c.UndoBlocker(ctx, MemberRecord{Person: extra, Submissions: p.Submissions})
+	return blocker == "", err
 }

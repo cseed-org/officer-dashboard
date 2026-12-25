@@ -3,6 +3,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,15 +12,34 @@ import (
 // conflictClause: a UNIQUE … ON CONFLICT REPLACE would delete another member without a word.
 var conflictClause = regexp.MustCompile(`(?i)\bCONFLICT\b`)
 
+// structureText is an SQL expression for D1's whole structure: every table, index, trigger and view
+// as sqlite_master has it, apart from what SQLite and Cloudflare keep there for themselves. D1 lets
+// any statement read that, so one that changes rows can check it in the same moment.
+const structureText = "(SELECT group_concat(type||' '||name||' '||tbl_name||' '||coalesce(sql,''),';') FROM (SELECT type,name,tbl_name,sql FROM sqlite_master WHERE substr(name,1,4)<>'_cf_' AND substr(name,1,7)<>'sqlite_' ORDER BY type,name))"
+
 // MergeStructure is Structure for merging two members, which also updates rows. Blocked then also
 // covers what an update could set off: a trigger, a foreign key that changes rows by itself, or a
 // unique rule that the order of a MergePlan wasn't made for.
 func (c *Client) MergeStructure(ctx context.Context) (Structure, error) {
+	res, err := c.Query(ctx, "SELECT "+structureText+" AS structure")
+	if err != nil {
+		return Structure{}, err
+	}
+	if len(res[0].Results) != 1 {
+		return Structure{}, errors.New("D1 returned no structure")
+	}
+	var now struct {
+		Text string `json:"structure"`
+	}
+	if err := json.Unmarshal(res[0].Results[0], &now); err != nil {
+		return Structure{}, err
+	}
 	s, err := c.schema(ctx)
 	if err != nil {
 		return Structure{}, err
 	}
 	out, err := c.structureOf(ctx, s)
+	out.Text = now.Text
 	if err != nil || out.Blocked != "" {
 		return out, err
 	}

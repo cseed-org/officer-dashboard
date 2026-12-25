@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"officerdashboard/internal/cloudflare"
@@ -33,11 +34,18 @@ type MemberMerge struct {
 	Local MergeLocal
 	// Undo is the undo under way, nil when there is none.
 	Undo *cloudflare.MergePlan
-	// SentAt is when statements were last sent to D1; nil once merged.
-	SentAt *int64
+	// ExpiresAt is when, by D1's own clock in seconds, the statements last sent there stop
+	// matching; nil when none were.
+	ExpiresAt *int64
+	// Revision goes up with every change of the row.
+	Revision int64
 	// Problem is why a person has to look at it, nil when nobody has to.
 	Problem *string
 }
+
+// ErrMergeTaken means somebody else changed the merge since it was read: another process on the
+// same database.
+var ErrMergeTaken = errors.New("the member merge was changed by another process")
 
 // MergeLocalVersion is the newest layout of MergeLocal this version reads and writes.
 const MergeLocalVersion = 1
@@ -70,17 +78,12 @@ func (l MergeLocal) Section(name string) (s MergeSection, ok bool, err error) {
 // Settled means D1 is known to hold the merge.
 func (m MemberMerge) Settled() bool { return m.State == MergeMerged }
 
-// Waiting means statements sent to D1 may still run there, unless it answered them.
-func (m MemberMerge) Waiting(now int64) bool {
-	return m.SentAt != nil && *m.SentAt+RemovalSettles.Milliseconds() > now
-}
-
 // Names means the merge is about this member.
 func (m MemberMerge) Names(personID string) bool {
 	return m.KeptID == personID || m.ExtraID == personID
 }
 
-const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,sent_at,problem`
+const memberMergeCols = `id,kept_id,extra_id,state,started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,problem`
 
 // InsertMemberMerge saves a new merge. What was there before it (Plan, Local) never changes after.
 func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
@@ -92,12 +95,13 @@ func (q *Queries) InsertMemberMerge(ctx context.Context, m MemberMerge) error {
 	if err != nil {
 		return err
 	}
-	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?)`,
-		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.SentAt, m.Problem)
+	return q.Exec(ctx, `INSERT INTO member_merges(`+memberMergeCols+`) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?)`,
+		m.ID, m.KeptID, m.ExtraID, m.State, m.StartedAt, m.StartedBy, m.UndoUntil, string(plan), string(local), m.ExpiresAt, m.Revision, m.Problem)
 }
 
-// UpdateMemberMerge saves how far a merge or its undo is.
-func (q *Queries) UpdateMemberMerge(ctx context.Context, m MemberMerge) error {
+// UpdateMemberMerge saves how far a merge or its undo is, unless somebody else has changed it since
+// it was read: ErrMergeTaken.
+func (q *Queries) UpdateMemberMerge(ctx context.Context, m *MemberMerge) error {
 	var undo *string
 	if m.Undo != nil {
 		raw, err := json.Marshal(m.Undo)
@@ -107,16 +111,21 @@ func (q *Queries) UpdateMemberMerge(ctx context.Context, m MemberMerge) error {
 		text := string(raw)
 		undo = &text
 	}
-	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,sent_at=?,problem=? WHERE id=?`, m.State, undo, m.SentAt, m.Problem, m.ID)
+	n, err := q.execCount(ctx, `UPDATE member_merges SET state=?,undo_json=?,expires_at=?,problem=?,revision=revision+1 WHERE id=? AND revision=?`, m.State, undo, m.ExpiresAt, m.Problem, m.ID, m.Revision)
 	if err == nil && n != 1 {
-		return ErrNotFound
+		return ErrMergeTaken
 	}
+	m.Revision++
 	return err
 }
 
-// DeleteMemberMerge forgets a merge that didn't happen or was undone.
-func (q *Queries) DeleteMemberMerge(ctx context.Context, id string) error {
-	return q.Exec(ctx, `DELETE FROM member_merges WHERE id=?`, id)
+// DeleteMemberMerge forgets a merge that didn't happen or was undone, under the same condition.
+func (q *Queries) DeleteMemberMerge(ctx context.Context, m MemberMerge) error {
+	n, err := q.execCount(ctx, `DELETE FROM member_merges WHERE id=? AND revision=?`, m.ID, m.Revision)
+	if err == nil && n != 1 {
+		return ErrMergeTaken
+	}
+	return err
 }
 
 // MemberMerges lists every merge, the oldest first.
@@ -126,7 +135,7 @@ func (q *Queries) MemberMerges(ctx context.Context) ([]MemberMerge, error) {
 		var m MemberMerge
 		var plan, local string
 		var undo *string
-		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.SentAt, &m.Problem); err != nil {
+		if err := rows.Scan(&m.ID, &m.KeptID, &m.ExtraID, &m.State, &m.StartedAt, &m.StartedBy, &m.UndoUntil, &plan, &local, &undo, &m.ExpiresAt, &m.Revision, &m.Problem); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(plan), &m.Plan); err != nil {

@@ -162,8 +162,7 @@ func (l *mergeLab) state() string {
 
 // restart is a new process on the same database.
 func (l *mergeLab) restart() {
-	old := l.svc()
-	l.srv.cfg.Cloudflare = &cfsync.Service{Client: old.Client, DB: old.DB, Now: old.Now}
+	l.srv.cfg.Cloudflare = l.second(l.p.URL)
 }
 
 // settle waits until nothing sent can still run, and lets the upkeep look.
@@ -218,7 +217,7 @@ func (l *mergeLab) kept(when string) {
 	l.t.Helper()
 	copies := fmt.Sprint(l.scalar(`SELECT coalesce(group_concat(plan_json),'') FROM member_merges`))
 	for _, id := range []string{"r1", "v1", "v2"} {
-		if l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id=?`, id) == 0 {
+		if l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id=?`, id) == 0 && !strings.Contains(copies, `"`+id+`"`) {
 			l.t.Fatalf("%s: lost the form %s", when, id)
 		}
 	}
@@ -269,8 +268,8 @@ func TestMergeThereAndBack(t *testing.T) {
 		l := newMergeLab(t, kind)
 		before := l.d1.dump()
 		l.on(func(_ http.ResponseWriter, body string, _ func()) bool {
-			if isMergeWrite(body) && l.state() == "" {
-				t.Error("sent before it was saved")
+			if isMergeWrite(body) && (l.state() == "" || l.merges()[0].ExpiresAt == nil) {
+				t.Error("sent before it and its deadline were saved")
 			}
 			return false
 		})
@@ -447,7 +446,7 @@ func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 			before := l.d1.dump()
 			l.d1.refuse, l.d1.reason = refuse, "CHECK constraint failed"
 			var not *cfsync.MergeNotMade
-			if err := l.merge(); !errors.As(err, &not) || not.Refusal == nil {
+			if err := l.merge(); !errors.As(err, &not) || !not.Refused {
 				t.Fatalf("%s: %v", refuse, err)
 			}
 			if l.d1.dump() != before || l.state() != "" {
@@ -819,12 +818,11 @@ func TestMergeUndoKeepsLaterChanges(t *testing.T) {
 		l := merged(t)
 		l.d1.exec(`UPDATE People SET grad_year='2029', site_only='newer' WHERE person_id='m-rowan'`)
 		l.d1.exec(`INSERT INTO Membership_submissions VALUES('n1','m-rowan','{}','2026-12-01')`)
-		l.d1.exec(`DELETE FROM Membership_submissions WHERE submission_id='v2'`)
 		if err := l.undo(); err != nil {
 			t.Fatal(err)
 		}
 		if l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND grad_year='2029' AND site_only='newer' AND major='Math' AND uw_email='rowan@uw.example' AND duplicate_person='m-vale'`) != 1 ||
-			l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE person_id='m-rowan' AND submission_id IN ('r1','n1')`) != 2 || l.d1.submissions(extraID) != 1 {
+			l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE person_id='m-rowan' AND submission_id IN ('r1','n1')`) != 2 || l.d1.submissions(extraID) != 2 {
 			t.Fatalf("D1 has\n%s", l.d1.dump())
 		}
 	})
