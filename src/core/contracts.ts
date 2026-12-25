@@ -2122,7 +2122,7 @@ const MergeNeeds = z.enum(['deactivate_accounts','owner']).nullable();
 export const MemberMergePreview = z.object({kept:Member,extra:Member,result:Member,moves:MergeMoves,addresses:z.array(z.string()),accounts:z.array(MergeAccount),invites:z.array(MergeAccount).nullable(),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable(),note:z.string().nullable()}).nullable(),undoEndsWith:z.array(z.enum(['name','join_date','chosen','alum_mark'])),fingerprint:z.string()});
 export type MemberMergePreview = z.infer<typeof MemberMergePreview>;
 export const MemberMergedResponse = z.object({member:Member,undoUntil:IsoDateTime});
-/** Something an undo can't put back as it was, and which member has it then. `unclear`: a visit that can't be shown to be one member's; otherwise somebody changed it since. `name` is empty when it is gone. */
+/** Something an undo can't put back as it was, and which member has it then. `unclear`: a visit that can't be shown to be one member's; otherwise somebody changed it since. `name` is the address for a visit and empty when it is gone. */
 export const MergeStay = z.object({kind:z.enum(['confirmed','builders','links','dismissals','merged','reviews','attendees','guests']),name:z.string(),event:z.string().nullable(),goes:z.enum(['kept','extra']),unclear:z.boolean()});
 export type MergeStay = z.infer<typeof MergeStay>;
 /** GET /api/members/:id/merge/undo. `kept` and `extra` as they will be; `back` counts what the merge moved. */

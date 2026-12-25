@@ -312,8 +312,10 @@ func (c *Ctx) memberMergeUndoPreview() error {
 		return err
 	}
 	for _, s := range u.stays {
-		// STAND-IN 4: which member it goes to comes with the fixes of pull request 483.
 		d := mergeStayDTO{Kind: s.Section, Goes: "kept", Unclear: s.Unclear}
+		if s.ToExtra {
+			d.Goes = "extra"
+		}
 		var event string
 		if d.Name, event, err = c.S.db.Read().MergeStayName(c.Context(), s.Section, s.Key); err != nil {
 			return err
@@ -335,6 +337,13 @@ type mergeUndo struct {
 	stays       []store.MergeStay
 	accounts    []store.User
 	fingerprint string
+	was, live   cloudflare.Person // the kept member before the merge and now
+}
+
+// accountsIn are the officer accounts that the undo is about: from when it was merged and from now.
+func (u *mergeUndo) accountsIn(c *Ctx, q *store.Queries) ([]store.User, error) {
+	saved := slices.Sorted(maps.Keys(u.merge.Moved.Sections["accounts"].Original))
+	return c.mergeAccounts(c.Context(), q, u.merge.KeptID, saved, u.live, u.was, u.extra)
 }
 
 // lookAtUndo works out the undo of this member's merge. The caller has the lock.
@@ -346,8 +355,7 @@ func (c *Ctx) lookAtUndo() (u mergeUndo, err error) {
 	if u.stays, err = c.S.cfg.Cloudflare.UndoLeaves(ctx, u.merge.ID); err != nil {
 		return u, c.mergeAnswer(err, true)
 	}
-	live, err := q.Member(ctx, u.merge.KeptID)
-	if err != nil {
+	if u.live, err = q.Member(ctx, u.merge.KeptID); err != nil {
 		return u, err
 	}
 	record := func(raw json.RawMessage) (p cloudflare.Person) {
@@ -356,15 +364,15 @@ func (c *Ctx) lookAtUndo() (u mergeUndo, err error) {
 		}
 		return p
 	}
-	was, merged := record(u.merge.Plan.First().Kept), record(u.merge.Plan.Last().Kept)
+	merged := record(u.merge.Plan.Last().Kept)
+	u.was = record(u.merge.Plan.First().Kept)
 	if u.extra = record(u.merge.Plan.First().Extra); err != nil {
 		return u, err
 	}
-	if u.kept, err = asBefore(live, was, merged); err != nil {
+	if u.kept, err = asBefore(u.live, u.was, merged); err != nil {
 		return u, err
 	}
-	saved := slices.Sorted(maps.Keys(u.merge.Moved.Sections["accounts"].Original))
-	if u.accounts, err = c.mergeAccounts(ctx, q, u.merge.KeptID, saved, live, was, u.extra); err != nil {
+	if u.accounts, err = u.accountsIn(c, q); err != nil {
 		return u, err
 	}
 	u.fingerprint, err = keyedHash(u.merge.ID, u.merge.Revision, u.kept, u.stays, accountIDs(u.accounts))

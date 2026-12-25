@@ -123,13 +123,20 @@ func (c *Ctx) memberMerge() error {
 		return err
 	}
 	defer unlock()
-	ctx, svc := c.Context(), c.S.cfg.Cloudflare
-	agreed := func(q *store.Queries, plan cloudflare.MergePlan, local store.MergeLocal) error {
+	ctx := c.Context()
+	allowed := func(q *store.Queries) ([]store.User, error) {
 		accounts, err := c.mergeAccounts(ctx, q, ask.kept.ID, nil, ask.kept, ask.extra)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err := c.canMergeAccounts(q, accounts); err != nil {
+		return accounts, c.canMergeAccounts(q, accounts)
+	}
+	if _, err := allowed(c.S.db.Read()); err != nil {
+		return err
+	}
+	ask.request.Agreed = func(q *store.Queries, plan cloudflare.MergePlan, local store.MergeLocal) error {
+		accounts, err := allowed(q)
+		if err != nil {
 			return err
 		}
 		now, err := mergeFingerprint(plan, local, accounts)
@@ -138,15 +145,7 @@ func (c *Ctx) memberMerge() error {
 		}
 		return err
 	}
-	// STAND-IN 1 (merge-endpoints-design.md): MergeRequest.Agreed is to run this in Merge's own write.
-	plan, local, err := svc.PreviewMerge(ctx, ask.request)
-	if err != nil {
-		return c.mergeAnswer(err, false)
-	}
-	if err := agreed(c.S.db.Read(), plan, local); err != nil {
-		return err
-	}
-	id, err := svc.Merge(ctx, ask.request)
+	id, err := c.S.cfg.Cloudflare.Merge(ctx, ask.request)
 	if err != nil {
 		return c.mergeAnswer(err, false)
 	}
@@ -185,14 +184,23 @@ func (c *Ctx) memberMergeUndo() error {
 	if err != nil {
 		return err
 	}
-	// STAND-IN 2: UndoMerge is to run this in its own write.
 	if err := c.canMergeAccounts(c.S.db.Read(), u.accounts); err != nil {
 		return err
 	}
 	if u.fingerprint != fingerprint {
 		return errMergeChanged()
 	}
-	if err := c.S.cfg.Cloudflare.UndoMerge(c.Context(), u.merge.ID, c.User.ID); err != nil {
+	agreed := func(q *store.Queries) error {
+		accounts, err := u.accountsIn(c, q)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(accountIDs(accounts), accountIDs(u.accounts)) {
+			return errMergeChanged()
+		}
+		return c.canMergeAccounts(q, accounts)
+	}
+	if err := c.S.cfg.Cloudflare.UndoMerge(c.Context(), cfsync.UndoRequest{ID: u.merge.ID, By: c.User.ID, Seen: u.stays, Agreed: agreed}); err != nil {
 		return c.mergeAnswer(err, true)
 	}
 	kept, err := c.mergedMember(u.merge.KeptID)
@@ -328,8 +336,7 @@ func (c *Ctx) mergeAnswer(err error, undo bool) error {
 	var not *cfsync.MergeNotMade
 	switch {
 	case errors.As(err, &refused):
-		// STAND-IN 3: MergeRefused is to say itself that it is about an alum mark.
-		if strings.Contains(refused.Reason, "alum mark") && !c.has(auth.Admin) {
+		if refused.AlumMark && !c.has(auth.Admin) {
 			return conflict(mergeHidden)
 		}
 		return conflict(refused.Reason + c.mergeInTheWay(refused))

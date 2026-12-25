@@ -164,6 +164,19 @@ func TestMergeUndoSaysWhatStays(t *testing.T) {
 		t.Errorf("stays %v", s)
 	}
 	l.mustOK(l.confirmUndo(seen, owner))
+
+	// A visit that can't be shown to be one member's says where it goes.
+	l = openMergeLab(t)
+	owner = l.owner()
+	l.visit("g-1", "vale@cs.example", extraID)
+	l.mustOK(l.confirm(l.look(owner), owner))
+	l.exec(`UPDATE event_guests SET email='rowan@home.example' WHERE id='g-1'`)
+	seen = l.mustOK(l.get(mergePath+"/undo", owner))
+	if s := seen.list("stays"); len(s) != 1 || seen.str("stays", 0, "kind") != "guests" || seen.str("stays", 0, "name") != "rowan@home.example" || seen.str("stays", 0, "event") != "Test night" ||
+		seen.str("stays", 0, "goes") != "kept" || seen.at("stays", 0, "unclear") != true {
+		t.Errorf("stays %v", s)
+	}
+	l.mustOK(l.confirmUndo(seen, owner))
 }
 
 // Anything that changed since the preview stops the merge before Cloudflare is written.
