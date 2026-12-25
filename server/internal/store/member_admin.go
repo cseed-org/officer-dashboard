@@ -196,6 +196,9 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),'$.versions','$.builders'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
 			return n, err
 		}
+		if err := q.ForgetOfficerLinks(ctx, m.PersonID); err != nil {
+			return n, err
+		}
 		n++
 	}
 	return n, nil
