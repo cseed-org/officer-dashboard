@@ -5,6 +5,7 @@ import { usePersonParam } from "../../components/PersonDrawer";
 import { DataTable, PageActions } from "../../components/kit";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../../components/Toolbar";
 import { api, endpointUrl, type ResponseOf } from "../../../lib/api/client";
+import { setParams } from "../../../lib/nav";
 import { useApi } from "../../../lib/api/useApi";
 import type { CurrentUser } from "../../../lib/contracts";
 import { errorMessage, ErrorState, Loading } from "../../components/states";
@@ -89,7 +90,12 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
     ? (data?.officerRows.find((o) => o.id === detailId) ??
       data?.officers.find((o) => o.id === detailId && !o.memberId))
     : undefined;
-  const record = useMemberRecord(detailId, data, openOfficer?.id, onManaged);
+  // An old link to an officer who is a member opens the member.
+  const isMember = data?.officers.find((o) => o.id === detailId)?.memberId;
+  useEffect(() => {
+    if (isMember) setParams({ person: isMember }, { replace: true });
+  }, [isMember]);
+  const record = useMemberRecord(detailId, data, isMember ? detailId! : openOfficer?.id, onManaged);
   const { setDetail, setEdit } = record;
   const retry = () => setTick((t) => t + 1);
   const admin = useMemberAdmin(me, {

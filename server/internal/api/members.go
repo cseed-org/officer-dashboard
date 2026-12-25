@@ -130,9 +130,9 @@ func auditFilters(f store.MemberFilter) map[string]any {
 	return map[string]any{"searched": f.Search != "", "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer, "removed": f.Removed}
 }
 
-// MemberOfficerDTO is an active officer shown in the Members list. MemberID is set when an
-// existing member row shares one of the officer's emails; that row gets the badge instead of
-// a second line. Display only: nothing is written to member records.
+// MemberOfficerDTO is an active officer shown in the Members list. MemberID is the member they are
+// (store.MatchOfficer); that row gets the badge instead of a second line, and several officers may
+// have the same one. Display only: nothing is written to member records.
 type MemberOfficerDTO struct {
 	ID    string  `json:"id"`
 	Name  string  `json:"name"`
@@ -141,6 +141,8 @@ type MemberOfficerDTO struct {
 	Subteams []string `json:"subteams"`
 	Email    string   `json:"email"`
 	MemberID *string  `json:"memberId"`
+	// find is what a search looks in: the name, the email shown, and those the viewer sees in Officers.
+	find string
 }
 
 // officerOnlyRows are active officers with no member row, narrowed by the same filters the
@@ -154,7 +156,7 @@ func officerOnlyRows(all []MemberOfficerDTO, f store.MemberFilter) []MemberOffic
 		if o.MemberID != nil {
 			continue
 		}
-		if f.Search != "" && !strings.Contains(store.Fold(o.Name+" "+o.Email), store.Fold(f.Search)) {
+		if f.Search != "" && !o.found(f.Search) {
 			continue
 		}
 		out = append(out, o)
@@ -162,8 +164,13 @@ func officerOnlyRows(all []MemberOfficerDTO, f store.MemberFilter) []MemberOffic
 	return out
 }
 
+func (o MemberOfficerDTO) found(search string) bool {
+	return strings.Contains(o.find, store.Fold(search))
+}
+
 // withCurrentOfficers lists the active officers and adds the member rows they match to
-// f.CurrentOfficerIDs, so the officer=yes|no filter means the same in the list and export.
+// f.CurrentOfficerIDs, so the officer=yes|no filter means the same in the list and export. Those a
+// search finds by the officer's own name or email go in f.FoundOfficerIDs.
 func (c *Ctx) withCurrentOfficers(ctx context.Context, q *store.Queries, f *store.MemberFilter) ([]MemberOfficerDTO, error) {
 	officers, err := c.memberOfficers(ctx, q)
 	if err != nil {
@@ -172,6 +179,9 @@ func (c *Ctx) withCurrentOfficers(ctx context.Context, q *store.Queries, f *stor
 	for _, o := range officers {
 		if o.MemberID != nil {
 			f.CurrentOfficerIDs = append(f.CurrentOfficerIDs, *o.MemberID)
+			if f.Search != "" && o.found(f.Search) {
+				f.FoundOfficerIDs = append(f.FoundOfficerIDs, *o.MemberID)
+			}
 		}
 	}
 	return officers, nil
@@ -190,7 +200,7 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 	if err != nil {
 		return nil, err
 	}
-	byEmail, err := c.cachedMemberEmails(ctx, q)
+	matches, err := c.officerMatches(ctx, q, users)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +230,13 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 				o.Email = e
 			}
 		}
-		for _, e := range accountEmails(*u) {
-			if id, ok := byEmail[e]; ok && o.MemberID == nil {
-				o.MemberID = &id
-			}
+		o.find = o.Name + " " + o.Email
+		if _, ok := profiles[u.ID]; ok || c.has(auth.EditOfficers) { // as officerDTO
+			o.find += " " + deref(u.SchoolEmail) + " " + deref(u.PersonalEmail)
+		}
+		o.find = store.Fold(o.find)
+		if m := matches[u.ID]; m.MemberID != "" {
+			o.MemberID = &m.MemberID
 		}
 		out = append(out, o)
 	}

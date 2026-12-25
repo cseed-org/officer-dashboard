@@ -45,7 +45,7 @@ export function OfficerSummaryDrawer({ officer: o, onClose }: { officer: Respons
                 />
               </PersonSection>
               <p class="muted small" data-no-member-record>
-                No membership record matches this officer’s email yet. Edit officer details on the Officers page.
+                No single membership record matches this officer’s emails. Edit officer details on the Officers page.
               </p>
             </>
           ),
