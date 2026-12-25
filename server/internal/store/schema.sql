@@ -1155,6 +1155,12 @@ CREATE TABLE member_emails (
 
 CREATE INDEX member_emails_person ON member_emails(person_id);
 
+CREATE TRIGGER officer_links_email_delete AFTER DELETE ON member_emails BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_email_insert AFTER INSERT ON member_emails BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_email_update AFTER UPDATE ON member_emails BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
 CREATE TABLE member_flags (
  person_id TEXT PRIMARY KEY,
  potential_alum_at INTEGER,
@@ -1221,6 +1227,12 @@ CREATE TRIGGER members_generation_delete AFTER DELETE ON members_mirror BEGIN UP
 CREATE TRIGGER members_generation_insert AFTER INSERT ON members_mirror BEGIN UPDATE members_generation SET generation=generation+1 WHERE id=1; END;
 
 CREATE TRIGGER members_generation_update AFTER UPDATE ON members_mirror BEGIN UPDATE members_generation SET generation=generation+1 WHERE id=1; END;
+
+CREATE TRIGGER officer_links_member_delete AFTER DELETE ON members_mirror BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_member_insert AFTER INSERT ON members_mirror BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_member_update AFTER UPDATE ON members_mirror BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
 
 CREATE TABLE members_submissions_mirror (
  submission_id TEXT PRIMARY KEY,
@@ -1299,6 +1311,10 @@ SELECT id AS user_id, lower(trim(school_email, char(9,10,13,32))) AS email, 1 AS
 UNION ALL SELECT id, lower(trim(personal_email, char(9,10,13,32))), 2 FROM users WHERE trim(personal_email, char(9,10,13,32)) <> ''
 UNION ALL SELECT id, lower(trim(email, char(9,10,13,32))), 3 FROM users WHERE trim(email, char(9,10,13,32)) <> '';
 
+CREATE VIEW officer_address_member AS
+SELECT a.user_id, CASE WHEN min(m.person_id) = max(m.person_id) THEN min(m.person_id) END AS person_id
+FROM officer_address a JOIN member_email m ON m.email = a.email GROUP BY a.user_id;
+
 CREATE TABLE officer_calendars (
  user_id TEXT PRIMARY KEY REFERENCES users(id),
  google_calendar_id TEXT UNIQUE, acl_rule_id TEXT, shared_to TEXT,
@@ -1312,9 +1328,40 @@ CREATE TRIGGER officer_calendar_delivery AFTER UPDATE OF google_calendar_id ON o
  UPDATE org_cal_invite_state SET generation=generation+1;
 END;
 
+CREATE TABLE officer_link_changes (user_id TEXT PRIMARY KEY REFERENCES users(id), changes INTEGER NOT NULL);
+
+CREATE VIEW officer_link_claim AS
+SELECT l.user_id, l.person_id, l.paused IS NULL AS active
+FROM officer_links l JOIN members_mirror m ON m.person_id = l.person_id AND m.join_date = l.join_date
+WHERE l.paused IS NULL OR l.paused = 'emails';
+
+CREATE TABLE officer_links (
+ user_id TEXT PRIMARY KEY REFERENCES users(id),
+ person_id TEXT NOT NULL,
+ join_date TEXT NOT NULL,
+ linked_by TEXT REFERENCES users(id),
+ linked_at INTEGER NOT NULL,
+ paused TEXT CHECK(paused IN ('emails','removed','registered_again','returned')),
+ paused_at INTEGER,
+ revision TEXT NOT NULL,
+ CHECK((paused IS NULL) = (paused_at IS NULL))
+);
+
+CREATE INDEX officer_links_person ON officer_links(person_id);
+
+CREATE TRIGGER officer_links_deleted AFTER DELETE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(OLD.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+
+CREATE TRIGGER officer_links_inserted AFTER INSERT ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+
+CREATE TRIGGER officer_links_updated AFTER UPDATE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+
+CREATE TABLE officer_links_check (id INTEGER PRIMARY KEY CHECK(id = 1), due INTEGER NOT NULL);
+
 CREATE VIEW officer_member AS
-SELECT a.user_id, CASE WHEN min(m.person_id) = max(m.person_id) THEN min(m.person_id) END AS person_id
-FROM officer_address a JOIN member_email m ON m.email = a.email GROUP BY a.user_id;
+SELECT a.user_id, CASE WHEN l.person_id IS NULL OR l.person_id = a.person_id THEN a.person_id END AS person_id
+FROM officer_address_member a LEFT JOIN officer_link_claim l ON l.user_id = a.user_id
+UNION ALL
+SELECT user_id, person_id FROM officer_link_claim WHERE active AND user_id NOT IN (SELECT user_id FROM officer_address_member);
 
 CREATE TABLE "officer_profiles" (
  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1629,6 +1676,14 @@ END;
 
 CREATE TRIGGER officer_calendar_roster AFTER UPDATE OF active,email,calendar_email ON users BEGIN
  UPDATE officer_calendars SET next_attempt_at=0 WHERE user_id=new.id;
+END;
+
+CREATE TRIGGER officer_links_account AFTER UPDATE OF school_email, personal_email, email ON users BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_account_moved AFTER UPDATE OF school_email, personal_email, email ON users
+WHEN OLD.school_email IS NOT NEW.school_email OR OLD.personal_email IS NOT NEW.personal_email OR OLD.email IS NOT NEW.email
+BEGIN
+ UPDATE officer_links SET paused = 'emails', paused_at = CAST(unixepoch('subsec') * 1000 AS INTEGER), revision = lower(hex(randomblob(16))) WHERE user_id = NEW.id AND paused = 'removed';
 END;
 
 CREATE TRIGGER org_cal_acl_user_delete AFTER DELETE ON users BEGIN UPDATE org_cal_acl_state SET generation=generation+1; END;

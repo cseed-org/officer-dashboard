@@ -14,16 +14,19 @@ import (
 // member. When they name different ones, nobody guesses: the officer is no member until somebody
 // corrects an address.
 //
+// When they name nobody, the officer is the member somebody linked them to (officer_links.go). A
+// link never outvotes an address: when the two disagree the officer is no member either.
+//
 // This says who somebody is, in lists, history and figures. It has no say over accounts: what
 // Remove and Delete turn off goes by the addresses on the member's own record.
 
 // OfficerMatch is what the rule says of one account.
 type OfficerMatch struct {
 	MemberID string // "" when no member, or more than one
-	Conflict bool   // the addresses name different members
+	Conflict bool   // the addresses name different members, or another one than the link
 }
 
-// None: none of the account's addresses is a member's.
+// None: neither an address nor a link makes the account a member's.
 func (m OfficerMatch) None() bool { return m.MemberID == "" && !m.Conflict }
 
 // asciiLower is SQLite's lower(), which leaves other letters than A to Z alone.
@@ -64,8 +67,9 @@ func MemberOf(onRecord, confirmed map[string]string) func(email string) string {
 	}
 }
 
-// MatchOfficer applies the rule. member says whose an address is, or "" (MemberOf).
-func MatchOfficer(u User, member func(email string) string) OfficerMatch {
+// MatchOfficer applies the rule. member says whose an address is, or "" (MemberOf); link is the
+// account's own of LinkClaims.
+func MatchOfficer(u User, member func(email string) string, link LinkClaim) OfficerMatch {
 	var m OfficerMatch
 	for _, e := range OfficerEmails(u) {
 		switch id := member(e); {
@@ -75,6 +79,12 @@ func MatchOfficer(u User, member func(email string) string) OfficerMatch {
 		default:
 			m.MemberID = id
 		}
+	}
+	switch {
+	case m.MemberID == "" && link.Active:
+		m.MemberID = link.MemberID
+	case m.MemberID != "" && link.MemberID != "" && link.MemberID != m.MemberID:
+		return OfficerMatch{Conflict: true}
 	}
 	return m
 }

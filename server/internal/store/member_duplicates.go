@@ -335,8 +335,11 @@ func (q *Queries) PlanDuplicateAnswers(ctx context.Context, p *ErasePlan) error 
 func (p *ErasePlan) DuplicateAnswers() []string { return p.pairs }
 
 // ForgetMemberMarks erases what officers noted about a member who is deleted: the potential alum
-// mark, and the answers that name them in a pair.
+// mark, the answers that name them in a pair, and the links of officer accounts to them.
 func (q *Queries) ForgetMemberMarks(ctx context.Context, personID string) error {
+	if err := q.ForgetOfficerLinks(ctx, personID); err != nil {
+		return err
+	}
 	if err := q.Exec(ctx, `DELETE FROM duplicate_dismissals WHERE b_id=?1 OR (pair='members' AND a_id=?1)`, personID); err != nil {
 		return err
 	}

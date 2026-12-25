@@ -2145,6 +2145,30 @@ export const DuplicateDismissRequest = z.object({ personIds: z.array(MemberId.ma
 export const DuplicateDismissedResponse = z.object({ answerId: Id });
 /** POST /api/people/duplicates/undo — takes back that one answer; an earlier one about the pair stands. 409 when it was undone already, or the pair was answered again since. */
 export const DuplicateUndoRequest = z.object({ answerId: z.string().min(1).max(64) });
+/** Why a link doesn't count: the officer's emails name another member, the member was removed, their ID was registered again, or they are back without an Undo. */
+export const OfficerLinkPause = z.enum(['emails', 'removed', 'registered_again', 'returned']);
+export type OfficerLinkPause = z.infer<typeof OfficerLinkPause>;
+/** The member an officer was linked to by hand. `revision` is for Unlink. */
+export const OfficerLink = z.object({ memberId: MemberId, by: UserSummary.nullable(), at: IsoDateTime, paused: OfficerLinkPause.nullable(), pausedAt: IsoDateTime.nullable(), revision: z.string() });
+export type OfficerLink = z.infer<typeof OfficerLink>;
+const LinkedPerson = z.object({ id: MemberId, name: z.string(), joinDate: z.string() });
+export const CurrentOfficerLinkQuery = z.object({ userId: z.string().min(1).max(64) });
+/** GET /api/people/officer-links/current — the link an account has, paused or not and also when the account is off, with the `revision` that ends it. `member`: who has that ID in the directory now. */
+export const CurrentOfficerLink = z.object({ link: OfficerLink.nullable(), member: LinkedPerson.nullable(), hostedEvents: z.number().int() });
+export type CurrentOfficerLink = z.infer<typeof CurrentOfficerLink>;
+export const OfficerLinkQuery = z.object({ userId: z.string().min(1).max(64), memberId: MemberId.max(500) });
+/** GET /api/people/officer-links/preview — both sides of a link, and what Remove would do to the account: turn it off, leave it on because its email is on another member's record too, or leave it on. `link`: the paused one this would replace. 409 when they can't be linked. */
+export const OfficerLinkPreview = z.object({
+  officer: z.object({ id: Id, name: z.string(), title: z.string().nullable(), subteams: z.array(z.string()), emails: z.array(z.string()) }),
+  member: z.object({ id: MemberId, name: z.string(), preferredName: z.string().nullable(), major: z.string().nullable(), gradYear: z.string().nullable(), campus: z.string().nullable(), emails: z.array(z.string()), joinDate: z.string() }),
+  remove: z.enum(['turns_off', 'shared', 'stays']), link: OfficerLink.nullable(), hostedEvents: z.number().int(), fingerprint: z.string(),
+});
+export type OfficerLinkPreview = z.infer<typeof OfficerLinkPreview>;
+/** POST /api/people/officer-links — 409 when either side changed since `fingerprint`. */
+export const OfficerLinkRequest = z.object({ userId: z.string().min(1).max(64), memberId: MemberId.max(500), fingerprint: z.string().min(1).max(64) });
+export const OfficerLinkedResponse = z.object({ revision: z.string() });
+/** POST /api/people/officer-links/unlink — 409 when the link was changed or ended since. */
+export const OfficerUnlinkRequest = z.object({ userId: z.string().min(1).max(64), revision: z.string().min(1).max(64) });
 /** A dashboard account of someone on a profile. */
 export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable() });
 /** `uw`, `cs`, `personal`: from the member record. `confirmed`: an officer said a guest with it is them. `luma`: from an event registration. */
@@ -2683,6 +2707,10 @@ export const ENDPOINTS = {
   duplicatesList: { method: 'GET', path: '/api/people/duplicates', auth: 'officer', query: DuplicatesQuery, response: DuplicatesResponse },
   duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: DuplicateDismissedResponse },
   duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo', auth: 'edit_officers', body: DuplicateUndoRequest, response: OkResponse },
+  officerLinkCurrent: { method: 'GET', path: '/api/people/officer-links/current', auth: 'edit_officers', query: CurrentOfficerLinkQuery, response: CurrentOfficerLink },
+  officerLinkPreview: { method: 'GET', path: '/api/people/officer-links/preview', auth: 'edit_officers', query: OfficerLinkQuery, response: OfficerLinkPreview },
+  officerLink: { method: 'POST', path: '/api/people/officer-links', auth: 'edit_officers', body: OfficerLinkRequest, response: OfficerLinkedResponse },
+  officerUnlink: { method: 'POST', path: '/api/people/officer-links/unlink', auth: 'edit_officers', body: OfficerUnlinkRequest, response: OkResponse },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
   personProfile: { method: 'GET', path: '/api/people/:id', auth: 'officer', response: PersonProfile },
   mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo', auth: 'edit_officers', response: MergeUndoneResponse },
