@@ -326,6 +326,9 @@ func (c *Ctx) memberRestore() error {
 			if err := w.RelinkBuilders(ctx, id); err != nil {
 				return err
 			}
+			if err := w.ResumeOfficerLinks(ctx, id); err != nil {
+				return err
+			}
 			// What they went to while they were away joins the history that stayed theirs.
 			visits, err := w.RejoinEvents(ctx, id, c.auditActor())
 			if err != nil {

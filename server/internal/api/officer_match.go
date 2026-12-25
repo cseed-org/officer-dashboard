@@ -21,9 +21,13 @@ func (c *Ctx) officerMatches(ctx context.Context, q *store.Queries, users []stor
 	if err != nil {
 		return nil, err
 	}
+	links, err := q.LinkClaims(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]store.OfficerMatch, len(users))
 	for _, u := range users {
-		out[u.ID] = store.MatchOfficer(u, store.MemberOf(onRecord, confirmed))
+		out[u.ID] = store.MatchOfficer(u, store.MemberOf(onRecord, confirmed), links[u.ID])
 	}
 	return out, nil
 }

@@ -66,6 +66,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/people/duplicates", (*Ctx).duplicatesList)
 	h("POST /api/people/duplicates/dismiss", (*Ctx).duplicateDismiss)
 	h("POST /api/people/duplicates/undo", (*Ctx).duplicateDismissUndo)
+	// Which member an officer is, said by hand (officer_links.go). Not MCP tools either.
+	h("GET /api/people/officer-links/preview", (*Ctx).officerLinkPreview)
+	h("POST /api/people/officer-links", (*Ctx).officerLink)
+	h("POST /api/people/officer-links/unlink", (*Ctx).officerUnlink)
 	h("GET /api/people/{id}", (*Ctx).personProfile)
 	h("POST /api/people/merges/{id}/undo", (*Ctx).mergeUndo)
 	h("POST /api/people/holds/{id}", (*Ctx).eventHoldResolve)

@@ -941,6 +941,21 @@ await call('duplicateDismissUndo',{who:officer,body:keptApart.json,expect:403});
 await call('duplicateDismissUndo',{who:directorA,body:keptApart.json});
 await call('duplicateDismissUndo',{who:directorA,body:keptApart.json,expect:409});
 must((await call('duplicatesList',{who:officer})).json.total === 1, 'Undo lists the pair again');
+// An officer linked to a member by hand: Edit officers sees both sides first, and Unlink ends it.
+const toLink = {userId:'user-priya',memberId:secondAda.person_id};
+await call('officerLinkPreview',{who:officer,query:toLink,expect:403});
+const bothSides = await call('officerLinkPreview',{who:directorA,query:toLink});
+must(bothSides.json.remove === 'stays' && bothSides.json.link === null, 'Remove leaves an account on that has no email of the member', bothSides.json);
+const linkThem = {...toLink,fingerprint:bothSides.json.fingerprint};
+await call('officerLink',{who:officer,body:linkThem,expect:403});
+await call('officerLink',{who:directorA,body:{...linkThem,fingerprint:'old'},expect:409});
+const linkedOfficer = await call('officerLink',{who:directorA,body:linkThem});
+must((await call('membersList',{who:officer})).json.officers.find((o) => o.id === 'user-priya')?.memberId === secondAda.person_id, 'a linked officer is on the line of the member');
+await call('officerLinkPreview',{who:directorA,query:toLink,expect:409});
+const unlinkThem = {userId:'user-priya',revision:linkedOfficer.json.revision};
+await call('officerUnlink',{who:officer,body:unlinkThem,expect:403});
+await call('officerUnlink',{who:directorA,body:unlinkThem});
+await call('officerUnlink',{who:directorA,body:unlinkThem,expect:409});
 db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_id);
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
