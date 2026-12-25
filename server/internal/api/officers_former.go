@@ -90,6 +90,26 @@ func storeTeams(ctx context.Context, q *store.Queries, userID string, hasProfile
 	return q.SetUserSubteams(ctx, userID, teams)
 }
 
+// refuseMakeFormer checks who is asked about, and that they are still as the caller saw them.
+func (c *Ctx) refuseMakeFormer(q *store.Queries, me, target *store.User, before *OfficerDTO, seenTeams []string, seenActive bool) error {
+	if target.ID == me.ID {
+		// They would be signed out at once, with nobody left to undo it.
+		return conflict("You can't make yourself a former officer. Ask another officer to do it.")
+	}
+	if target.IsOwner {
+		if _, err := c.ownerIn(q); err != nil {
+			return err
+		}
+	}
+	if before.Former != nil {
+		return conflict(target.Name + " is already a former officer.")
+	}
+	if target.Active != seenActive || !sameTeams(dtoTeamIDs(before.Subteams), seenTeams) {
+		return conflict(target.Name + "’s teams or account changed since you looked. Close this, look again and confirm again.")
+	}
+	return nil
+}
+
 // officerMakeFormer takes someone off every team, turns their account off and records them as a
 // former officer. The body carries the teams and account state the caller saw when they confirmed.
 func (c *Ctx) officerMakeFormer() error {
@@ -122,27 +142,14 @@ func (c *Ctx) officerMakeFormer() error {
 		if err != nil {
 			return err
 		}
-		if target.ID == me.ID {
-			// They would be signed out at once, with nobody left to undo it.
-			return conflict("You can't make yourself a former officer. Ask another officer to do it.")
-		}
-		if target.IsOwner {
-			if _, err := c.ownerIn(q); err != nil {
-				return err
-			}
-		}
-		if before.Former != nil {
-			return conflict(target.Name + " is already a former officer.")
-		}
-		shown := dtoTeamIDs(before.Subteams)
-		if target.Active != active.V || !sameTeams(shown, seen) {
-			return conflict(target.Name + "’s teams or account changed since you looked. Close this, look again and confirm again.")
+		if err := c.refuseMakeFormer(q, me, target, before, seen, active.V); err != nil {
+			return err
 		}
 		had, err := q.UserSubteams(ctx, target.ID)
 		if err != nil {
 			return err
 		}
-		for _, id := range shown {
+		for _, id := range dtoTeamIDs(before.Subteams) {
 			if !slices.Contains(had, id) {
 				had = append(had, id)
 			}
