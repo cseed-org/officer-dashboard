@@ -44,8 +44,8 @@ func (q *Queries) Trial(ctx context.Context, fn func() error) error {
 	return errors.Join(err, q.Exec(undo, `ROLLBACK TO trial`), q.Exec(undo, `RELEASE trial`))
 }
 
-// MoveMerged gives the kept member what the extra one had, and returns every row it changed, as it
-// was and as it is now. The caller has the write transaction.
+// MoveMerged gives the kept member what the extra one had, and returns every row it changed, and
+// every visit of the two, as it was and as it is now. The caller has the write transaction.
 func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, error) {
 	var out MergeLocal
 	record := memberKeys(m.WasKept, m.WasExtra)
@@ -61,7 +61,12 @@ func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, erro
 	if err != nil {
 		return out, err
 	}
-	owners, err := q.mergeOwners(ctx)
+	owners, err := q.mergeOwners(ctx, m.both())
+	if err != nil {
+		return out, err
+	}
+	// Undo has to know whose each visit was, also of those that stay as they are.
+	visits, err := q.texts(ctx, `SELECT id FROM event_guests WHERE member_id IN (SELECT value FROM json_each(?))`, m.both())
 	if err != nil {
 		return out, err
 	}
@@ -92,7 +97,7 @@ func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, erro
 	}
 	out = MergeLocal{Version: MergeLocalVersion, Sections: map[string]MergeSection{}}
 	for name := range before {
-		out.Sections[name] = changedRows(before[name], after[name])
+		out.Sections[name] = changedRows(before[name], after[name], visits)
 	}
 	matched := map[string]json.RawMessage{}
 	for _, id := range accounts {
@@ -165,9 +170,10 @@ func (q *Queries) moveAddresses(ctx context.Context, m MergeMove, record []strin
 
 // moveAnswers moves what officers answered about the extra member. Where both members have an answer
 // to the same question one stays, and MergeLocal has the other: for a guest, "It's them" before "Not
-// them" before an open question; for a pair, the kept member's.
+// them" before an open question; for a pair, the kept member's. An "It's them" whose address is no
+// longer confirmed for either is outdated, and comes last.
 func (q *Queries) moveAnswers(ctx context.Context, m MergeMove) error {
-	const rank = `CASE %.status WHEN 'confirmed' THEN 0 WHEN 'rejected' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END`
+	const rank = `CASE %.status WHEN 'confirmed' THEN iif(EXISTS (SELECT 1 FROM member_emails c WHERE c.email=%.email AND c.person_id IN (?1,?2)),0,3) WHEN 'rejected' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END`
 	kept, extra := strings.ReplaceAll(rank, "%", "k"), strings.ReplaceAll(rank, "%", "e")
 	for _, query := range []string{
 		`DELETE FROM match_reviews WHERE id IN (SELECT CASE WHEN ` + extra + ` < ` + kept + ` THEN k.id ELSE e.id END
@@ -282,6 +288,11 @@ func (q *Queries) rememberMerged(ctx context.Context, m MergeMove, accounts []st
 	}
 	// Records merged into the kept one earlier still became this registration.
 	if err := q.Exec(ctx, `UPDATE merged_members SET person_joined=? WHERE person_id=? AND person_joined=?`, m.Kept.JoinDate, m.Kept.ID, m.WasKept.JoinDate); err != nil {
+		return err
+	}
+	// So did those that had become the extra one. An earlier registration of the kept member's own ID
+	// can't point at that ID: it stays with the extra one, and is found through the row below.
+	if err := q.Exec(ctx, `UPDATE merged_members SET person_id=?1, person_joined=?2 WHERE person_id=?3 AND person_joined=?4 AND old_id<>?1`, m.Kept.ID, m.Kept.JoinDate, m.WasExtra.ID, m.WasExtra.JoinDate); err != nil {
 		return err
 	}
 	return q.Exec(ctx, `INSERT OR REPLACE INTO merged_members(old_id,old_joined,person_id,person_joined,merge_id,merged_at,trace_json) VALUES(?,?,?,?,?,?,?)`,

@@ -167,6 +167,22 @@ func TestMergeMovesEverything(t *testing.T) {
 				}
 			}
 		},
+		"visits the merge leaves as they are": func(t *testing.T, l *moveLab) {
+			l.attach("ev-1", guest("rowan@uw.example", "Rowan Vale", "g-1", 60))
+			l.attach("ev-1", guest("ida@uw.example", "Ida Moss", "g-2", 60))
+			id := l.rows(`SELECT id FROM event_guests WHERE member_id='m-kept'`)[0]
+			s := l.moved().Sections["guests"]
+			// Undo has to know that this one was the kept member's, whatever its address is by then.
+			if len(s.Original) != 1 || !strings.Contains(string(s.Original[id]), `"m-kept"`) || string(s.Original[id]) != string(s.Intended[id]) {
+				t.Errorf("saved %s", s.Original)
+			}
+		},
+		"an old visit of a member who was removed": func(t *testing.T, l *moveLab) {
+			l.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('m-gone','removed',1,9,'{"person":{"person_id":"m-gone","first_name":"Ana","last_name":"Reed","uw_email":"rowan@uw.example"},"submissions":[]}')`)
+			l.exec(`INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g','ev-1','rowan@uw.example','m-gone','email')`)
+			l.moved()
+			l.want("still theirs", []string{"rowan@uw.example|m-gone|0|email"}, guestOwners, "ev-1")
+		},
 		"a guest under the address both had": func(t *testing.T, l *moveLab) {
 			l.attach("ev-1", guest("shared@home.example", "Rowan Vale", "g-1", 50))
 			l.want("nobody's before", []string{"shared@home.example|-|1|none"}, guestOwners, "ev-1")
@@ -190,8 +206,11 @@ func TestMergeMovesEverything(t *testing.T) {
 				l.exec(`INSERT INTO match_reviews(id,email,guest_name,candidate_person_id,status,created_at) VALUES(?,?,'G','m-kept','rejected',1)`, "k"+status, fmt.Sprintf("g%d@mail.example", i))
 			}
 			l.exec(`INSERT INTO match_reviews(id,email,guest_name,candidate_person_id,status,created_at) VALUES('alone','x@mail.example','G','m-extra','rejected',1),('ida','g0@mail.example','G','m-third','rejected',1)`)
+			l.exec(`INSERT INTO member_emails VALUES('g0@mail.example','m-extra',NULL,1)`)
+			// Confirmed once, and the address is no longer confirmed: "Not them" is the newer answer.
+			l.exec(`INSERT INTO match_reviews(id,email,guest_name,candidate_person_id,status,created_at) VALUES('eold','old@mail.example','G','m-extra','confirmed',1),('knew','old@mail.example','G','m-kept','rejected',1)`)
 			out := l.moved()
-			l.want("answers", []string{"alone|m-kept", "econfirmed|m-kept", "ida|m-third", "kpending|m-kept", "krejected|m-kept", "ksuperseded|m-kept"}, `SELECT id, candidate_person_id FROM match_reviews ORDER BY 1`)
+			l.want("answers", []string{"alone|m-kept", "econfirmed|m-kept", "ida|m-third", "knew|m-kept", "kpending|m-kept", "krejected|m-kept", "ksuperseded|m-kept"}, `SELECT id, candidate_person_id FROM match_reviews ORDER BY 1`)
 			if s := out.Sections["reviews"]; string(s.Intended["kconfirmed"]) != "null" || !strings.Contains(string(s.Original["kconfirmed"]), "rejected") || s.Original["ida"] != nil {
 				t.Errorf("saved %s", s.Original)
 			}
@@ -270,6 +289,13 @@ func TestMergeMovesEverything(t *testing.T) {
 			if s := out.Sections["accounts"]; len(s.Original) != 1 || s.Original["u-priya"] == nil {
 				t.Errorf("matched %s", s.Original)
 			}
+		},
+		"what an ID leads to that became the extra one": func(t *testing.T, l *moveLab) {
+			l.exec(`INSERT INTO merged_members VALUES('m-older','2024-01-01','m-extra','2025-10-01','op-0',1,'{}'),('m-other','2024-01-01','m-extra','2020-01-01','op-0',1,'{}'),
+			 ('m-kept','2023-01-01','m-extra','2025-10-01','op-0',1,'{}')`)
+			l.moved()
+			// m-kept's earlier registration can't point at m-kept. It is found through m-extra's own row.
+			l.want("old IDs", []string{"m-extra|2025-10-01|m-kept|2025-10-01", "m-kept|2023-01-01|m-extra|2025-10-01", "m-older|2024-01-01|m-kept|2025-10-01", "m-other|2024-01-01|m-extra|2020-01-01"}, `SELECT old_id, old_joined, person_id, person_joined FROM merged_members ORDER BY 1`)
 		},
 		"what an old ID leads to": func(t *testing.T, l *moveLab) {
 			l.exec(`INSERT INTO merged_members VALUES('m-older','2024-01-01','m-kept','2026-02-03','op-0',1,'{}'),('m-other','2024-01-01','m-kept','2020-01-01','op-0',1,'{}')`)

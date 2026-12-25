@@ -67,14 +67,14 @@ func (q *Queries) mergeRowsNow(ctx context.Context, both, emails string) (map[st
 	return out, nil
 }
 
-// changedRows are the rows that differ; null stands for no row.
-func changedRows(before, after map[string]json.RawMessage) MergeSection {
+// changedRows are the rows that differ, and those in always; null stands for no row.
+func changedRows(before, after map[string]json.RawMessage, always []string) MergeSection {
 	out := MergeSection{Original: map[string]json.RawMessage{}, Intended: map[string]json.RawMessage{}}
 	keys := maps.Clone(before)
 	maps.Copy(keys, after)
 	for key := range keys {
 		was, is := before[key], after[key]
-		if string(was) == string(is) {
+		if string(was) == string(is) && !slices.Contains(always, key) {
 			continue
 		}
 		if was == nil {
@@ -89,17 +89,24 @@ func changedRows(before, after map[string]json.RawMessage) MergeSection {
 }
 
 // mergeOwned says whose things are: addresses and officer accounts by member, and why each officer
-// link is paused. An account whose addresses name different members has "" as its member.
-type mergeOwned struct{ emails, officers, paused map[string]string }
+// link is paused. An account whose addresses name different members has "" as its member. visits are
+// those of others under an address of the two members (both), by row and address.
+type mergeOwned struct{ emails, officers, paused, visits map[string]string }
 
-func (q *Queries) mergeOwners(ctx context.Context) (o mergeOwned, err error) {
+func (q *Queries) mergeOwners(ctx context.Context, both string) (o mergeOwned, err error) {
 	if o.emails, err = q.textPairs(ctx, `SELECT email, person_id FROM member_email`); err != nil {
 		return o, err
 	}
 	if o.officers, err = q.textPairs(ctx, `SELECT user_id, coalesce(person_id,'') FROM officer_member`); err != nil {
 		return o, err
 	}
-	o.paused, err = q.textPairs(ctx, `SELECT user_id, coalesce(paused,'') FROM officer_links`)
+	if o.paused, err = q.textPairs(ctx, `SELECT user_id, coalesce(paused,'') FROM officer_links`); err != nil {
+		return o, err
+	}
+	o.visits, err = q.textPairs(ctx, `SELECT g.id||'/'||r.email, g.member_id FROM member_email o
+	 JOIN (SELECT id AS row, email FROM event_guests UNION SELECT guest_row_id, email FROM event_guest_addresses WHERE former = 0) r ON r.email = o.email
+	 JOIN event_guests g ON g.id = r.row
+	 WHERE o.person_id IN (SELECT value FROM json_each(?1)) AND g.member_id NOT IN (SELECT value FROM json_each(?1))`, both)
 	return o, err
 }
 
@@ -107,7 +114,7 @@ func (q *Queries) mergeOwners(ctx context.Context) (o mergeOwned, err error) {
 // and nothing else may change, except that the kept member gets what was nobody's because both
 // records had it.
 func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) error {
-	is, err := q.mergeOwners(ctx)
+	is, err := q.mergeOwners(ctx, m.both())
 	if err != nil {
 		return err
 	}
@@ -146,11 +153,12 @@ func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) 
 			return ErrMergeAffects
 		}
 	}
-	// The next sync would take these visits from another member.
-	taken, err := q.exists(ctx, `member_email o JOIN (SELECT id AS row, email FROM event_guests UNION SELECT guest_row_id, email FROM event_guest_addresses WHERE former = 0) r ON r.email = o.email
-	 JOIN event_guests g ON g.id = r.row WHERE o.person_id = ? AND g.member_id <> o.person_id`, m.Kept.ID)
-	if err == nil && taken {
-		err = ErrMergeAffects
+	// The next sync would take these visits from another member. One that was there before is not the
+	// merge's doing: a member who was removed keeps theirs.
+	for key := range is.visits {
+		if _, before := was.visits[key]; !before {
+			return ErrMergeAffects
+		}
 	}
-	return err
+	return nil
 }

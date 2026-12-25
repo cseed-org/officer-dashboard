@@ -77,7 +77,7 @@ func TestMergeRefusesLocally(t *testing.T) {
 			l.d1.exec(`UPDATE People SET major='Art' WHERE person_id='m-vale'`)
 		},
 		"a visit that is another member's": func(l *mergeLab) {
-			l.visit("g-1", "vale@cs.example", "m-plain")
+			l.visit("g-1", "rvale@uw.example", "m-plain") // nobody's while both records have it
 		},
 		"the kept member was removed and has expired": func(l *mergeLab) {
 			l.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES(?,'expired',1,2,'{}')`, keptID)
@@ -88,7 +88,7 @@ func TestMergeRefusesLocally(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := newMergeLab(t, mergeKinds[0])
+			l := newMergeLab(t, mergeKinds[3])
 			prepare(l)
 			before := l.d1.dump()
 			var refused *cfsync.MergeRefused
@@ -106,10 +106,10 @@ func TestMergeRefusesLocally(t *testing.T) {
 // once, and nothing here has moved.
 func TestMergeStopsForSomebodyElse(t *testing.T) {
 	t.Parallel()
-	l := newMergeLab(t, mergeKinds[0])
-	l.visit("g-1", "rvale@uw.example", extraID)
+	l := newMergeLab(t, mergeKinds[3])
+	l.visit("g-1", "vale@cs.example", extraID)
 	l.once(func(w http.ResponseWriter, body string) {
-		l.exec(`UPDATE event_guests SET email='vale@cs.example', member_id='m-plain' WHERE id='g-1'`)
+		l.exec(`UPDATE event_guests SET email='rvale@uw.example', member_id='m-plain' WHERE id='g-1'`)
 		l.d1.later(body)
 		dropD1(w, body)
 	})

@@ -75,8 +75,10 @@ func moveLocal(ctx context.Context, q *store.Queries, m store.MemberMerge, now c
 func movedCounts(l *store.MergeLocal) map[string]int {
 	out := map[string]int{}
 	for name, s := range l.Sections {
-		if name != "accounts" && len(s.Original) > 0 {
-			out[name] = len(s.Original)
+		for key, was := range s.Original {
+			if string(was) != string(s.Intended[key]) {
+				out[name]++
+			}
 		}
 	}
 	return out
