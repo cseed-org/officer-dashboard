@@ -18,7 +18,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("PUT /api/buildspace-launchpad/people/{id}", (*Ctx).buildspacePersonSave, officer)
 	h("POST /api/buildspace-launchpad/activity", (*Ctx).buildspaceActivityCreate, officer)
 	h("POST /api/buildspace-launchpad/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve, officer)
-	h("POST /api/ingest/buildspace-launchpad", (*Ctx).buildspaceIngest, serviceToken("ingest:buildspace"))
+	h("POST /api/ingest/buildspace-launchpad", (*Ctx).buildspaceIngest, serviceToken("ingest:buildspace").andMore())
 	h("PUT /api/buildspace-launchpad/schedule", (*Ctx).buildspaceSchedulePut, holds(auth.OrganizationSettings))
 
 	// Launchpad cohorts, portal accounts, mentor roster (docs/launchpad-cohorts.md). Canonical prefix only.
@@ -46,7 +46,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/portal/me", (*Ctx).portalMe, portalUser(""))
 	h("POST /api/portal/logout", (*Ctx).portalLogout, portalUser(""))
 	h("GET /api/portal/builder", (*Ctx).portalBuilder, portalUser("builder"))
-	h("POST /api/portal/builder/onboarding", (*Ctx).portalBuilderOnboarding, portalUser("builder"))
+	h("POST /api/portal/builder/onboarding", (*Ctx).portalBuilderOnboarding, portalUser("builder").andMore())
 	h("PATCH /api/portal/builder/profile", (*Ctx).portalBuilderProfile, portalUser("builder"))
 	h("PATCH /api/portal/builder/project", (*Ctx).portalBuilderProject, portalUser("builder"))
 	h("POST /api/portal/builder/activity", (*Ctx).portalBuilderActivity, portalUser("builder"))
@@ -237,7 +237,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/admin/tokens", (*Ctx).adminTokens, holds(auth.AuditLogAndTokens))
 	h("GET /api/admin/agents", (*Ctx).adminAgents, holds(auth.ManageConnections).browserOnly())
 	h("DELETE /api/admin/agents/{id}", (*Ctx).adminAgentRevoke, holds(auth.ManageConnections).browserOnly())
-	h("POST /api/admin/tokens", (*Ctx).adminTokenCreate, holds(auth.AuditLogAndTokens))
+	h("POST /api/admin/tokens", (*Ctx).adminTokenCreate, holds(auth.AuditLogAndTokens).andMore())
 	h("DELETE /api/admin/tokens/{id}", (*Ctx).adminTokenRevoke, holds(auth.AuditLogAndTokens))
 	h("GET /api/admin/audit", (*Ctx).adminAudit, holds(auth.AuditLogAndTokens))
 	h("GET /api/admin/access-sync", (*Ctx).accessSyncStatus, holds(auth.ApproveSignInChanges))
@@ -273,8 +273,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("DELETE /api/me/agents/{id}", (*Ctx).agentDisconnect, officer.andMore())
 
 	// Google Calendar push messages (orgcal_push.go): public, verified by channel token.
-	h(orgHookPath, (*Ctx).googleCalendarHook, webhook)
-	needs["POST "+lumasync.HookPath] = webhook // registered by s.luma.Routes
+	h(orgHookPath, (*Ctx).googleCalendarHook, channel)
+	needs["POST "+lumasync.HookPath] = signed // registered by s.luma.Routes
 	h("GET /robots.txt", (*Ctx).robots, public)
 
 	h("GET /auth/login", (*Ctx).authLogin, public)
@@ -283,7 +283,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	s.registerDev(mux, h)
 
 	// Anything else under /api is a 404 in the ApiError shape; everything else is the front end.
-	h("/api/", func(c *Ctx) error { return notFoundErr("Endpoint not found") }, officer)
+	// Signed out, that is a 401 first, except where withAuth leaves the sign-in to the handler.
+	h("/api/", func(c *Ctx) error { return notFoundErr("Endpoint not found") }, officer.andMore())
 	redirectSpeakers := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		query.Set("tab", "speakers")

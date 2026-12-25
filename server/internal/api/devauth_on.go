@@ -92,7 +92,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc, need)
 		c.W.Header().Set("Cache-Control", "no-store")
 		writeJSON(c.W, http.StatusOK, devInfo{Enabled: true, KeyRequired: c.S.cfg.DevAuthKey != "", Authorized: c.S.devKeyOK(c.R.URL.Query().Get("key"))})
 		return nil
-	}, public)
+	}, public.andMore())
 	h("GET /auth/dev", func(c *Ctx) error {
 		q := c.R.URL.Query()
 		if !c.S.cfg.DevAuth || !c.S.devKeyOK(q.Get("key")) {
@@ -127,7 +127,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc, need)
 		// No script at all; the inline <style> and the same-origin form post are all it needs.
 		hdr.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		return devConfirmPage.Execute(c.W, map[string]any{"Who": who, "Next": next, "Fields": fields})
-	}, public)
+	}, public.andMore())
 	h("POST /auth/dev", func(c *Ctx) error {
 		c.R.Body = http.MaxBytesReader(c.W, c.R.Body, 8<<10)
 		if err := c.R.ParseForm(); err != nil {

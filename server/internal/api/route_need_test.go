@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"maps"
@@ -15,6 +16,9 @@ import (
 	"time"
 
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/lumasync"
+	"officerdashboard/internal/lumasync/plus"
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/store"
 )
 
@@ -213,7 +217,10 @@ type prober struct {
 }
 
 func newProber(t *testing.T) *prober {
-	e := newEnv(t, func(c *Config) { c.AuthRateLimit, c.UploadRateLimit = -1, -1 })
+	e := newEnv(t, func(c *Config) {
+		c.AuthRateLimit, c.UploadRateLimit = -1, -1
+		c.Connections = &Connections{Host: map[string]string{managed.LumaWebhookSecret: probeSecret}}
+	})
 	p := &prober{testEnv: e}
 	_, challenge := pkcePair()
 	p.authorize = authorizeForm(registerClient(t, e, "Prober"), challenge, "allow").Encode()
@@ -252,6 +259,17 @@ func newProber(t *testing.T) *prober {
 		token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": scope, "scopes": []string{scope}}, e.owner())).str("plaintext")
 		p.callers = append(p.callers, caller{name: "a token for " + scope, by: byToken, scope: scope, who: func() actor { return bearer(token) }})
 	}
+	// The same tokens, from someone with only the permission every token's creator needs.
+	for _, scope := range []string{"ingest:luma", "ingest:buildspace", "agent:jobs", "calendar:read", "calendar:write"} {
+		token := auth.RandomToken(32)
+		if err := e.db.Write(context.Background(), func(w *store.Queries) error {
+			return w.InsertToken(context.Background(), store.ServiceToken{ID: token, Name: scope, TokenHash: auth.SHA256Hex(token), Prefix: "probe",
+				Scopes: []string{scope}, CreatedBy: "only audit_log_and_tokens", CreatedAt: 1})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p.callers = append(p.callers, caller{name: "a limited creator's token for " + scope, by: byToken, scope: scope, who: func() actor { return bearer(token) }})
+	}
 	_, grant := connectAgent(t, e, "user-priya", "Prober's agent")
 	p.callers = append(p.callers, caller{name: "a connected agent", by: byMCP, who: func() actor { return bearer(grant.str("access_token")) }})
 	return p
@@ -268,11 +286,44 @@ func (n need) tries(c caller) bool {
 	return n.by == bySession && (len(c.holds) == len(auth.Permissions()) || strings.HasSuffix(c.name, " "+n.auth))
 }
 
+// probeSecret is what both webhooks are set up with, and wrongSecret another.
+var probeSecret, wrongSecret = hookSecret("probe"), hookSecret("wrong")
+
+func hookSecret(s string) string { return "whsec_" + base64.StdEncoding.EncodeToString([]byte(s)) }
+
+// elsewhere has more paths of a route that answers some of its paths differently.
+var elsewhere = map[string][]string{
+	"/api/": {"/api/portal/missing", "/api/ingest/missing", "/api/agent/missing", "/api/orgcal/missing"},
+}
+
+// delivered sends a webhook with the credential by, right or wrong, and reports whether the message
+// was acted on. Google's gets the same 204 either way.
+func (p *prober) delivered(pattern string, by credential, secret string) bool {
+	method, path, ok := strings.Cut(pattern, " ")
+	if !ok {
+		method, path = http.MethodPost, pattern
+	}
+	p.exec(`DELETE FROM org_cal_channels`) // new each time: another probe disconnects the calendar
+	p.exec(`INSERT INTO org_cal_channels(calendar_ref, channel_id, resource_id, token_hash, address, expires_at, created_at)
+		VALUES('internal', 'probe', 'probe-resource', ?, 'https://example.org', ?, 0)`, auth.SHA256Hex(probeSecret), testNow.Add(time.Hour).UnixMilli())
+	p.exec(`DELETE FROM luma_webhook_events`)
+	body := `{"type":"probe","data":{}}`
+	headers := map[string]string{}
+	switch by {
+	case bySignature:
+		headers[plus.SignatureHeader] = plus.Sign(secret, p.clock, []byte(body))
+	case byChannel:
+		headers = map[string]string{"X-Goog-Channel-ID": "probe", "X-Goog-Resource-ID": "probe-resource", "X-Goog-Channel-Token": secret, "X-Goog-Resource-State": "sync"}
+	}
+	p.do(method, path, body, actor{headers: headers})
+	return p.scalar(`SELECT (SELECT count(*) FROM org_cal_channels WHERE confirmed_at IS NOT NULL) + (SELECT count(*) FROM luma_webhook_events)`) != int64(0)
+}
+
 var probeValues = strings.NewReplacer("{$}", "", "{report}", "trial-balance", "{name}", "discord-bot", "{permission}", "admin", "{link}", "notion")
 
-// status calls a route as c. IDs are of nothing and bodies hold next to nothing, so that a caller who is let
+// status calls a path of a route as c, or the usual one for "". IDs are of nothing and bodies hold next to nothing, so that a caller who is let
 // in is stopped by the request itself.
-func (p *prober) status(pattern string, c caller) int {
+func (p *prober) status(pattern, at string, c caller) int {
 	method, path, ok := strings.Cut(pattern, " ")
 	if !ok {
 		method, path = http.MethodPost, pattern
@@ -281,6 +332,9 @@ func (p *prober) status(pattern string, c caller) int {
 	if path == "/api/" {
 		path += "missing"
 	}
+	if at != "" {
+		path = at
+	}
 	var body io.Reader
 	ctype := ""
 	switch {
@@ -288,6 +342,8 @@ func (p *prober) status(pattern string, c caller) int {
 		path += "?" + p.authorize
 	case path == "/oauth/authorize":
 		body, ctype = strings.NewReader(p.authorize), "application/x-www-form-urlencoded"
+	case path == "/api/admin/tokens" && method == http.MethodPost: // a scope that takes another permission
+		body, ctype = strings.NewReader(`{"name":"Probe","scopes":["agent:jobs"]}`), "application/json"
 	case method != http.MethodGet && method != http.MethodDelete:
 		// A meeting without a calendar counts as one in a locked calendar, which is a 403.
 		body, ctype = strings.NewReader(`{"calendarKey":"internal"}`), "application/json"
@@ -319,17 +375,39 @@ func (p *prober) status(pattern string, c caller) int {
 
 // problems are the answers of a route that n does not describe.
 func (p *prober) problems(pattern string, n need) (problems []string) {
+	if n.by == bySignature || n.by == byChannel {
+		for secret, want := range map[string]bool{probeSecret: true, wrongSecret: false} {
+			if got := p.delivered(pattern, n.by, secret); got != want {
+				problems = append(problems, fmt.Sprintf("%s with a %s, the right one %t: acted on %t", pattern, n.by, want, got))
+			}
+		}
+		if p.delivered(pattern, byNothing, "") {
+			problems = append(problems, pattern+" acted on a message without a credential")
+		}
+		return problems
+	}
+	problems = p.problemsAt(pattern, "", n)
+	for _, by := range []credential{bySignature, byChannel} {
+		if n.by == byNothing && p.delivered(pattern, by, probeSecret) {
+			problems = append(problems, fmt.Sprintf("%s acts on a %s, recorded as %q", pattern, by, n.by))
+		}
+	}
+	for _, path := range elsewhere[pattern] {
+		plain := n
+		plain.varies = false
+		if differs := len(p.problemsAt(pattern, path, plain)) > 0; differs != n.varies {
+			problems = append(problems, fmt.Sprintf("%s: %s follows another rule: %t, recorded: %t", pattern, path, differs, n.varies))
+		}
+	}
+	return problems
+}
+
+func (p *prober) problemsAt(pattern, path string, n need) (problems []string) {
 	for _, c := range p.callers {
 		if !n.tries(c) {
 			continue
 		}
-		got := p.status(pattern, c)
-		if n.by == bySignature { // nobody here can sign
-			if got < 400 || got >= 500 {
-				problems = append(problems, fmt.Sprintf("%s, unsigned, as %s: %d", pattern, c.name, got))
-			}
-			continue
-		}
+		got := p.status(pattern, path, c)
 		want, sure := n.expected(c)
 		refused := got == 401 || got == 403
 		switch {
@@ -344,7 +422,8 @@ func (p *prober) problems(pattern string, n need) (problems []string) {
 }
 
 // TestRouteAuthorizationMatrixNeedsMatchTheAnswers: each route lets in and refuses the callers its
-// need says. It can't tell whether a need that has andMore should.
+// need says. It can't tell whether a need that has andMore should, except at /api/ and, in
+// devauth_on_test.go, for the developer sign-in.
 func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 	t.Parallel()
 	p := newProber(t)
@@ -378,6 +457,14 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		{"POST /mcp", officer},
 		{"POST /auth/logout", officer},
 		{"GET /api/requests/{id}", public},
+		{"POST /api/ingest/buildspace-launchpad", serviceToken("ingest:buildspace")},
+		{"GET /api/agent/jobs", serviceToken("agent:jobs")},
+		{"POST /api/admin/tokens", holds(auth.AuditLogAndTokens)},
+		{"/api/", officer},
+		{orgHookPath, signed},
+		{orgHookPath, public},
+		{"POST " + lumasync.HookPath, channel},
+		{"POST " + lumasync.HookPath, public},
 	} {
 		if len(p.problems(wrong.pattern, wrong.n)) == 0 {
 			t.Errorf("%s: the wrong need %+v was not noticed", wrong.pattern, wrong.n)

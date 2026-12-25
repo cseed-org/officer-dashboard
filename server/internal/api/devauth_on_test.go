@@ -294,3 +294,32 @@ func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
 		t.Fatal("a keyed server reset organization setup")
 	}
 }
+
+// With the developer sign-in on, each of its routes answers by the key, and its need says so.
+func TestRouteAuthorizationMatrixNeedsOfTheDevSignIn(t *testing.T) {
+	t.Parallel()
+	const key = "route-need-key-0123456789"
+	e := newEnv(t, func(c *Config) { c.DevAuth, c.DevAuthKey = true, key })
+	needs := e.srv.routes(http.NewServeMux())
+	answer := func(pattern, key string) string {
+		method, path, _ := strings.Cut(pattern, " ")
+		form := url.Values{"as": {"officer"}, "key": {key}}
+		if method == "GET" {
+			return string(e.get(path+"?"+form.Encode(), anon).Raw)
+		}
+		return e.devPost(form, anon).Header.Get("Location")
+	}
+	n := 0
+	for pattern, need := range needs {
+		if !devRoute(pattern) {
+			continue
+		}
+		n++
+		if byKey := answer(pattern, key) != answer(pattern, "wrong"); byKey != need.varies || need.auth != "public" {
+			t.Errorf("%s: answers by the key %t, recorded %+v", pattern, byKey, need)
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d developer routes, want 3", n)
+	}
+}

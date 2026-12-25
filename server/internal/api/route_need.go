@@ -16,8 +16,10 @@ type need struct {
 	browser bool
 	// signedOut: a caller without a session gets an answer of their own, not a refusal.
 	signedOut bool
-	// varies: auth is not all that decides who gets what. The rest depends on another permission,
-	// whose record it is, a code in the request, or on refusing part of it to an agent.
+	// varies: auth is not all that decides who gets what. The rest depends on another permission (a
+	// token's creator may need one too), whose record it is, a code in the request, the path, or on
+	// refusing part of it to an agent. Not marked: what holds for every route of its kind, such as
+	// finished onboarding, and a route that only ever gives callers what is their own.
 	varies bool
 }
 
@@ -29,7 +31,8 @@ const (
 	byToken     credential = "service token"
 	byPortal    credential = "portal session"
 	byMCP       credential = "MCP access token"
-	bySignature credential = "signature" // the sender's, on a webhook
+	bySignature credential = "signature"     // of the message and its time, with a shared secret
+	byChannel   credential = "channel token" // the secret and the resource ID of a stored push channel
 	byNothing   credential = "none"
 )
 
@@ -37,12 +40,14 @@ var (
 	officer  = need{auth: "officer", by: bySession}
 	owner    = need{auth: "owner", by: bySession}
 	public   = need{auth: "public", by: byNothing}
-	webhook  = need{auth: "public", by: bySignature}
+	signed   = need{auth: "public", by: bySignature}
+	channel  = need{auth: "public", by: byChannel}
 	mcpAgent = need{auth: "officer", by: byMCP}
 )
 
 func holds(p auth.Permission) need { return need{auth: string(p), by: bySession} }
 
+// serviceToken is one whose creator holds audit_log_and_tokens, as every service token's must.
 func serviceToken(scope string) need {
 	return need{auth: "token:" + scope, by: byToken, scopes: []string{scope}}
 }
