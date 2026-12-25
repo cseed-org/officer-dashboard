@@ -126,15 +126,15 @@ func TestPurchaseMovesOfferedAreTheMovesAccepted(t *testing.T) {
 					if o.files {
 						requester = who[o.user]
 					}
-					id := e.purchaseIn(requester, typ, status)
 					want := append([]string{}, purchaseMoves[status][o.kind]...)
 					want = append(want, purchaseMoves[typ+"/"+status][o.kind]...)
+					id := e.purchaseIn(requester, typ, status)
 					if status == "draft" && o.kind == "other officer" {
 						expectStatus(t, "another officer's draft", e.get("/api/requests/"+id, who[o.user]), 404)
 					} else {
 						checkPurchaseOffer(t, e, id, who[o.user], want, o.kind == "other approver")
 					}
-					checkPurchaseActions(t, e, id, status, who[o.user], want)
+					checkPurchaseActions(t, e, purchaseCase{typ, status, o.files, o.user == "user-director" || o.user == "user-leadership"}, requester, who[o.user], want)
 				})
 			}
 		}
@@ -158,9 +158,56 @@ func checkPurchaseOffer(t *testing.T, e *testEnv, id string, who actor, want []s
 	}
 }
 
-// checkPurchaseActions tries every action to every status: exactly want is accepted, and a
-// refusal changes nothing.
-func checkPurchaseActions(t *testing.T, e *testEnv, id, status string, who actor, want []string) {
+type purchaseCase struct {
+	typ, status   string
+	own, approves bool
+}
+
+// ownPayouts are the moves an approver is refused only because the request is their own.
+var ownPayouts = map[string]string{
+	"club_purchase/fulfilling": "fulfilled",
+	"club_purchase/fulfilled":  "closed",
+	"reimbursement/approved":   "reimbursed",
+	"reimbursement/reimbursed": "closed",
+}
+
+// refusal is the answer to an action that is not accepted.
+func (c purchaseCase) refusal(action, to string) (status int, message string) {
+	switch {
+	case action != "submit" && !c.approves:
+		return 403, "Requires permission: approve_purchases"
+	case action == "submit" && c.status == "draft" && !c.own && !c.approves:
+		return 404, "Record not found"
+	case action == "submit" && !c.own:
+		return 403, "Only requester may submit"
+	case action == "approve" && c.own:
+		return 403, "You cannot approve your own request"
+	case action == "transition" && slices.Contains([]string{"draft", "submitted", "denied"}, to):
+		return 400, "Validation failed"
+	case action == "transition" && to == "approved" && c.status != "fulfilling":
+		return 409, "Approve a submitted request with Approve"
+	case action == "transition" && to == "approved" && c.own:
+		return 403, "Another purchase approver must send your request back"
+	case c.own && ownPayouts[c.typ+"/"+c.status] == to:
+		return 403, "Another purchase approver must settle or close your request"
+	}
+	return 409, fmt.Sprintf("Cannot move %s to %s", c.status, to)
+}
+
+// purchaseRecords is everything a move may write about a request.
+func (e *testEnv) purchaseRecords(id string) string {
+	e.t.Helper()
+	return fmt.Sprint(e.scalar(`SELECT json_array(
+		(SELECT json_array(status, submitted_at, decided_at, actual_total_cents, updated_at) FROM purchase_requests WHERE id = ?1),
+		(SELECT json_group_array(json_array(id, decision)) FROM approvals WHERE request_id = ?1),
+		(SELECT json_group_array(json_array(id, status, updated_at)) FROM fulfillment_jobs WHERE request_id = ?1),
+		(SELECT json_group_array(json_array(id, status)) FROM journal_entries WHERE purchase_request_id = ?1),
+		(SELECT json_group_array(id) FROM audit_log WHERE entity_id = ?1))`, id))
+}
+
+// checkPurchaseActions tries every action to every status, each on its own request with a queued
+// job: exactly want is accepted, and a refusal has its own answer and writes nothing.
+func checkPurchaseActions(t *testing.T, e *testEnv, c purchaseCase, requester, who actor, want []string) {
 	t.Helper()
 	actions := [][2]string{{"submit", "submitted"}, {"approve", "approved"}, {"deny", "denied"}}
 	for _, to := range purchaseStatuses {
@@ -169,16 +216,21 @@ func checkPurchaseActions(t *testing.T, e *testEnv, id, status string, who actor
 	accepted := map[string]bool{}
 	for _, a := range actions {
 		name, to := a[0], a[1]
+		id := e.purchaseIn(requester, c.typ, c.status)
+		e.exec(`INSERT INTO fulfillment_jobs(id, request_id) VALUES(?, ?)`, "job-"+id, id)
+		before := e.purchaseRecords(id)
 		r := e.post("/api/requests/"+id+"/"+name, map[string]any{"to": to, "comment": "Table", "actualTotalCents": 10_000}, who)
-		now := e.purchaseStatus(id)
 		if r.Status == http.StatusOK {
 			accepted[to] = true
-			if now != to || r.str("request", "status") != to {
+			if now := e.purchaseStatus(id); now != to || r.str("request", "status") != to {
 				t.Errorf("%s to %s left it %s and answered %s", name, to, now, r.str("request", "status"))
 			}
-			e.setPurchase(id, status)
-		} else if r.Status >= 500 || now != status {
-			t.Errorf("%s to %s: %d, now %s (%s)", name, to, r.Status, now, r.Raw)
+			continue
+		}
+		status, message := c.refusal(name, to)
+		refusedWith(t, name+" to "+to, r, status, message)
+		if after := e.purchaseRecords(id); after != before {
+			t.Errorf("%s to %s was refused but wrote:\n%s\n%s", name, to, before, after)
 		}
 	}
 	for _, to := range purchaseStatuses {
@@ -317,33 +369,49 @@ func TestPurchaseSettlementReceipts(t *testing.T) {
 	}
 }
 
-// The ceiling shown is the one enforced, to the cent, and an owner has none.
+// The ceiling shown is the one enforced, to the cent, and an owner has none. It follows the
+// request's own estimate: $100.00, and 3 × $41.11 + $7.36 = $130.69.
 func TestPurchaseSettlementCeilingShownIsEnforced(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		tol purchases.Tolerance
-		max int64
-	}{{purchases.DefaultTolerance, 12_500}, {purchases.Tolerance{Percent: 40}, 14_000}, {purchases.Tolerance{}, 10_000}} {
+		tol        purchases.Tolerance
+		round, odd int64 // the ceilings of the two estimates
+	}{
+		{purchases.DefaultTolerance, 12_500, 15_569},
+		{purchases.Tolerance{Percent: 40}, 14_000, 18_296}, // 18,296.6 floored
+		{purchases.Tolerance{}, 10_000, 13_069},
+	} {
 		e := newEnv(t, func(cfg *Config) { cfg.Tolerance = c.tol })
-		priya, dir, lead := e.officer(), e.director(), e.owner()
-		for typ, m := range map[string]struct{ from, to string }{
-			purchases.ClubPurchase:  {"fulfilling", "fulfilled"},
-			purchases.Reimbursement: {"approved", "reimbursed"},
-		} {
-			id, second := e.purchaseIn(priya, typ, m.from), e.purchaseIn(priya, typ, m.from)
-			if got := e.mustOK(e.get("/api/requests/"+id, dir)).num("request", "maxSettlementCents"); got != c.max {
-				t.Errorf("%s %+v: shown %d, want %d", typ, c.tol, got, c.max)
-			}
-			over := e.movePurchase(id, m.to, dir, "actualTotalCents", c.max+1)
-			if over.Status != 409 || over.str("error", "code") != "over_tolerance" || !strings.HasSuffix(over.str("error", "message"), "An owner must settle it.") {
-				t.Errorf("%s %+v: a cent over → %d %s", typ, c.tol, over.Status, over.Raw)
-			}
-			e.mustOK(e.movePurchase(id, m.to, dir, "actualTotalCents", c.max))
-			if got := e.mustOK(e.get("/api/requests/"+second, lead)).at("request", "maxSettlementCents"); got != nil {
-				t.Errorf("%s: owner's ceiling %v", typ, got)
-			}
-			e.mustOK(e.movePurchase(second, m.to, lead, "actualTotalCents", c.max+1))
+		checkPurchaseCeiling(t, e, purchase, c.round)
+		checkPurchaseCeiling(t, e, with(purchase, "quantity", 3, "unitCostCents", 4_111, "taxShipCents", 736), c.odd)
+	}
+}
+
+func checkPurchaseCeiling(t *testing.T, e *testEnv, request map[string]any, limit int64) {
+	t.Helper()
+	priya, dir, lead := e.officer(), e.director(), e.owner()
+	for typ, m := range map[string]struct{ from, to string }{
+		purchases.ClubPurchase:  {"fulfilling", "fulfilled"},
+		purchases.Reimbursement: {"approved", "reimbursed"},
+	} {
+		file := func() string {
+			id := e.mustOK(e.post("/api/requests", with(request, "type", typ), priya)).str("request", "id")
+			e.setPurchase(id, m.from)
+			return id
 		}
+		id, second := file(), file()
+		if got := e.mustOK(e.get("/api/requests/"+id, dir)).num("request", "maxSettlementCents"); got != limit {
+			t.Errorf("%s: shown %d, want %d", typ, got, limit)
+		}
+		over := e.movePurchase(id, m.to, dir, "actualTotalCents", limit+1)
+		if over.Status != 409 || over.str("error", "code") != "over_tolerance" || !strings.HasSuffix(over.str("error", "message"), "An owner must settle it.") {
+			t.Errorf("%s: a cent over %d → %d %s", typ, limit, over.Status, over.Raw)
+		}
+		e.mustOK(e.movePurchase(id, m.to, dir, "actualTotalCents", limit))
+		if got := e.mustOK(e.get("/api/requests/"+second, lead)).at("request", "maxSettlementCents"); got != nil {
+			t.Errorf("%s: owner's ceiling %v", typ, got)
+		}
+		e.mustOK(e.movePurchase(second, m.to, lead, "actualTotalCents", limit+1))
 	}
 }
 
