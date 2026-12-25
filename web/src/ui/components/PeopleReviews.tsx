@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { CsvImportResponse, EventHold, EventHoldDecision, MatchReview } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -6,7 +6,7 @@ import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { type Question, useAsk } from './ask';
-import { AnswerSaid, DuplicateMembers, type Said, useDuplicates } from './DuplicateMembers';
+import { AnswerLive, AnswerSaid, DuplicateMembers, type Said, useDuplicates } from './DuplicateMembers';
 import { focusNext } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
 import './people-reviews.css';
@@ -195,7 +195,14 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
 export function NeedsReview({ version = 0 }: { version?: number }) {
   const state = useApi('peopleReviews');
   const [said, setSaid] = useState<Said | null>(null);
-  const duplicates = useDuplicates(setSaid);
+  /** Each message is a new one, also when it says the same about two other people. */
+  const number = useRef(0);
+  const say = (next: Said) => {
+    number.current++;
+    setSaid(next);
+  };
+  const saidDone = useCallback((done: Said) => setSaid((now) => (now === done ? null : now)), []);
+  const duplicates = useDuplicates(say);
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;
@@ -203,8 +210,8 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
     state.reload();
     duplicates.reload();
   }, [version]);
-  // The last answer empties the list; what it did still shows. Each message is new to a screen reader.
-  const message = said && <AnswerSaid key={said.text} said={said} setSaid={setSaid} />;
+  // The last answer empties the list; what it did still shows.
+  const message = said && <AnswerSaid key={number.current} said={said} onDone={saidDone} />;
   const failed = (
     <>
       {state.status === 'error' && <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load the questions about guests and events" />}
@@ -214,20 +221,22 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
   const { matches, holds } = state.data ?? { matches: [], holds: [] };
   const pairs = duplicates.data;
   const count = matches.length + holds.length + (pairs?.total ?? 0);
-  if (!count && !pairs?.crowded.length) return <>{failed}{message}</>;
+  const inList = said?.near !== undefined && pairs?.items.some((p) => p.fingerprint === said.near);
   const changed = (text: string) => {
-    setSaid({ text });
+    say({ text });
     state.reload();
   };
   return (
     <>
+      <AnswerLive said={said} id={number.current} />
       {failed}
-      <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
+      {!count && !pairs?.crowded.length ? message : <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
         <h2 id="needs-review-h" class="guest-review-title" tabIndex={-1}>
           Needs review{count > 0 && ` (${count})`}
         </h2>
+        {!inList && message}
         {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
-          <DuplicateMembers duplicates={duplicates} />
+          <DuplicateMembers duplicates={duplicates} near={said?.near} message={message} />
         )}
         {holds.length > 0 && (
           <div class="guest-review-section">
@@ -245,8 +254,7 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
             <NameMatches matches={matches} onDecided={changed} />
           </div>
         )}
-      </section>
-      {message}
+      </section>}
     </>
   );
 }

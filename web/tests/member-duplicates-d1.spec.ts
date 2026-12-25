@@ -109,15 +109,15 @@ test('a pair that changed since the officer saw it is not answered, but shown ag
   await sync(page);
   const names = 'Theodora Fakeworth and Theo Fakeworth';
   await not(page, names).click();
-  await expect(page.getByRole('alert')).toContainText('One of these records changed since you saw it.');
+  await expect(toast(page)).toContainText('One of these records changed since you saw it.');
   await expect(rows(page).filter({ hasText: names })).toContainText('another.theo@example.com');
   await expect(not(page, names)).toBeFocused();
   await not(page, names).click();
   await expect(rows(page)).toHaveCount(3);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(toast(page)).not.toContainText('changed since');
 });
 
-test('Undo brings back that pair, and not once somebody answered it again', async ({ page }, info) => {
+test('Undo brings back that pair, and only that one', async ({ page }, info) => {
   await devLoginOwner(page);
   pairs(info.project.name);
   await sync(page);
@@ -128,23 +128,100 @@ test('Undo brings back that pair, and not once somebody answered it again', asyn
   await not(page, rowan).click();
   await expect(rows(page)).toHaveCount(2);
   await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
-  await expect(toast(page)).toHaveText(`${rowan} are listed again.`);
+  await expect(toast(page)).toHaveText(`Answer undone for ${rowan}.`);
   await expect(rows(page)).toHaveCount(3);
   await expect(review(page)).not.toContainText('Devraj');
   await expect(not(page, rowan)).toBeFocused();
+});
 
-  // Another tab takes the answer back and gives it again: this Undo is for one that is gone.
-  let answer = '';
-  page.on('response', async (r) => {
-    if (r.url().endsWith('/duplicates/dismiss')) answer = await r.text();
-  });
+test('an answer that another tab took back can be given again after the Undo here is refused', async ({ page, context }, info) => {
+  await devLoginOwner(page);
+  pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const other = await context.newPage();
+  await other.goto('/members');
+  const rowan = 'Rowan Sampleton and Rowan Sampleton-Reyes';
+  const answered = page.waitForResponse((r) => r.url().endsWith('/duplicates/dismiss'));
+  // The list doesn't load again after the answer, so this page still goes by what it remembers.
+  await page.route('**/api/people/duplicates?*', (route) => route.abort());
   await not(page, rowan).click();
-  await expect(rows(page)).toHaveCount(2);
-  await expect.poll(() => answer).toContain('answerId');
-  expect(await page.evaluate(async (body) => (await fetch('/api/people/duplicates/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, answer)).toBe(200);
+  const answer = await (await answered).text();
+  await expect(review(page)).toContainText('Two different people');
+  const undone = await other.evaluate(async (body) => (await fetch('/api/people/duplicates/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, answer);
+  expect(undone).toBe(200);
+  await page.unroute('**/api/people/duplicates?*');
   await toast(page).getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('alert')).toContainText("This answer can't be undone");
+  await expect(toast(page)).toContainText("This answer can't be undone");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(review(page)).not.toContainText('Two different people');
+  await expect(not(page, rowan)).toBeFocused();
+});
+
+test('Undo of an answer about a member who was removed since promises no pair', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const rowan = 'Rowan Sampleton and Rowan Sampleton-Reyes';
+  await not(page, rowan).click();
   await expect(rows(page)).toHaveCount(3);
+  const removed = await page.evaluate(async (id) => (await fetch(`/api/members/${id}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, `rowan-2-${s}`);
+  expect(removed).toBe(200);
+  const again = page.waitForResponse((r) => r.url().includes('/api/people/duplicates?'));
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await again;
+  await expect(toast(page)).toHaveText(`Answer undone for ${rowan}.`);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page).locator('.dup-people').filter({ hasText: 'Rowan' })).toHaveCount(0);
+});
+
+test('Undo is one Tab away, is announced, and waits while the pointer or the focus is on it', async ({ page }, info) => {
+  await page.clock.install();
+  await devLoginOwner(page);
+  pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const live = page.locator('[data-review-live]');
+  await expect(live).toHaveCount(2); // there before there is anything to say
+  await expect(live.first()).toBeEmpty();
+  const undo = toast(page).getByRole('button', { name: 'Undo' });
+  await not(page, 'Devraj Placeholder and Dev Placeholder').press('Enter');
+  await expect(rows(page)).toHaveCount(3);
+  await page.clock.runFor(100); // the frames the focus waits for
+  await expect(not(page, 'Imogen Testerly, imogen-sample@uw.edu and Imogen Testerly, i.testerly@example.com')).toBeFocused();
+  await expect(live.first()).toContainText('Devraj Placeholder and Dev Placeholder stay two members.');
+  await expect(toast(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await expect(undo).toBeFocused();
+  await toast(page).hover();
+  await page.mouse.move(0, 0); // the focus still holds it
+  await page.clock.runFor(30_000);
+  await expect(undo).toBeFocused();
+  await toast(page).hover();
+  await page.keyboard.press('Shift+Tab'); // and now the pointer does
+  await page.clock.runFor(30_000);
+  await expect(undo).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(21_000);
+  await expect(toast(page)).toHaveCount(0);
+  await expect(live.first()).toBeEmpty();
+});
+
+test('two records that only their IDs tell apart are listed', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = `${info.project.name}${Date.now().toString(36)}`;
+  for (const id of [`twin-${s}`, `TWIN-${s}`]) d1.save(id, { first_name: 'Wren', last_name: 'Doubleton', join_date: '2026-01-02', personal_email: 'wren@example.com' });
+  await sync(page);
+  await page.goto('/members');
+  await expect(rows(page)).toHaveCount(1);
+  for (const id of [`twin-${s}`, `TWIN-${s}`]) await expect(rows(page).getByRole('link', { name: `Wren Doubleton, ID ${id}`, exact: true })).toHaveAttribute('href', `/members/${id}`);
+  // The last answer: the message has the focus, so Undo is next.
+  await rows(page).getByRole('button', { name: 'Not the same person' }).press('Enter');
+  await expect(review(page)).toHaveCount(0);
+  await expect(toast(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeFocused();
 });
 
 test('Undo pressed before the focus has moved on still brings the focus back to that pair', async ({ page }, info) => {
@@ -163,7 +240,7 @@ test('Undo pressed before the focus has moved on still brings the focus back to 
   });
   await not(page, rowan).press('Enter');
   await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
-  await expect(toast(page)).toHaveText(`${rowan} are listed again.`);
+  await expect(toast(page)).toHaveText(`Answer undone for ${rowan}.`);
   await expect(not(page, rowan)).toBeFocused();
 });
 
@@ -183,11 +260,11 @@ test('two officers answer the last pair: the second one is told, and keeps their
   await expect(review(other)).toHaveCount(0);
   await not(page, names).press('Enter');
   await expect(review(page)).toHaveCount(0);
-  await expect(page.getByRole('alert')).toContainText('This pair is no longer on the list: somebody answered it');
-  await expect(page.locator('#main')).toBeFocused();
+  await expect(toast(page)).toContainText('This pair is no longer on the list: somebody answered it');
+  await expect(toast(page)).toBeFocused();
   await page.waitForTimeout(7000); // longer than other messages stay
-  await page.getByRole('alert').getByRole('button', { name: 'Dismiss' }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await toast(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(toast(page)).toHaveCount(0);
 });
 
 test('the duplicates and the other questions do not hide each other, and long lists have pages', async ({ page }) => {

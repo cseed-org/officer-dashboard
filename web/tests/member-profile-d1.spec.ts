@@ -60,7 +60,7 @@ test("It's them and back: the guest's page, the member's profile, and Undo after
 
   await question.getByRole('button', { name: /^It's them/ }).click();
   const asked = await answer(page);
-  await expect(page.getByText(`Linked to Maya ${last}. 1 event moved.`)).toBeVisible();
+  await expect(page.locator('.toast').getByText(`Linked to Maya ${last}. 1 event moved.`)).toBeVisible();
   expect(asked).toContain(`You can undo this on Maya ${last}'s profile.`);
 
   // The name opens the drawer, the drawer opens the profile, and the guest's old link leads there too.

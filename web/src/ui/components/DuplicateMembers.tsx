@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { type Dispatch, type StateUpdater, useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { DuplicatePair } from '../../lib/contracts';
 import { ApiCallError, api } from '../../lib/api/client';
 import { useApi, useLastData } from '../../lib/api/useApi';
@@ -13,8 +13,11 @@ import './duplicate-members.css';
 const PAGE = 10;
 type DuplicatePerson = DuplicatePair['people'][number];
 
-/** What an answer did, or why it failed. It shows over the page, so it stays when the list goes. */
-export type Said = { text: string; failed?: boolean; undo?: () => void };
+/**
+ * What an answer did, or why it failed. It shows over the page, so it stays when the list goes. `near` is
+ * the pair (its fingerprint) that gets the focus next: the message follows its button, one Tab away.
+ */
+export type Said = { text: string; failed?: boolean; undo?: () => void; near?: string };
 
 /**
  * A page of the possible duplicates, and the answers. The page before stays in view while another one
@@ -35,24 +38,27 @@ export function useDuplicates(say: (said: Said) => void) {
   /** Answers being written: each pair gets one, also when two presses come before the button goes off. */
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<string[]>([]);
-  const [answered, setAnswered] = useState<string[]>([]);
+  /** By the pair as it was read, so a fresh list starts without: it says itself what is answered. */
+  const [answered, setAnswered] = useState<DuplicatePair[]>([]);
   /** The pair whose button had the focus, when the list is read again under it. */
-  const back = useRef<{ pair: DuplicatePair; at: number; undone?: boolean } | null>(null);
+  const back = useRef<{ pair: DuplicatePair; at: number; undo?: boolean } | null>(null);
   const focusBack = () => {
     const from = back.current;
     back.current = null;
     // After a fast Undo, the answer it takes back may just have moved the focus on in the list.
-    if (!from || !(nowhere() || (from.undone && list.current?.contains(document.activeElement)))) return;
+    const lost = nowhere() || document.activeElement?.id === 'main';
+    if (!from || !(lost || (from.undo && list.current?.contains(document.activeElement)))) return;
     const items = data?.items ?? [];
     const same = items.find((p) => p.people.every((x) => from.pair.people.some((y) => x.id === y.id)));
-    const next = same ?? items[Math.min(from.at, items.length - 1)];
+    const next = same ?? items[from.at] ?? items[0];
     const button = next && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(next.fingerprint)}"] button:enabled`);
     if (button) button.focus();
     else focusReview();
   };
   useEffect(focusBack, [data]);
 
-  const write = async (pair: DuplicatePair, names: string, save: () => Promise<void>) => {
+  const placeOf = (pair: DuplicatePair) => Math.max(0, data?.items.indexOf(pair) ?? 0);
+  const write = async (pair: DuplicatePair, names: string, save: () => Promise<void>, undo = false) => {
     const id = pair.fingerprint;
     if (pending.current.has(id)) return;
     pending.current.add(id);
@@ -61,7 +67,7 @@ export function useDuplicates(say: (said: Said) => void) {
       await save();
     } catch (err) {
       say({ text: `${names}: ${errorMessage(err)}`, failed: true });
-      back.current = { pair, at: data?.items.indexOf(pair) ?? 0 };
+      back.current = { pair, at: placeOf(pair), undo };
       if (err instanceof ApiCallError && err.status === 409) state.reload();
       else requestAnimationFrame(focusBack);
     } finally {
@@ -72,25 +78,30 @@ export function useDuplicates(say: (said: Said) => void) {
   const undo = (pair: DuplicatePair, names: string, answerId: string) =>
     write(pair, names, async () => {
       await api('duplicateDismissUndo', { body: { answerId } });
-      setAnswered((a) => a.filter((x) => x !== pair.fingerprint));
-      say({ text: `${names} are listed again.` });
-      back.current = { pair, at: 0, undone: true };
+      setAnswered((a) => a.filter((x) => x !== pair));
+      // Whether the pair is back is for the list to say: a member may have been removed since.
+      say({ text: `Answer undone for ${names}.` });
+      back.current = { pair, at: 0, undo: true };
       state.reload();
-    });
+    }, true);
   const notSame = (pair: DuplicatePair, names: string) =>
     write(pair, names, async () => {
       const { answerId } = await api('duplicateDismiss', { body: { personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
-      setAnswered((a) => [...a, pair.fingerprint]);
+      setAnswered((a) => [...a, pair]);
       focusNext(list.current, pair.fingerprint);
-      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
+      const at = placeOf(pair);
+      const items = data?.items ?? [];
+      const next = [...items.slice(at + 1), ...items.slice(0, at)].find((p) => !answered.includes(p));
+      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId), near: next?.fingerprint });
+      back.current = { pair, at };
       state.reload();
     });
   return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answered, notSame };
 }
 
-/** To the heading of Needs review, or the page's when nothing waits any more. */
+/** To the heading of Needs review, or when nothing waits any more, to what was said about the last answer. */
 function focusReview() {
-  (document.getElementById('needs-review-h') ?? document.getElementById('main'))?.focus({ preventScroll: true });
+  (document.getElementById('needs-review-h') ?? document.querySelector<HTMLElement>('.answer-said') ?? document.getElementById('main'))?.focus({ preventScroll: true });
 }
 
 /** How long a message stays. One with a button gets longer, and waits while somebody is on it. */
@@ -98,23 +109,37 @@ const STAYS_MS = 6000;
 const UNDO_STAYS_MS = 20_000;
 
 /** The message about the last answer. A refusal stays until it is read: the list it is about may be gone. */
-export function AnswerSaid({ said, setSaid }: { said: Said; setSaid: Dispatch<StateUpdater<Said | null>> }) {
-  const done = () => setSaid((now) => (now === said ? null : now)); // not a newer one
-  const [held, setHeld] = useState(false);
+export function AnswerSaid({ said, onDone }: { said: Said; onDone: (said: Said) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // It stands in the list for the keyboard, and over the page for the eye: a popover is above everything.
+  useLayoutEffect(() => box.current?.showPopover?.(), []);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const held = hovered || focused;
   useEffect(() => {
     if (said.failed || held) return;
-    const t = setTimeout(() => setSaid((now) => (now === said ? null : now)), said.undo ? UNDO_STAYS_MS : STAYS_MS);
+    const t = setTimeout(() => onDone(said), said.undo ? UNDO_STAYS_MS : STAYS_MS);
     return () => clearTimeout(t);
-  }, [said, held, setSaid]);
-  const button = (text: ComponentChildren, onClick: () => void) => (
+  }, [said, held, onDone]);
+  const button = (text: string, onClick: () => void) => (
     <button type="button" class="linkish" onClick={onClick}>{text}</button>
   );
   return (
-    <div class="toast" role={said.failed ? 'alert' : 'status'} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
+    <div class="toast answer-said" ref={box} popover="manual" tabIndex={-1} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusIn={() => setFocused(true)} onFocusOut={() => setFocused(false)}>
       {said.text}
-      {said.undo && <> {button('Undo', () => { said.undo!(); done(); })}</>}
-      {said.failed && <> {button('Dismiss', () => { done(); requestAnimationFrame(() => nowhere() && focusReview()); })}</>}
+      {said.undo && <> {button('Undo', () => { said.undo!(); onDone(said); })}</>}
+      {said.failed && <> {button('Dismiss', () => { onDone(said); requestAnimationFrame(() => nowhere() && focusReview()); })}</>}
     </div>
+  );
+}
+
+/** Reads the message out. Always on the page: a screen reader can miss a region that comes with its text. */
+export function AnswerLive({ said, id }: { said: Said | null; id: number }) {
+  return (
+    <>
+      <div class="visually-hidden" aria-live="polite" data-review-live>{said && !said.failed && <p key={id}>{said.text}{said.undo && ' Undo is the next button.'}</p>}</div>
+      <div class="visually-hidden" aria-live="assertive" data-review-live>{said?.failed && <p key={id}>{said.text}</p>}</div>
+    </>
   );
 }
 
@@ -124,11 +149,10 @@ const nameOf = (p: DuplicatePerson) => p.name || p.email || `ID ${p.id}`;
 /** The same for the links and the button, where two equal names need more to tell them apart. */
 function labelsOf([a, b]: DuplicatePerson[]): string[] {
   const names = [nameOf(a!), nameOf(b!)];
-  const joined = (p: DuplicatePerson) => `joined ${fmtDate(p.joinDate.slice(0, 10))}`;
-  const more = [(p: DuplicatePerson) => (p.name ? (p.email ?? 'no email on file') : ''), joined, (p: DuplicatePerson) => `ID ${p.id}`];
+  const more = [(p: DuplicatePerson) => (p.name ? (p.email ?? 'no email on file') : ''), (p: DuplicatePerson) => `joined ${fmtDate(p.joinDate.slice(0, 10))}`];
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
   if (!same(names[0]!, names[1]!)) return names;
-  const tell = more.find((of) => !same(of(a!), of(b!)))!;
+  const tell = more.find((of) => !same(of(a!), of(b!))) ?? ((p: DuplicatePerson) => `ID ${p.id}`);
   return [`${names[0]}, ${tell(a!)}`, `${names[1]}, ${tell(b!)}`];
 }
 
@@ -147,7 +171,7 @@ function reasonOf(pair: DuplicatePair): { tone: string; text: string } {
 }
 
 /** Pairs of member records that may be one person. Any officer sees them; Edit officers answers. */
-export function DuplicateMembers({ duplicates }: { duplicates: ReturnType<typeof useDuplicates> }) {
+export function DuplicateMembers({ duplicates, near, message }: { duplicates: ReturnType<typeof useDuplicates>; near?: string; message: ComponentChildren }) {
   const me = useMe();
   const mayAnswer = me.status === 'ready' && can(me.user, 'edit_officers');
   const { data, loading, list, busy, answered, notSame, setOffset } = duplicates;
@@ -175,7 +199,7 @@ export function DuplicateMembers({ duplicates }: { duplicates: ReturnType<typeof
                   ))}
                 </ul>
               </div>
-              {answered.includes(pair.fingerprint) ? (
+              {answered.includes(pair) ? (
                 <span class="small" role="status">Two different people</span>
               ) : (
                 mayAnswer && (
@@ -186,6 +210,7 @@ export function DuplicateMembers({ duplicates }: { duplicates: ReturnType<typeof
                   </div>
                 )
               )}
+              {pair.fingerprint === near && message}
             </li>
           );
         })}
