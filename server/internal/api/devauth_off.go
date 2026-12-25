@@ -8,4 +8,4 @@ import "net/http"
 // no /auth/dev route at all, whatever DEV_AUTH says.
 const DevBuild = false
 
-func (s *Server) registerDev(_ *http.ServeMux, _ func(string, handlerFunc)) {}
+func (s *Server) registerDev(_ *http.ServeMux, _ func(string, handlerFunc, need)) {}
