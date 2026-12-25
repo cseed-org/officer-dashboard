@@ -108,8 +108,7 @@ func (c *Ctx) officerInvites(ctx context.Context, q *store.Queries) (map[string]
 }
 
 func (c *Ctx) officersList() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	privileged := c.has(auth.EditOfficers)
@@ -134,11 +133,15 @@ func (c *Ctx) officersList() error {
 	out := []OfficerDTO{}
 	var access *accesssync.StateIndex
 	var former map[string]*store.FormerRecord
+	res := map[string]any{"canManage": privileged}
 	if privileged && c.Agent == "" {
 		if access, err = c.accessIndex(ctx, q); err != nil {
 			return err
 		}
 		if former, err = q.FormerRecords(ctx); err != nil {
+			return err
+		}
+		if res["formerPeople"], err = c.formerPeople(ctx, q, users, former); err != nil {
 			return err
 		}
 	}
@@ -163,15 +166,13 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged}
+	res["officers"], res["subteams"] = out, teams
 	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
 	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
-		attention, err := signInAttention(ctx, q, users)
-		if err != nil {
+		if res["signInAttention"], err = signInAttention(ctx, q, users); err != nil {
 			return err
 		}
-		res["signInAttention"] = attention
 	}
 	writeJSON(c.W, 200, res)
 	return nil
@@ -220,8 +221,7 @@ func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, priv
 }
 
 func (c *Ctx) officerDetail() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	o, err := c.loadOfficer(c.Context(), c.S.db.Read(), c.R.PathValue("id"), c.has(auth.EditOfficers))

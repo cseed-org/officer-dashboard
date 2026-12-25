@@ -89,6 +89,23 @@ func (q *Queries) Member(ctx context.Context, id string) (cloudflare.Person, err
 	err = json.Unmarshal([]byte(raw), &p)
 	return p, err
 }
+
+// MarkedFormerMembers are the members of the directory whose record says they have been an officer.
+func (q *Queries) MarkedFormerMembers(ctx context.Context) ([]cloudflare.Person, error) {
+	out := []cloudflare.Person{}
+	err := iter(q.q.QueryContext(ctx, `SELECT record_json FROM members_mirror WHERE has_been_officer=1 ORDER BY first_name,last_name,person_id`)).each(func(rows *sql.Rows) error {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var p cloudflare.Person
+		err := json.Unmarshal([]byte(raw), &p)
+		out = append(out, p)
+		return err
+	})
+	return out, err
+}
+
 func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 	raw, err := json.Marshal(p)
 	if err != nil {

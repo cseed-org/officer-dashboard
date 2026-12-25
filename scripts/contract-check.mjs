@@ -870,6 +870,9 @@ await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' },
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
 must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
 must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
+const formerList = (await call('officersList', { who: directorA })).json.formerPeople;
+must(formerList.some((p) => p.reason === 'former' && p.accounts.join() === 'user-marcus'), 'the list says why somebody is a former officer', formerList);
+must((await call('officersList', { who: officer })).json.formerPeople === undefined, 'officers do not get the former officers');
 await call('adminUserUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { active: true }, expect: 409 });
 await call('officerMakeAgain', { who: officer, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 403 });
 await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: [] }, expect: 400 });
@@ -976,6 +979,10 @@ db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
+}
+for (const name of ['memberFormerMark', 'memberFormerClear']) {
+  await call(name,{who:syncOwner,params:{id:member.person_id},expect:503});
+  await call(name,{who:officer,params:{id:member.person_id},expect:403});
 }
 await call('memberAlumMark',{who:officer,params:{id:member.person_id},body:{},expect:403});
 const alumMark = await call('memberAlumMark',{who:syncOwner,params:{id:member.person_id},body:{note:'Mentor next year'}});
@@ -1175,7 +1182,7 @@ const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, a
 const exceptions = {
   // Called here for the error only.
   errorOnly: {
-    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
+    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1, memberFormerMark: D1, memberFormerClear: D1,
     accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
     eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',

@@ -10,6 +10,7 @@ import { ErrorState, Loading } from "../../components/states";
 import { RemovalFacts, type useMemberAdmin } from "./MemberAdmin";
 import { fullName, type MembersData, officersByMember } from "./columns";
 import { OfficerCount, officerLinks } from "./PersonChips";
+import { FormerMark } from "./FormerMark";
 import { fields, type MemberEdit, changedFields, MemberEditor } from "./MemberEditor";
 
 /** The open member's record, and what is typed on the Manage tab. `officerId`: it is an officer without a record. */
@@ -153,6 +154,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
                       key: "manage",
                       label: "Manage",
                       render: () => (
+                        <div class="stack">
                         <MemberEditor
                           key={member.person_id}
                           member={member}
@@ -168,6 +170,22 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
                             onSaved(message);
                           }}
                         />
+                        <FormerMark
+                          member={member}
+                          connected={data?.connected ?? false}
+                          current={officersOfOpen.length > 0}
+                          onChanged={(p, message) => {
+                            setDetail((d) => d && { ...d, member: p });
+                            reload();
+                            onSaved(message);
+                          }}
+                          onStale={() => {
+                            reload();
+                            // Read again under what is typed above, which retry would drop.
+                            void api("memberDetail", { params: { id: member.person_id } }).then((now) => setDetail((d) => (d?.member.person_id === member.person_id ? now : d)), () => {});
+                          }}
+                        />
+                        </div>
                       ),
                     },
                   ]
