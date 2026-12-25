@@ -130,9 +130,9 @@ func auditFilters(f store.MemberFilter) map[string]any {
 	return map[string]any{"searched": f.Search != "", "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer, "removed": f.Removed}
 }
 
-// MemberOfficerDTO is an active officer shown in the Members list. MemberID is set when an
-// existing member row shares one of the officer's emails; that row gets the badge instead of
-// a second line. Display only: nothing is written to member records.
+// MemberOfficerDTO is an active officer shown in the Members list. MemberID is the member they are
+// (store.MatchOfficer); that row gets the badge instead of a second line, and several officers may
+// have the same one. Display only: nothing is written to member records.
 type MemberOfficerDTO struct {
 	ID    string  `json:"id"`
 	Name  string  `json:"name"`
@@ -190,7 +190,7 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 	if err != nil {
 		return nil, err
 	}
-	byEmail, err := c.cachedMemberEmails(ctx, q)
+	matches, err := c.officerMatches(ctx, q, users)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +220,8 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 				o.Email = e
 			}
 		}
-		for _, e := range accountEmails(*u) {
-			if id, ok := byEmail[e]; ok && o.MemberID == nil {
-				o.MemberID = &id
-			}
+		if m := matches[u.ID]; m.MemberID != "" {
+			o.MemberID = &m.MemberID
 		}
 		out = append(out, o)
 	}

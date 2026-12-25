@@ -47,8 +47,10 @@ type PersonEvent struct {
 
 // PersonEvents is one person's history, newest first, without drafts and events that have no date
 // yet. person_events finds a host by the member list, so for a removed member give the emails of
-// their kept record; an address that is another member's now is left out.
+// their kept record; an address that is another member's now is left out. An officer account is
+// theirs by one of those or by an address confirmed as theirs, unless it is a current member's.
 func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails []string) ([]PersonEvent, error) {
+	removed := emails != nil
 	raw, err := json.Marshal(append([]string{}, emails...))
 	if err != nil {
 		return nil, err
@@ -58,12 +60,13 @@ func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails []st
 		mine AS (
 		 SELECT event_id, rsvp, attended, hosted FROM person_events WHERE person_kind = ?1 AND person_id = ?2
 		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_luma_hosts WHERE email IN (SELECT email FROM kept)
-		 UNION ALL SELECT h.event_id, 0, 0, 1 FROM event_host_officers h JOIN users u ON u.id = h.user_id
-		  WHERE lower(trim(u.school_email)) IN (SELECT email FROM kept) OR lower(trim(u.personal_email)) IN (SELECT email FROM kept) OR lower(trim(u.email)) IN (SELECT email FROM kept))
+		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_host_officers
+		  WHERE ?4 AND user_id IN (SELECT user_id FROM officer_address WHERE email IN (SELECT email FROM kept UNION SELECT email FROM member_emails WHERE person_id = ?2))
+		   AND user_id NOT IN (SELECT user_id FROM officer_member))
 		SELECT e.id, e.name, e.starts_at, e.status, e.ends_at, e.location, max(m.rsvp), max(m.attended), max(m.hosted),
 		 EXISTS (SELECT 1 FROM event_guests g WHERE g.event_id = e.id AND g.checked_in_at IS NOT NULL)
 		FROM mine m JOIN events e ON e.id = m.event_id WHERE e.starts_at IS NOT NULL AND e.status <> 'draft'
-		GROUP BY e.id HAVING max(m.rsvp) + max(m.attended) + max(m.hosted) > 0 ORDER BY instant_ms(e.starts_at) DESC, e.id`, kind, id, string(raw))).each(func(rows *sql.Rows) error {
+		GROUP BY e.id HAVING max(m.rsvp) + max(m.attended) + max(m.hosted) > 0 ORDER BY instant_ms(e.starts_at) DESC, e.id`, kind, id, string(raw), removed)).each(func(rows *sql.Rows) error {
 		var e PersonEvent
 		err := rows.Scan(&e.ID, &e.Name, &e.StartsAt, &e.Status, &e.EndsAt, &e.Location, &e.RSVP, &e.Attended, &e.Hosted, &e.CheckIns)
 		out = append(out, e)

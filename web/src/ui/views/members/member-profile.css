@@ -43,6 +43,7 @@
 .profile-list li > :first-child {min-width:0;}
 .profile-list li > span:first-child {display:grid;}
 .profile-list .btn {flex:none;}
+.profile-account {display:block;}
 .profile-merges h3 {margin:0 0 4px;font-size:var(--fs-13);}
 
 @media (max-width:767px) {

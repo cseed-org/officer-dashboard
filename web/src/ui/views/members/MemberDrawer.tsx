@@ -9,6 +9,7 @@ import { href } from "../../../lib/routes";
 import { ErrorState, Loading } from "../../components/states";
 import { RemovalFacts, type useMemberAdmin } from "./MemberAdmin";
 import { fullName, type MembersData, officersByMember } from "./columns";
+import { OfficerCount, officerLinks } from "./PersonChips";
 import { fields, type MemberEdit, changedFields, MemberEditor } from "./MemberEditor";
 
 /** The open member's record, and what is typed on the Manage tab. `officerId`: it is an officer without a record. */
@@ -57,7 +58,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
   const { detail, setDetail, detailError, retry, member, edit, setEdit, unsaved, saving, setSaving } = record;
   const detailId = person.personId;
   const canEditMembers = can(me, 'edit_officers');
-  const officerOfOpen = member ? officersByMember(data).get(member.person_id) : undefined;
+  const officersOfOpen = (member && officersByMember(data).get(member.person_id)) || [];
   return (
     <PersonDrawer
       open={detailId !== null}
@@ -77,8 +78,8 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
           <>
             {detail?.removal ? (
               <PeopleChip hue="coral">{{ removed: "Removed", removing: "Removal not confirmed", restored: "Undo not finished" }[detail.removal.state]}</PeopleChip>
-            ) : officerOfOpen ? (
-              <PeopleChip hue="blue">Officer</PeopleChip>
+            ) : officersOfOpen.length ? (
+              <PeopleChip hue="blue"><OfficerCount n={officersOfOpen.length} /></PeopleChip>
             ) : member.has_been_cseed_officer ? (
               <PeopleChip>Former officer</PeopleChip>
             ) : (
@@ -96,7 +97,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
               ...(member.uw_email || member.personal_email
                 ? [{ label: "Email", icon: "mail" as const, href: `mailto:${member.uw_email || member.personal_email}` }]
                 : []),
-              ...(officerOfOpen ? [{ label: "Officer profile", icon: "user" as const, href: `/officers?person=${encodeURIComponent(officerOfOpen.id)}` }] : []),
+              ...officerLinks(officersOfOpen),
             ]
           : []
       }

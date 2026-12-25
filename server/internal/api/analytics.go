@@ -75,6 +75,7 @@ type analyticsView struct {
 	left    *int
 	pending map[string]bool
 	emails  map[string]analytics.PersonID // the addresses of every officer account
+	members map[string]store.OfficerMatch // which member each officer account is
 	users   []store.User
 }
 
@@ -118,15 +119,22 @@ func (c *Ctx) analyticsView(f analyticsQuery, fn func(v *analyticsView) (any, er
 	if v.emails, err = v.officerPeople(ctx); err != nil {
 		return err
 	}
+	if v.members, err = c.officerMatches(ctx, v.q, v.users); err != nil {
+		return err
+	}
 	if f.officers {
 		in.LeaveOut = map[analytics.PersonID]bool{}
 		// An officer can be two people here, a member and an attendee by another address.
 		n := 0
 		for i := range v.users {
 			if u := &v.users[i]; u.Active {
-				found := false
-				for _, e := range officerEmails(u) {
-					if p, ok := v.emails[e]; ok {
+				p := v.personOfUser(u)
+				found := p.ID != ""
+				if p.Member {
+					in.LeaveOut[p] = true
+				}
+				for _, e := range store.OfficerEmails(*u) {
+					if p, ok := v.emails[e]; ok && !p.Member {
 						in.LeaveOut[p], found = true, true
 					}
 				}
@@ -151,14 +159,10 @@ func (c *Ctx) analyticsView(f analyticsQuery, fn func(v *analyticsView) (any, er
 	return nil
 }
 
-func officerEmails(u *store.User) []string {
-	return foldEmails(deref(u.SchoolEmail), deref(u.PersonalEmail), deref(u.Email))
-}
-
 func (v *analyticsView) officerPeople(ctx context.Context) (map[string]analytics.PersonID, error) {
 	all := []string{}
 	for i := range v.users {
-		all = append(all, officerEmails(&v.users[i])...)
+		all = append(all, store.OfficerEmails(v.users[i])...)
 	}
 	return v.peopleByEmail(ctx, all)
 }
@@ -438,8 +442,8 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 	for i := range v.users {
 		u := &v.users[i]
 		users[u.ID] = u
-		if !u.Active && !v.personOfUser(u, current).Member {
-			for _, e := range officerEmails(u) {
+		if !u.Active && !v.personOfUser(u).Member {
+			for _, e := range store.OfficerEmails(*u) {
 				former[e] = u.ID
 			}
 		}
@@ -455,7 +459,7 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		if h := officers[id]; h != nil {
 			for _, u := range h.Officers {
 				if user := users[u]; user != nil {
-					if p := v.personOfUser(user, current); user.Active || p.Member {
+					if p := v.personOfUser(user); user.Active || p.Member {
 						add(id, user.Name, p)
 					} else {
 						addFormer(id, user.ID)
@@ -485,19 +489,19 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 	return out, nil
 }
 
-// personOfUser is the member an officer is, or else the attendee.
-func (v *analyticsView) personOfUser(u *store.User, current map[string]string) analytics.PersonID {
-	var attendee analytics.PersonID
-	for _, e := range officerEmails(u) {
-		p := v.emails[e]
-		if p.Member && current[p.ID] != "" {
+// personOfUser is the member an officer is, or else the attendee. One whose addresses name different
+// members is nobody the figures know.
+func (v *analyticsView) personOfUser(u *store.User) analytics.PersonID {
+	m := v.members[u.ID]
+	if !m.None() {
+		return analytics.PersonID{Member: m.MemberID != "", ID: m.MemberID}
+	}
+	for _, e := range store.OfficerEmails(*u) {
+		if p := v.emails[e]; p.ID != "" && !p.Member {
 			return p
 		}
-		if !p.Member && attendee.ID == "" {
-			attendee = p
-		}
 	}
-	return attendee
+	return analytics.PersonID{}
 }
 
 func personKind(p analytics.PersonID) string {

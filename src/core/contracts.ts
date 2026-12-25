@@ -2085,7 +2085,7 @@ export type Member = z.infer<typeof Member>;
 export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).optional(),offset:QueryInt.min(0).max(1000000).default(0)});
 /** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
 export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional()});
-/** An active officer listed with the members. memberId is the existing member row sharing one of their emails, if any. */
+/** An active officer listed with the members. memberId is the member they are: the only one that their emails are, by a member record or confirmed. Several officers can have the same one. */
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable()});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
 export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
@@ -2166,7 +2166,8 @@ export const PersonProfile = z.object({
   id: MemberId, kind: z.enum(['member', 'removed', 'attendee']), name: z.string(),
   member: Member.nullable(), joinedTerm: z.string().nullable(), firstSeenAt: IsoDateTime.nullable(),
   removal: MemberRemoval.nullable(), past: PastRemoval.nullable(), potentialAlum: MemberAlum.nullable(), accounts: z.array(MemberAccount),
-  officer: PersonOfficer.nullable(),
+  /** Their active accounts. */
+  officers: z.array(PersonOfficer),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
 });

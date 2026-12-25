@@ -10,7 +10,7 @@ const drawer = (page: Page) => page.locator('#member-detail[open]');
 for (const theme of THEMES) {
   test(`A member's profile: facts, figures and one timeline by term · ${theme}`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await profiles(page, { 'm-maya': maya({ officer: { id: 'user-x', name: 'Maya Seed', title: 'Treasurer' } }) });
+    await profiles(page, { 'm-maya': maya({ officers: [{ id: 'user-x', name: 'Maya Seed', title: 'Treasurer' }] }) });
     await devLogin(page, 'officer');
     await page.goto('/members/m-maya');
     await expect(page.getByRole('heading', { level: 1, name: 'Maya Seed' })).toBeFocused();
@@ -189,6 +189,27 @@ test('Delete from the profile: the page says so, and the address has no profile 
   await page.locator('[data-record-back]').click();
   await settle(page);
   await expect(page).toHaveURL(/\/members$/);
+});
+
+test('A member with two officer accounts has both, and their old addresses lead to the member', async ({ page }) => {
+  const account = (id: string, title: string) => ({ id, name: 'Maya Seed', title, subteams: [], email: `${id}@uw.example`, memberId: 'm-maya' });
+  const officers = [account('user-x', 'Treasurer'), account('user-y', 'Events desk')];
+  await directory(page, [person('m-maya', 'Maya')], { officers });
+  await profiles(page, { 'm-maya': maya({ officers }) });
+  await devLogin(page, 'officer');
+  await page.goto('/members');
+  await expect(page.locator('[data-officer-badge]')).toHaveText('Officer · 2, 2 accounts');
+  await page.goto('/members?person=user-y');
+  await expect(page).toHaveURL(/person=m-maya$/);
+  for (const [title, id] of [['Treasurer', 'user-x'], ['Events desk', 'user-y']]) await expect(drawer(page).getByRole('link', { name: `Officer profile: ${title}` })).toHaveAttribute('href', `/officers?person=${id}`);
+  expect(await overflow(page)).toEqual([]);
+  await page.goto('/members/user-y');
+  await expect(page).toHaveURL(/\/members\/m-maya$/);
+  await expect(page.locator('[data-profile-chips]')).toHaveText('MemberOfficer · 2, 2 accounts');
+  await expect(page.getByRole('button', { name: /^About/ })).toContainText('2 officer accounts');
+  await openFold(page.locator('.profile'), /^About/);
+  for (const [title, id] of [['Treasurer', 'user-x'], ['Events desk', 'user-y']]) await expect(page.getByRole('link', { name: `Maya Seed, ${title}` })).toHaveAttribute('href', `/officers?person=${id}`);
+  expect(await overflow(page)).toEqual([]);
 });
 
 test('An officer with no profile: a list that fails to load can be tried again', async ({ page }) => {

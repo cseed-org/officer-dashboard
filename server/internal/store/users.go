@@ -269,7 +269,7 @@ const FormerOfficer = "A former officer"
 
 // FormerOfficers finds which of these accounts an event must not name as a host. Removing or
 // deleting a member turns their account off and keeps its name, so a host whose account is off is
-// named only while one of its addresses is a current member's (Analytics has the same rule).
+// named only while they are a current member (MatchOfficer; Analytics has the same rule).
 func (q *Queries) FormerOfficers(ctx context.Context, users []User) (map[string]bool, error) {
 	out := map[string]bool{}
 	if !slices.ContainsFunc(users, func(u User) bool { return !u.Active }) {
@@ -280,9 +280,7 @@ func (q *Queries) FormerOfficers(ctx context.Context, users []User) (map[string]
 		return nil, err
 	}
 	for _, u := range users {
-		out[u.ID] = !u.Active && !slices.ContainsFunc([]*string{u.SchoolEmail, u.PersonalEmail, u.Email}, func(e *string) bool {
-			return e != nil && members[Fold(strings.TrimSpace(*e))].PersonID != ""
-		})
+		out[u.ID] = !u.Active && MatchOfficer(u, func(e string) string { return members[e].PersonID }).MemberID == ""
 	}
 	return out, nil
 }

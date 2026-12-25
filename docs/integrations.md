@@ -43,6 +43,13 @@ Every guest is a member or an **attendee** (a non-member with their own event hi
 A guest whose name isn't the member's stays an attendee when the address is also a removed member's who can still
 come back, or when Delete left that guest behind because the address was shared.
 
+**Which member an officer is** follows from the same addresses, and one rule gives the answer to the directory,
+profiles, event hosts and Analytics (`server/internal/store/officer_match.go`, and the view `officer_member`
+for SQL). When the account's emails, on a record or confirmed, are all one member's, the officer is that member.
+When they are different members', the officer is neither until somebody corrects an email. One member can have
+several accounts. What Remove and Delete turn off doesn't follow this rule but the emails on the member's own
+record ([removing members](api.md#removing-and-deleting-members)).
+
 What happens when addresses change, checked after every member sync and edit:
 
 - An attendee's email becomes a member's: their visits move to the member and the attendee is deleted

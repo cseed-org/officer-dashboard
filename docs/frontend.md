@@ -288,7 +288,8 @@ menu sheet and have no handle.
 Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`) and *Former officers*
 (deactivated accounts; `/api/officers` returns those only to **Edit officers**). Members (`/members`) also
 lists officers without a member record, first and paged together with the members, and badges the member
-rows of current officers. Display only: no member record is written.
+rows of current officers, with their number when one member has several accounts. An officer whose emails
+name two different members keeps a line of their own. Display only: no member record is written.
 
 **External Contacts** (`/contacts`) has Everyone, Speakers, Mentors and Club support tabs, speaking-history
 and topic filters, and an editable "Has spoken for CSEED before" checkbox.

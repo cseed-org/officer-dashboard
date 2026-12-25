@@ -38,7 +38,7 @@ type PersonProfileDTO struct {
 	Past          *PastRemovalDTO    `json:"past"`
 	PotentialAlum *MemberAlumDTO     `json:"potentialAlum"`
 	Accounts      []MemberAccountDTO `json:"accounts"`
-	Officer       *PersonOfficerDTO  `json:"officer"`
+	Officers      []PersonOfficerDTO `json:"officers"`
 	Figures       PersonFiguresDTO   `json:"figures"`
 	Emails        []PersonEmailDTO   `json:"emails"`
 	Events        []PersonEventDTO   `json:"events"`
@@ -185,18 +185,24 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 	if err != nil {
 		return nil, err
 	}
+	confirmed := []string{}
 	for _, o := range others {
 		d := PersonEmailDTO{Email: o.Email, Source: "luma"}
 		if o.ConfirmedAt != nil {
 			at := isoMs(*o.ConfirmedAt)
 			d.Source, d.ConfirmedAt = "confirmed", &at
+			confirmed = append(confirmed, store.Fold(o.Email))
 			if d.ConfirmedBy, err = userName(ctx, q, o.ConfirmedBy); err != nil {
 				return nil, err
 			}
 		}
 		out.Emails = append(out.Emails, d)
 	}
-	if out.Officer, err = personOfficer(ctx, q, p.ID, known); err != nil {
+	var theirs []string // while they are a member, the match alone says
+	if kept != nil {
+		theirs = slices.Concat(kept, confirmed)
+	}
+	if out.Officers, err = c.personOfficers(ctx, q, p.ID, theirs); err != nil {
 		return nil, err
 	}
 	merges, err := q.PersonMerges(ctx, p.ID)
@@ -230,7 +236,7 @@ func (c *Ctx) pastProfile(ctx context.Context, q *store.Queries, st store.Member
 	if f.Name == nil {
 		return nil, store.ErrNotFound
 	}
-	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
+	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Officers: []PersonOfficerDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
 		Past: &PastRemovalDTO{PersonID: st.PersonID, Name: f.Name, RemovedAt: isoMs(st.RemovedAt), UndoEndedAt: isoMs(st.UndoUntil), PotentialAlum: f.PotentialAlumAt != nil}}
 	if out.PotentialAlum, err = alumDTO(ctx, q, f); err != nil {
 		return nil, err
@@ -249,7 +255,7 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 	if out.Name == "" {
 		out.Name = a.Email
 	}
-	if out.Officer, err = personOfficer(ctx, q, a.ID, []string{store.Fold(a.Email)}); err != nil {
+	if out.Officers, err = c.personOfficers(ctx, q, "", []string{store.Fold(a.Email)}); err != nil {
 		return nil, err
 	}
 	if err := c.personHistory(ctx, q, out, personAttendee, "", nil); err != nil || len(out.Events) == 0 {
@@ -260,20 +266,6 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 		seen = isoMs(first.UnixMilli())
 	}
 	return out, nil
-}
-
-// personOfficer is the active officer account with one of these emails, unless another member has
-// the email too.
-func personOfficer(ctx context.Context, q *store.Queries, id string, emails []string) (*PersonOfficerDTO, error) {
-	accounts, err := linkedAccounts(ctx, q, id, emails)
-	if err != nil {
-		return nil, err
-	}
-	i := slices.IndexFunc(accounts, func(a linkedAccount) bool { return !a.shared })
-	if i < 0 {
-		return nil, nil
-	}
-	return &PersonOfficerDTO{accounts[i].ID, accounts[i].Name, accounts[i].Title}, nil
 }
 
 // personHistory fills in the timeline and the figures.
