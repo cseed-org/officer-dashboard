@@ -2127,6 +2127,24 @@ export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()}
 /** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. emailsShared: emails this edit added that another member's record has too, with that member's name. */
 export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative(),emailsShared:z.array(z.object({email:z.string(),member:z.string()}))});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
+/** Why two member records may be one person, the strongest first. `uw_email`: one UW address, in any case, or one NetID at uw.edu, u.washington.edu or washington.edu. `email`: another address on both. `name`: the same first and last name. `preferred_name`: the same only with a name one of them goes by. */
+export const DuplicateReason = z.enum(['uw_email', 'email', 'name', 'preferred_name']);
+export type DuplicateReason = z.infer<typeof DuplicateReason>;
+/** `email`: the shared address as this record has it, or else their first one. */
+export const DuplicatePerson = z.object({ id: MemberId, name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), joinDate: z.string() });
+/** Two member records that may be one person; the one that joined first comes first. `field`: where both have the shared address, when it is the same place. `fingerprint` stands for what is shown here; an answer sends it back. */
+export const DuplicatePair = z.object({ reason: DuplicateReason, field: z.enum(['uw', 'cs', 'personal']).nullable(), people: z.array(DuplicatePerson).length(2), fingerprint: z.string() });
+export type DuplicatePair = z.infer<typeof DuplicatePair>;
+export const DuplicatesQuery = z.object({ limit: QueryInt.min(1).max(100).default(10), offset: QueryInt.min(0).max(1_000_000).default(0) });
+/** GET /api/people/duplicates — the pairs that wait for an officer, the strongest reason first. `crowded`: a name or an address on too many records, so its pairs aren't listed. */
+export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), total: z.number().int(), limit: z.number().int(), offset: z.number().int(), crowded: z.array(z.object({ reason: DuplicateReason, value: z.string(), members: z.number().int() })) });
+export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
+/** POST /api/people/duplicates/dismiss — these two are not the same person. The pair comes back only for a stronger reason. 409 when the pair isn't on the list any more, or changed since `fingerprint`. */
+export const DuplicateDismissRequest = z.object({ personIds: z.array(MemberId.max(500)).length(2), fingerprint: z.string().min(1).max(64) });
+/** `answerId` is this answer, for its Undo. */
+export const DuplicateDismissedResponse = z.object({ answerId: Id });
+/** POST /api/people/duplicates/undo — takes back that one answer; an earlier one about the pair stands. 409 when it was undone already, or the pair was answered again since. */
+export const DuplicateUndoRequest = z.object({ answerId: z.string().min(1).max(64) });
 /** A dashboard account of someone on a profile. */
 export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable() });
 /** `uw`, `cs`, `personal`: from the member record. `confirmed`: an officer said a guest with it is them. `luma`: from an event registration. */
@@ -2661,6 +2679,9 @@ export const ENDPOINTS = {
   analyticsEvents: { method: 'GET', path: '/api/analytics/events', auth: 'officer', query: AnalyticsQuery, response: AnalyticsEventsResponse },
   analyticsPeople: { method: 'GET', path: '/api/analytics/people', auth: 'officer', query: AnalyticsPeopleQuery, response: AnalyticsPeopleResponse },
   peopleReviews: { method: 'GET', path: '/api/people/reviews', auth: 'officer', response: PeopleReviewsResponse },
+  duplicatesList: { method: 'GET', path: '/api/people/duplicates', auth: 'officer', query: DuplicatesQuery, response: DuplicatesResponse },
+  duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: DuplicateDismissedResponse },
+  duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo', auth: 'edit_officers', body: DuplicateUndoRequest, response: OkResponse },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
   personProfile: { method: 'GET', path: '/api/people/:id', auth: 'officer', response: PersonProfile },
   mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo', auth: 'edit_officers', response: MergeUndoneResponse },

@@ -47,6 +47,14 @@ export async function fakeD1(port: number) {
       db.prepare(`INSERT INTO People(person_id, uw_email, first_name, last_name, join_date, agreed_to_membership_agreement) VALUES(?,?,?,?,'2026-01-02',1)`).run(id, email, first, last);
       db.prepare(`INSERT INTO Membership_submissions VALUES(?,?,'{}','2026-01-02')`).run(`s-${id}`, id);
     },
+    /** Adds or changes a record: any columns of People. */
+    save(id: string, columns: Record<string, string | null>) {
+      const all = Object.entries({ first_name: 'Made', last_name: 'Up', join_date: '2026-01-02', ...columns });
+      db.prepare(
+        `INSERT INTO People(person_id, agreed_to_membership_agreement, ${all.map(([c]) => c).join(', ')}) VALUES(?, 1, ${all.map(() => '?').join(', ')})
+         ON CONFLICT(person_id) DO UPDATE SET ${Object.keys(columns).map((c) => `${c} = excluded.${c}`).join(', ')}`,
+      ).run(id, ...all.map(([, v]) => v));
+    },
     /** Gives a person another email, in a table of its own. */
     contact: (id: string, email: string) => void db.prepare(`INSERT INTO Alt_contacts VALUES(?,?)`).run(email, id),
     contacts: (id: string) => db.prepare(`SELECT contact FROM Alt_contacts WHERE person_id = ? ORDER BY contact`).all(id).map((r) => String(r.contact)),

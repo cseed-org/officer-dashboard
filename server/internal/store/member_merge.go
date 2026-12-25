@@ -10,7 +10,7 @@ import (
 	"officerdashboard/internal/cloudflare"
 )
 
-// Member merges (migration 0064): two D1 records of one person made one. internal/cfsync/merge.go
+// Member merges (migration 0065): two D1 records of one person made one. internal/cfsync/merge.go
 // has the rules; these are only the reads and writes.
 
 // Merge states. Merging and Undoing are saved before D1 is called and stay until D1 is shown to

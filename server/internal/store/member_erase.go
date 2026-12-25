@@ -78,22 +78,22 @@ type ErasePlan struct {
 	// Emails are all the emails it looked under, and those on the rows it erases.
 	Emails []string
 
-	t                   MemberTrace
-	names               map[string]bool     // their names
-	members             map[string][]string // every other current member's, with their ids
-	own, strange        map[string]bool
-	claimed             map[string]bool // emails with another current member's name under them
-	refused             map[string]bool // emails an officer said aren't theirs: "Not them", or an Undo of "It's them"
-	known               map[string]bool // every email that is or was theirs: the ones looked under
-	holders             map[string][]EmailHolder
-	apart               map[[2]string]bool // email and name of guests an earlier Delete set apart (guests_apart)
-	rows                []*plannedRow
-	shared              []*guestRow // other people's rows that keep one of their old addresses
-	surveys             []eventEmail
-	luma                []plannedLuma
-	hosts               []plannedHost
-	files               []plannedFile
-	reviews, audit, ids []string // ids: the Luma guest ids to remember
+	t                          MemberTrace
+	names                      map[string]bool     // their names
+	members                    map[string][]string // every other current member's, with their ids
+	own, strange               map[string]bool
+	claimed                    map[string]bool // emails with another current member's name under them
+	refused                    map[string]bool // emails an officer said aren't theirs: "Not them", or an Undo of "It's them"
+	known                      map[string]bool // every email that is or was theirs: the ones looked under
+	holders                    map[string][]EmailHolder
+	apart                      map[[2]string]bool // email and name of guests an earlier Delete set apart (guests_apart)
+	rows                       []*plannedRow
+	shared                     []*guestRow // other people's rows that keep one of their old addresses
+	surveys                    []eventEmail
+	luma                       []plannedLuma
+	hosts                      []plannedHost
+	files                      []plannedFile
+	reviews, audit, pairs, ids []string // ids: the Luma guest ids to remember
 }
 
 type plannedRow struct {

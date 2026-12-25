@@ -180,11 +180,11 @@ jobs:
         # A renamed or moved control would otherwise drop its stop without a sound. Same app as
         # above: on its loopback the many sign-ins here are not rate limited.
         run: docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/tour.spec.ts --project=desktop
-      - name: Member Delete and a person's profile against a stand-in for Cloudflare D1
+      - name: Member Delete, possible duplicates and a person's profile against a stand-in for Cloudflare D1
         run: |
           docker compose -p ci-e2e -f compose.dev.yaml stop web
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app
-          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-profile-d1.spec.ts --workers=1
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts --workers=1
       - name: Logs on failure
         if: failure()
         run: docker compose -p ci-e2e -f compose.dev.yaml logs --tail 100

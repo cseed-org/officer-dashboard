@@ -1,0 +1,7 @@
+@layer components {
+/* Needs review → Possible duplicates: the two records under what they share, and the pages. */
+.dup-people {display:grid;gap:2px;margin:4px 0 0;padding:0;list-style:none;font-size:var(--fs-12);color:var(--muted);}
+/* The message about an answer: .toast, without what a browser gives a popover. */
+.answer-said {inset:auto 24px 24px auto;margin:0;color:var(--text);font-size:var(--fs-14);font-weight:400;}
+.dup-pages {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:8px 0;}
+}
