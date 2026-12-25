@@ -788,7 +788,7 @@ class UpdateTests(unittest.TestCase):
         message, = self.alerts
         self.assertIn('before stopping the application', message)
         self.assertIn('/data/.update-before.db', message)
-        self.assertIn('diagnostic("' + UNOWNED + '")', (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8'))
+        self.assertIn('diagnostic("' + UNOWNED + '")', (ROOT / 'server/cmd/dashboard-backup/checkpoint.go').read_text(encoding='utf-8'))
 
     def test_tool_that_trusts_any_checkpoint_is_not_used(self):
         # Both images save a checkpoint safely, but only one refuses to remove a copy that this
@@ -867,9 +867,8 @@ class UpdateTests(unittest.TestCase):
     def test_release_image_carries_the_update_tool_label(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
         self.assertIn('LABEL officerdashboard.update-tool="1"\n', dockerfile[dockerfile.index(' AS runtime\n'):])
-        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
-        self.assertIn('const updateToolVersion = "1"', tool)
-        self.assertIn('case "sink-check":', tool)
+        self.assertIn('const updateToolVersion = "1"', (ROOT / 'server/cmd/dashboard-backup/checkpoint.go').read_text(encoding='utf-8'))
+        self.assertIn('case "sink-check":', (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8'))
         self.assertEqual((update.UPDATE_TOOL, update.UPDATE_TOOL_VERSION), ('officerdashboard.update-tool', '1'))
 
     def test_update_that_saved_no_checkpoint_removes_none(self):
@@ -1244,7 +1243,7 @@ class UpdateTests(unittest.TestCase):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
         runtime = dockerfile[dockerfile.index(' AS runtime\n'):]
         self.assertIn('LABEL ' + update.SAFE_CHECKPOINT + '="' + update.CHECKPOINT_VERSION + '"\n', runtime)
-        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        tool = (ROOT / 'server/cmd/dashboard-backup/checkpoint.go').read_text(encoding='utf-8')
         self.assertIn('const checkpointVersion = "' + update.CHECKPOINT_VERSION + '"', tool)
 
     def lose_power(self, at):

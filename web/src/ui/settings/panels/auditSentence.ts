@@ -173,6 +173,8 @@ const SENTENCES: Record<string, Sentence> = {
   'member.merge_undo_unconfirmed': 'asked to undo a merge of two member records, and Cloudflare has not confirmed it',
   'member.duplicate_dismissed': 'said that two member records are different people',
   'member.duplicate_dismissal_undone': 'took back that two member records are different people',
+  'member.officer_pair_dismissed': 'said that an officer and a member are different people',
+  'member.officer_pair_dismissal_undone': 'took back that an officer and a member are different people',
   'member.officer_linked': 'linked an officer account to a member record',
   'member.officer_unlinked': 'unlinked an officer account from a member record',
   'member.potential_alum_marked': 'marked a member as a potential alum',

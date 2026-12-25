@@ -335,6 +335,24 @@ func TestAnUndoThatFindsNoNewerRegistrationRestoresTheLink(t *testing.T) {
 	e.wantLinked("synced", "user-ava", "m-priya")
 }
 
+// The number in the dialogs is what the profile gains: neither has drafts or events without a date.
+func TestHostedEventsAreThoseTheProfileLists(t *testing.T) {
+	t.Parallel()
+	e, who := matchEnv(t, plainLink)
+	e.linkOfficer("u-1", "m-1")
+	for what, c := range map[string]struct {
+		change string
+		want   int
+	}{"dated": {"status='published'", 1}, "a draft": {"status='draft'", 0}, "without a date": {"status='published',starts_at=NULL,ends_at=NULL,tentative_from='2026-01-05',tentative_to='2026-01-06'", 0}} {
+		e.exec(`UPDATE events SET starts_at='2026-01-05T18:00:00Z'`)
+		e.exec(`UPDATE events SET ` + c.change)
+		n := e.mustOK(e.get(linksPath+"/current?userId=u-1", who)).num("hostedEvents")
+		if listed := len(e.mustOK(e.get("/api/people/m-1", who)).list("events")); int(n) != c.want || listed != c.want {
+			t.Errorf("%s: counts %v, the profile lists %d, want %d", what, n, listed, c.want)
+		}
+	}
+}
+
 // Whatever state a link is in, whoever may end it finds its revision, and ends it.
 func TestEveryLinkCanBeEnded(t *testing.T) {
 	t.Parallel()
@@ -479,6 +497,7 @@ func TestAgentsAndServicesDoNotLink(t *testing.T) {
 		method, path string
 		body         any
 	}{
+		{"GET", linksPath, nil},
 		{"GET", linksPath + "/current?userId=user-priya", nil},
 		{"GET", linksPath + "/preview?userId=user-priya&memberId=m-1", nil},
 		{"POST", linksPath, linkBody("user-priya", "m-1", seen)},

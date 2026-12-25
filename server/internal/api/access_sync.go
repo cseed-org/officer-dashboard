@@ -600,9 +600,10 @@ func inviteWanted(i *store.Invite, now int64) bool {
 // SetAccessSync attaches the worker (main builds it only when the sync is configured).
 func (s *Server) SetAccessSync(a *accesssync.Service) { s.cfg.AccessSync = a }
 
-// StartAccessSync starts the worker; without one it does nothing.
+// StartAccessSync runs the worker until ctx ends; without one it does nothing.
+// WaitBackgroundFor waits for it.
 func (s *Server) StartAccessSync(ctx context.Context) {
 	if s.cfg.AccessSync != nil {
-		s.cfg.AccessSync.Start(ctx)
+		s.bg.Go(func() { s.cfg.AccessSync.Run(ctx) })
 	}
 }

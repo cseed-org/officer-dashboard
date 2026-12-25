@@ -41,6 +41,7 @@ export const NOTES = {
   duplicateDismissUndo: 'browser only',
   duplicatesList: 'browser only',
   officerLink: 'browser only; owner for an owner\'s account',
+  officerLinksList: 'browser only',
   officerLinkCurrent: 'browser only; owner for an owner\'s account',
   officerLinkPreview: 'browser only; owner for an owner\'s account',
   officerUnlink: 'browser only; owner for an owner\'s account',

@@ -1,0 +1,248 @@
+//go:build linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"officerdashboard/internal/backupcadence"
+	"officerdashboard/internal/drivebackup"
+)
+
+const chunkSize = 1900000
+
+type snapshot struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	CreatedAt string `json:"created_at"`
+	SHA256    string `json:"sha256"`
+	Size      int64  `json:"size"`
+	Chunks    int    `json:"chunks"`
+}
+
+type usage struct {
+	Bytes      int64 `json:"bytes"`
+	Writes     int   `json:"writes"`
+	Uploads    int   `json:"uploads"`
+	ByteLimit  int64 `json:"byte_limit"`
+	WriteLimit int   `json:"write_limit"`
+}
+
+type sink struct {
+	origin string
+	client *http.Client
+}
+
+func newSink() (*sink, error) {
+	origin := strings.TrimRight(setting("BACKUP_SINK_URL"), "/")
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "host.docker.internal"))) { //nolint:staticcheck // moved as it was from main.go
+		return nil, diagnostic("sink requires HTTPS")
+	}
+	if setting("BACKUP_BEARER_SECRET") == "" {
+		return nil, diagnostic("missing backup bearer")
+	}
+	return &sink{origin, &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+func (s *sink) request(path, method string, body any, result any) error {
+	return s.requestContext(operationContext, path, method, body, result)
+}
+
+func (s *sink) requestContext(ctx context.Context, path, method string, body any, result any) error {
+	var data []byte
+	if b, ok := body.([]byte); ok {
+		data = b
+	} else if body != nil {
+		var err error
+		data, err = json.Marshal(body)
+		if err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.origin+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+setting("BACKUP_BEARER_SECRET"))
+	req.Header.Set("CF-Access-Client-Id", setting("BACKUP_ACCESS_CLIENT_ID"))
+	req.Header.Set("CF-Access-Client-Secret", setting("BACKUP_ACCESS_CLIENT_SECRET"))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return diagnostic("backup sink request failed; check network and sink configuration")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return statusError(resp.StatusCode)
+	}
+	if target, ok := result.(*[]byte); ok {
+		*target, err = io.ReadAll(io.LimitReader(resp.Body, chunkSize+1))
+		if len(*target) > chunkSize {
+			return diagnostic("oversize downloaded chunk")
+		}
+		return err
+	}
+	if result != nil {
+		return json.NewDecoder(io.LimitReader(resp.Body, 100000)).Decode(result)
+	}
+	return nil
+}
+
+// statusError is a sink answer outside 2xx.
+type statusError int
+
+func (e statusError) Error() string { return fmt.Sprintf("backup sink returned status %d", int(e)) }
+
+func (s *sink) list() ([]snapshot, error) {
+	var result []snapshot
+	err := s.request("/snapshots", "GET", nil, &result)
+	return result, err
+}
+
+// checkSink reports whether the sink would take a backup now, for scripts/update to ask while
+// production still runs. It only reads: pruning and the size of the snapshot are left to the
+// backup itself.
+func checkSink() error {
+	s, err := newSink()
+	if err != nil {
+		return err
+	}
+	var u usage
+	if err = s.request("/usage", "GET", nil, &u); err != nil {
+		return err
+	}
+	// 120 writes is what upload reserves for the smallest snapshot.
+	if u.Uploads >= 200 || u.Writes+120 > u.WriteLimit {
+		return diagnostic("daily backup budget exhausted")
+	}
+	return nil
+}
+
+func (s *sink) download(m snapshot, path string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".dashboard-download-*")
+	if err != nil {
+		return err
+	}
+	temporary := f.Name()
+	defer os.Remove(temporary)
+	hash := sha256.New()
+	var total int64
+	for n := 0; n < m.Chunks; n++ {
+		var body []byte
+		err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "GET", nil, &body)
+		if err != nil {
+			break
+		}
+		var size int
+		size, err = io.MultiWriter(f, hash).Write(body)
+		total += int64(size)
+		if err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err == nil && (total != m.Size || hex.EncodeToString(hash.Sum(nil)) != m.SHA256) {
+		err = diagnostic("ciphertext checksum mismatch")
+	}
+	if err != nil {
+		return err
+	}
+	// A hard link publishes the verified inode atomically without replacing a destination.
+	return os.Link(temporary, path)
+}
+
+func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, error) {
+	sha, size, err := drivebackup.Digest(path)
+	if err != nil {
+		return snapshot{}, err
+	}
+	if size < 1 || size > 13*chunkSize {
+		return snapshot{}, diagnostic("snapshot exceeds 24.7 MB; upload skipped")
+	}
+	chunks := int((size + chunkSize - 1) / chunkSize)
+	allocation := 2 * ((size+4095)/4096*4096 + int64(chunks)*8192 + 16384)
+	var u usage
+	prune := map[string]int64{"hourly": 48, "reserve": allocation}
+	history := int64(46) // 30 daily, 12 monthly recovery points and four membership exports
+	if schedule.Mode != backupcadence.D1Daily {
+		history += 48
+	} else {
+		prune["hourly_max_age_hours"] = 48
+	}
+	if err = s.request("/prune", "POST", prune, nil); err != nil {
+		return snapshot{}, err
+	}
+	if err = s.request("/usage", "GET", nil, &u); err != nil {
+		return snapshot{}, err
+	}
+	if schedule.Mode != backupcadence.D1Daily && (u.Bytes+allocation > 350000000 || allocation*history > 450000000) {
+		notifyFor("host.backup.pressure", "Backup storage pressure: falling back to 24 hourly snapshots")
+		prune["hourly"] = 24
+		if err = s.request("/prune", "POST", prune, &u); err != nil {
+			return snapshot{}, err
+		}
+	}
+	writes := 100 + 20*chunks
+	if u.Bytes+allocation >= 350000000 || u.Writes+writes+50000 >= 70000 {
+		notifyFor("host.backup.budget", "Backup usage reached 70% of a free-tier limit")
+	}
+	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
+		return snapshot{}, backupBlocked
+	}
+	id := make([]byte, 16)
+	if _, err = rand.Read(id); err != nil {
+		return snapshot{}, err
+	}
+	m := snapshot{ID: hex.EncodeToString(id), Kind: kind, SHA256: sha, Size: size, Chunks: chunks}
+	if err = s.request("/snapshots", "POST", m, nil); err != nil {
+		return m, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return m, err
+	}
+	defer f.Close()
+	for n := 0; n < chunks; n++ {
+		data, readErr := io.ReadAll(io.LimitReader(f, chunkSize))
+		if readErr != nil {
+			return m, readErr
+		}
+		if err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "PUT", data, nil); err != nil {
+			return m, err
+		}
+	}
+	var committed snapshot
+	if err = s.request("/snapshots/"+m.ID+"/commit", "POST", nil, &committed); err != nil {
+		return m, err
+	}
+	if committed.SHA256 != sha {
+		return m, diagnostic("remote checksum mismatch")
+	}
+	verify := path + ".verify"
+	defer os.Remove(verify)
+	return m, s.download(m, verify)
+}

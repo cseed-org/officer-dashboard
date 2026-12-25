@@ -1,0 +1,14 @@
+@layer components {
+/* Linking an officer to their member record: the two of them side by side, and what it does. */
+.link-body {display:grid;gap:16px;padding-bottom:16px;}
+.link-body :is(p,ul) {margin:0;}
+.link-body > .btn {justify-self:start;}
+.link-who {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none;}
+.link-who > li {display:grid;align-content:start;justify-items:start;gap:2px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-card);font-size:var(--fs-13);overflow-wrap:anywhere;}
+.link-who .people-chip {margin-bottom:4px;}
+.link-who .muted {font-size:var(--fs-12);}
+
+@media (max-width:767px) {
+  .link-who {grid-template-columns:minmax(0,1fr);}
+}
+}

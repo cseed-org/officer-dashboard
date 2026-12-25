@@ -107,7 +107,7 @@ const TOOLS = {
   contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.' },
 
   // ── members ──
-  membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed'], description: 'Search club members (the D1 mirror).' },
+  membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed', 'rows'], description: 'Search club members (the D1 mirror).' },
   memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
   personProfile: { name: 'get_person', title: 'Get person', hint: 'read', description: "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails." },
   memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
