@@ -22,7 +22,7 @@ var ErrRejected = errors.New("Cloudflare rejected the operation")
 
 // ErrUnreadable means Cloudflare answered with something that can't be read, however often it is
 // asked: too much of it, or rows that aren't what they should be.
-var ErrUnreadable = errors.New("Cloudflare's answer can't be read")
+var ErrUnreadable = errors.New("the answer from Cloudflare can't be read")
 
 // mostAnswer bounds an answer's size.
 const mostAnswer = 16 << 20
