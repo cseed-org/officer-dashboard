@@ -20,7 +20,7 @@ func (q *Queries) planAudit(ctx context.Context, p *ErasePlan) (err error) {
 	   AND (`+names("a.before_json,'$.memberId'")+` OR `+names("a.after_json,'$.memberId'")+`
 	    OR EXISTS (SELECT 1 FROM json_tree(json_array(json(a.before_json), json(a.after_json))) t WHERE t.type = 'text' AND lower(trim(t.value)) IN (SELECT value FROM json_each(?2))))
 	  OR a.action LIKE 'member.merge%' AND a.entity_type = 'member' AND (`+names("a.after_json,'$.kept'")+` OR `+names("a.after_json,'$.extra'")+`)) ORDER BY a.created_at, a.id`,
-		p.t.PersonID, jsonList(theirs), p.t.Merged.Since, jsonList(p.t.Merged.IDs))
+		p.t.PersonID, jsonList(theirs), p.t.Merged.Blank, jsonList(p.t.Merged.Erased()))
 	return err
 }
 

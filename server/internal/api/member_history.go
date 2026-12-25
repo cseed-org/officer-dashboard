@@ -149,6 +149,7 @@ func (a attendance) plan(ctx context.Context, q *store.Queries, undo memberUndo)
 // deleteList is a plan as the officer sees it. The fingerprint stands for the list they approved:
 // Delete erases that and nothing else. It is never stored.
 type deleteList struct {
+	Merged      []mergedRecordDTO   `json:"merged"`
 	Erased      []erasedVisitDTO    `json:"erased"`
 	Kept        []AttendanceKeptDTO `json:"kept"`
 	Fingerprint string              `json:"fingerprint"`
@@ -158,8 +159,23 @@ func keptOf(k store.KeptVisits) AttendanceKeptDTO {
 	return AttendanceKeptDTO{k.Email, append([]string{}, k.Names...), k.Rows, k.Reason}
 }
 
-func listOf(plan *store.ErasePlan) (deleteList, error) {
-	l := deleteList{Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
+// mergedRecordDTO is another record that Delete covers, because it was merged into the member's. Name
+// is null once it is erased, and for one merged into an earlier registration of the same ID.
+type mergedRecordDTO struct {
+	ID   string  `json:"id"`
+	Name *string `json:"name"`
+}
+
+func listOf(plan *store.ErasePlan, merged store.MergedRecords) (deleteList, error) {
+	l := deleteList{Merged: []mergedRecordDTO{}, Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
+	for _, id := range merged.Erased() {
+		d := mergedRecordDTO{ID: id}
+		if i := slices.IndexFunc(merged.People, func(p cloudflare.Person) bool { return p.ID == id }); i >= 0 {
+			name := memberName(merged.People[i])
+			d.Name = &name
+		}
+		l.Merged = append(l.Merged, d)
+	}
 	for _, v := range plan.Visits {
 		l.Erased = append(l.Erased, erasedVisitDTO{v.EventID, v.EventName, v.StartsAt, v.Kind, append([]string{}, v.Names...), append([]string{}, v.Emails...), v.OtherName})
 	}
@@ -188,7 +204,7 @@ func (a attendance) approved(ctx context.Context, q *store.Queries, undo memberU
 	if err != nil {
 		return nil, err
 	}
-	l, err := listOf(plan)
+	l, err := listOf(plan, a.trace.Merged)
 	if err == nil && l.Fingerprint != fingerprint {
 		err = errListChanged
 	}
@@ -278,7 +294,7 @@ func (c *Ctx) memberDeletePreview() error {
 	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
 		plan, err := history.plan(ctx, q, undo)
 		if err == nil {
-			list, err = listOf(plan)
+			list, err = listOf(plan, t.merged)
 		}
 		return err
 	}); err != nil {

@@ -317,7 +317,7 @@ func (q *Queries) UndoDismissal(ctx context.Context, id string) (a, b, reason st
 func (q *Queries) PlanDuplicateAnswers(ctx context.Context, p *ErasePlan) error {
 	return iter(q.q.QueryContext(ctx, `SELECT id, entity_id IS ?1 FROM audit_log WHERE action IN ('member.duplicate_dismissed','member.duplicate_dismissal_undone')
  AND after_json IS NOT NULL AND ((entity_id IS ?1 OR json_extract(after_json,'$.otherId') = ?1) AND created_at >= ?2
-  OR entity_id IN (SELECT value FROM json_each(?3)) OR json_extract(after_json,'$.otherId') IN (SELECT value FROM json_each(?3))) ORDER BY created_at, id`, p.t.PersonID, p.t.Merged.Since, jsonList(p.t.Merged.IDs))).each(func(rows *sql.Rows) error {
+  OR entity_id IN (SELECT value FROM json_each(?3)) OR json_extract(after_json,'$.otherId') IN (SELECT value FROM json_each(?3))) ORDER BY created_at, id`, p.t.PersonID, p.t.Merged.Blank, jsonList(p.t.Merged.Erased()))).each(func(rows *sql.Rows) error {
 		var id string
 		var own bool
 		if err := rows.Scan(&id, &own); err != nil {

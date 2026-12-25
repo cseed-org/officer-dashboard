@@ -418,7 +418,7 @@ func (q *Queries) DeleteMemberFlag(ctx context.Context, personID string) error {
 // of other people that the deletion's own entry names (alsoBlanked), leaving who did what to which
 // id and when. The schema allows it only once a 'member.deleted' entry for that member is in the
 // log (migration 0059); every other audit update still fails.
-// Entries under their ID from before since are another person's (MergedRecords.Since).
+// Entries under their ID from before since are another person's (MergedRecords.Blank).
 func (q *Queries) ScrubMemberAudit(ctx context.Context, personID string, since int64) (int, error) {
 	return q.execCount(ctx, `UPDATE audit_log SET before_json=NULL,after_json=NULL
  WHERE action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL) AND (entity_type='member' AND entity_id=?1 AND created_at>=?2

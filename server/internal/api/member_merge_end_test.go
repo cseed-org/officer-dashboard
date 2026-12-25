@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -176,14 +177,17 @@ func TestMergedIDRegisteredAgain(t *testing.T) {
 		l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('` + id + `','` + uw + `','Wren','Else','2026-12-01',1)`)
 	}
 	again(extraID, "wren@uw.example")
-	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "registered again") // before a sync
-	syncMembers(t, l.testEnv)
-	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "registered again")
+	// Before a sync and after it; nothing says to undo or to delete somebody.
+	for range 2 {
+		l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "on you can remove them instead")
+		l.refusedWith(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()), "It can't be undone while")
+		syncMembers(t, l.testEnv)
+	}
 	wren := map[string]any{"confirmName": "Wren Else"}
 	l.refusedWith(l.deleteMember(extraID, wren, l.owner()), "had this ID before")
 	l.refusedWith(l.post("/api/members/"+extraID+"/remove", map[string]any{}, l.owner()), "had this ID before")
 	l.later(30)
-	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "registered again")
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), ". You can remove them instead")
 	// The new one can go, with what is theirs and nothing else.
 	l.exec(`INSERT INTO audit_log(id,action,entity_type,entity_id,before_json,created_at) VALUES('x-new','member.updated','member','m-vale','{"last_name":"Else"}',?)`, l.clock.UnixMilli())
 	if got := string(l.mustOK(l.get("/api/members/"+extraID+"/delete-preview", l.owner())).Raw); strings.Contains(got, "vale") {
@@ -210,20 +214,109 @@ func TestMergeKeptIDRegisteredAgain(t *testing.T) {
 	t.Parallel()
 	l := lateLab(t)
 	l.d1.exec(`UPDATE People SET join_date='2026-12-05' WHERE person_id='m-rowan'`)
-	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "registered again")
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "Run a sync")
 	syncMembers(t, l.testEnv)
 	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "had this ID before")
+	l.exec(`DELETE FROM member_emails`) // so only the old record knows the address of u-vale
 	l.later(30)
-	l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
-	if n := l.count(`audit_log WHERE action='member.deleted'`); n != 1 {
-		t.Errorf("%d members were deleted", n)
+	if got := l.scalar(`SELECT trace_json FROM merged_members`); got != any("{}") {
+		t.Errorf("names and addresses that nobody needs: %v", got)
 	}
-	if l.scalar(`SELECT before_json IS NULL FROM audit_log WHERE id='x-old'`) != int64(0) {
-		t.Error("the log of the merged record went with somebody else")
+	list := l.mustOK(l.get("/api/members/"+keptID+"/delete-preview", l.owner()))
+	if list.str("merged", 0, "id") != extraID || list.at("merged", 0, "name") != nil {
+		t.Errorf("the list doesn't name the other ID: %s", list.Raw)
+	}
+	l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
+	if n := l.count(`audit_log WHERE action='member.deleted'`); n != 2 {
+		t.Errorf("%d IDs were deleted", n)
+	}
+	if n := l.count(`merged_members`) + l.count(`audit_log WHERE id='x-old' AND before_json IS NOT NULL`); n != 0 {
+		t.Errorf("%d things of the merged record are left", n)
+	}
+	if l.scalar(`SELECT active FROM users WHERE id='u-vale'`) != int64(1) {
+		t.Error("an account was found by an address of the old record")
 	}
 }
 
-// A third member whom a saved copy points at can't be deleted while that copy may be needed.
+// The kept member left the membership database: nobody can press Delete for them.
+func TestMergeForgetsWhoLeft(t *testing.T) {
+	t.Parallel()
+	l := lateLab(t)
+	l.later(30)
+	if got := fmt.Sprint(l.scalar(`SELECT trace_json FROM merged_members`)); !strings.Contains(got, "vale@cs.example") {
+		t.Fatalf("a member still has %s", got)
+	}
+	l.d1.exec(`DELETE FROM Membership_submissions WHERE person_id='m-rowan'`)
+	l.d1.exec(`DELETE FROM Alt_contacts`)
+	l.d1.exec(`DELETE FROM People WHERE person_id='m-rowan'`)
+	syncMembers(t, l.testEnv)
+	l.srv.MemberUpkeep(t.Context())
+	if got := l.scalar(`SELECT trace_json FROM merged_members`); got != any("{}") {
+		t.Errorf("still kept: %v", got)
+	}
+}
+
+// What the dialogs say about accounts and records is what Remove and Delete do.
+func TestMergedMemberInTheDialogs(t *testing.T) {
+	t.Parallel()
+	l := lateLab(t)
+	detail := l.mustOK(l.get("/api/members/"+keptID, l.owner()))
+	if len(detail.list("accounts")) != 1 {
+		t.Errorf("accounts: %s", detail.Raw)
+	}
+	list := l.mustOK(l.get("/api/members/"+keptID+"/delete-preview", l.owner()))
+	if len(list.list("merged")) != 1 || list.str("merged", 0, "id") != extraID || list.str("merged", 0, "name") != "Rowan Vale" {
+		t.Errorf("the list: %s", list.Raw)
+	}
+	// Another list from before the merge isn't approval for both.
+	e := newMergeLab(t, mergeKinds[0])
+	seen := e.preview(keptID).str("fingerprint")
+	if err := e.merge(); err != nil {
+		t.Fatal(err)
+	}
+	e.refusedWith(e.approve(keptID, rowanVale, seen, e.owner()), "Check the new list")
+}
+
+// An address that was taken off the member since the merge finds nobody's account.
+func TestMergedAddressTakenOff(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, mergeKinds[0])
+	l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,email,personal_email) VALUES('u-other','d-other','Someone Else','officer',0,1,'other@desk.example','rowan@home.example')`)
+	if err := l.merge(); err != nil {
+		t.Fatal(err)
+	}
+	l.mustOK(l.do("PATCH", "/api/members/"+keptID, map[string]any{"personal_email": nil, "auditNote": "not theirs"}, l.owner()))
+	l.later(30)
+	l.mustOK(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()))
+	if l.scalar(`SELECT active FROM users WHERE id='u-other'`) != int64(1) {
+		t.Error("somebody else's account was turned off")
+	}
+}
+
+// The merged record's ID was given to somebody else, whose record was merged into a third member.
+func TestMergedIDOfTwoPeople(t *testing.T) {
+	t.Parallel()
+	l := lateLab(t)
+	l.exec(`INSERT INTO merged_members SELECT 'm-vale','2026-12-01',person_id,join_date,'op-x',9999999999999,'{}' FROM members_mirror WHERE person_id='m-plain'`)
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "merged into somebody else")
+	l.later(30)
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), ". You can remove them instead")
+	if l.scalar(`SELECT before_json IS NULL FROM audit_log WHERE id='x-old'`) != int64(0) {
+		t.Error("the log lost something")
+	}
+	l.mustOK(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()))
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "when the 30 days of this removal are over")
+	l.later(30)
+	// Now nothing private is kept of the first one, and the third member can go with that ID.
+	name := map[string]any{"confirmName": l.scalar(`SELECT first_name||' '||last_name FROM members_mirror WHERE person_id='m-plain'`)}
+	l.mustOK(l.deleteMember("m-plain", name, l.owner()))
+	l.mustOK(l.deleteMember(keptID, map[string]any{"confirmName": keptID}, l.owner()))
+	if n := l.count(`merged_members`); n != 0 {
+		t.Errorf("%d old IDs are left", n)
+	}
+}
+
+// A third member whom a saved copy points at can't be removed or deleted while that copy may be needed.
 func TestMergeNeedsAThirdMember(t *testing.T) {
 	t.Parallel()
 	l := newMergeLab(t, mergeKinds[0])
@@ -234,6 +327,10 @@ func TestMergeNeedsAThirdMember(t *testing.T) {
 	}
 	name := map[string]any{"confirmName": l.scalar(`SELECT first_name||' '||last_name FROM members_mirror WHERE person_id='m-plain'`)}
 	l.refusedWith(l.deleteMember("m-plain", name, l.owner()), "Undo that merge first")
+	l.refusedWith(l.post("/api/members/m-plain/remove", map[string]any{}, l.owner()), "Undo that merge first")
+	l.exec(`UPDATE member_merges SET state='merging'`)
+	l.refusedWith(l.post("/api/members/m-plain/remove", map[string]any{}, l.owner()), "isn't finished")
+	l.exec(`UPDATE member_merges SET state='merged'`)
 	l.later(30)
 	l.mustOK(l.deleteMember("m-plain", name, l.owner()))
 }
@@ -286,6 +383,32 @@ func TestMergeSettlingTakesTurns(t *testing.T) {
 		if got := tries(); got != want {
 			t.Fatalf("looks %s, want %s", got, want)
 		}
+	}
+}
+
+// "Sync now" has less time: a look takes a third of what is left, and one that wasn't made counts
+// for nothing.
+func TestMergeSettlingFitsAShortSync(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, mergeKinds[0])
+	l.lostAnswer(func() {})
+	for i := range 2 {
+		l.exec(`INSERT INTO member_merges SELECT 'copy-`+fmt.Sprint(i)+`',kept_id,extra_id,'merging',started_at+?,started_by,undo_until,plan_json,local_json,NULL,1,0,0,NULL,NULL FROM member_merges WHERE id NOT LIKE 'copy-%'`, i+1)
+	}
+	l.exec(`DELETE FROM member_merges WHERE id NOT LIKE 'copy-%'`)
+	l.on(func(w http.ResponseWriter, _ string, _ func()) bool {
+		time.Sleep(1500 * time.Millisecond)
+		refuseD1(w)
+		return true
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := l.svc().SettleMerges(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("%v, and the sync's own time: %v", err, ctx.Err())
+	}
+	l.heard()
+	if got := l.scalar(`SELECT group_concat(tries,' ') FROM (SELECT tries FROM member_merges ORDER BY id)`); got != any("1 0") {
+		t.Fatalf("looks %v", got)
 	}
 }
 

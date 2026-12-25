@@ -65,63 +65,82 @@ func (c *Ctx) readMerged(d1 *cloudflare.Client, t *memberTarget, remove bool) er
 	if err != nil {
 		return err
 	}
+	taken, err := c.mergedTaken(d1, *t)
+	if err != nil {
+		return err
+	}
+	unclear := len(taken)+len(t.merged.Shared) > 0
+	why, once := "someone is registered under that record's ID now", "nobody has that ID"
+	if len(taken) == 0 {
+		why, once = "the ID of that record was also that of a record merged into somebody else", "nothing is kept about that other member any more"
+	}
 	for _, m := range merges {
 		if !m.Names(id) || m.UndoUntil <= c.S.nowMs() {
 			continue
 		}
 		until := time.UnixMilli(m.UndoUntil).In(c.S.clubLocation(ctx, q)).Format("January 2, 3:04 PM")
 		switch {
-		case m.KeptID != id || !slices.Contains(slices.Concat(t.merged.IDs, t.merged.Reused), m.ExtraID):
+		case m.KeptID != id || !slices.Contains(slices.Concat(t.merged.IDs, t.merged.Reused, t.merged.Shared), m.ExtraID):
 			return conflict("Nothing was changed: another member had this ID before, and a merge of their records can still be undone until " + until + ". Try again after that.")
+		case !remove && unclear:
+			return conflict("Nothing was changed: another record was merged into this member, and " + why + ", so what is about whom isn't clear. From " + until + " on you can remove them instead, which erases that record's saved names and addresses 30 days later. Deleting works only once " + once + ".")
+		case remove && slices.Contains(taken, m.ExtraID):
+			return conflict("Nothing was changed: another record was merged into this member, and the 30 days to undo that aren't over. It can't be undone while someone is registered under that record's ID. You can remove this member from " + until + " on.")
 		case remove:
 			return conflict("Nothing was changed: two records were merged into this member, and that can still be undone until " + until + ". Undo the merge first, or remove them after that.")
 		}
 	}
-	if len(t.merged.IDs)+len(t.merged.Reused) == 0 {
+	if remove || !unclear {
 		return nil
 	}
-	return c.sameMerged(d1, *t, remove)
+	instead := " You can remove them instead, which erases that record's saved names and addresses 30 days later."
+	if t.state() == store.MemberRemoved {
+		instead = " That record's saved names and addresses are erased when the 30 days of this removal are over."
+	} else if t.gone() {
+		instead = " That record's saved names and addresses are erased already."
+	}
+	return conflict("Nothing was changed: another record was merged into this member, and " + why + ", so what is about whom isn't clear." + instead + " Deleting works only once " + once + ".")
 }
 
-// sameMerged asks D1 whether the IDs of a merged member are still theirs.
-func (c *Ctx) sameMerged(d1 *cloudflare.Client, t memberTarget, remove bool) error {
+// mergedTaken are the old IDs of the member's merged records that somebody else has now, in D1 too.
+// It refuses when the member's own ID is another registration there.
+func (c *Ctx) mergedTaken(d1 *cloudflare.Client, t memberTarget) ([]string, error) {
 	ctx, cancel := freshContext(c.Context(), memberEmailsTimeout)
 	defer cancel()
 	const unread = "Cloudflare D1 could not be read, so nothing was changed."
-	if !t.gone() {
+	old := slices.DeleteFunc(slices.Concat(t.merged.IDs, t.merged.Shared), func(id string) bool { return id == t.person.ID })
+	if !t.gone() && len(t.merged.IDs)+len(t.merged.Reused)+len(t.merged.Shared) > 0 {
 		live, err := d1.ReadMember(ctx, t.person.ID)
 		if err != nil {
-			return fail(502, "internal", unread+d1Reason(err))
+			return nil, fail(502, "internal", unread+d1Reason(err))
 		}
 		if live != nil {
-			if p, err := live.Member(); err != nil {
-				return err
-			} else if p.JoinDate != t.person.JoinDate {
-				return conflict("Nothing was changed: another record was merged into this member, and someone registered again under their ID since. The dashboard can't tell what is whose.")
+			p, err := live.Member()
+			switch {
+			case err != nil:
+				return nil, err
+			case p.JoinDate == t.person.JoinDate:
+			case t.state() == store.MemberRemoved:
+				return nil, conflict("Nothing was changed: another record was merged into this member, and someone registered again under their ID since. Try again when the 30 days of this removal are over.")
+			default:
+				return nil, conflict("Nothing was changed: another record was merged into this member, and their own record has another join date in Cloudflare now. Run a sync, then look at them again.")
 			}
 		}
 	}
-	if remove {
-		return nil
-	}
-	reused := len(t.merged.Reused) > 0
-	for _, old := range t.merged.IDs {
-		if old == t.person.ID || reused {
-			continue
-		}
-		live, err := d1.ReadMember(ctx, old)
+	taken := slices.Clone(t.merged.Reused)
+	for _, id := range old {
+		live, err := d1.ReadMember(ctx, id)
 		if err != nil {
-			return fail(502, "internal", unread+d1Reason(err))
+			return nil, fail(502, "internal", unread+d1Reason(err))
 		}
-		reused = live != nil
+		if live != nil {
+			taken = append(taken, id)
+		}
 	}
-	if reused {
-		return conflict("Nothing was changed: someone registered again under the ID of a record that was merged into this member, so what is about whom isn't clear. Delete that member first.")
-	}
-	return nil
+	return taken, nil
 }
 
-// neededForMerge refuses to delete a member that the saved copy of somebody else's merge points at:
+// neededForMerge refuses to take away a member that the saved copy of somebody else's merge points at:
 // the merge could never be undone without them.
 func (c *Ctx) neededForMerge(id string) error {
 	merges, err := c.S.db.Read().MemberMerges(c.Context())
@@ -139,6 +158,9 @@ func (c *Ctx) neededForMerge(id string) error {
 			return err
 		}
 		if a+b != "" {
+			if !m.Settled() {
+				return conflict("Nothing was changed: a merge of two other members, or its undo, isn't finished, and its saved copy points at this one. The dashboard checks it by itself; try again in 20 minutes.")
+			}
 			return conflict("Nothing was changed: the saved copy of two other members' merge points at this one, and that merge could never be undone without them. Undo that merge first, or try again when its 30 days are over.")
 		}
 	}
@@ -148,7 +170,7 @@ func (c *Ctx) neededForMerge(id string) error {
 // deleteMerged is the part of Delete about the records merged into the member: each old ID gets its
 // own entry, which lets the ones filed under it be blanked, and nothing is kept of the merges.
 func (c *Ctx) deleteMerged(ctx context.Context, w *store.Queries, t memberTarget, operation string) error {
-	for _, old := range t.merged.IDs {
+	for _, old := range t.merged.Erased() {
 		if old == t.person.ID {
 			continue
 		}
@@ -159,7 +181,7 @@ func (c *Ctx) deleteMerged(ctx context.Context, w *store.Queries, t memberTarget
 			return err
 		}
 	}
-	return w.ForgetMerged(ctx, t.person.ID, t.person.JoinDate)
+	return w.ForgetMerged(ctx, t.person.ID, t.person.JoinDate, t.merged)
 }
 
 // undoMayRun refuses to delete a member while an Undo of their removal that D1 never answered can

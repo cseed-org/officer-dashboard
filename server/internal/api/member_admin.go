@@ -200,6 +200,9 @@ func (c *Ctx) memberRemove() error {
 	if err := c.readMerged(d1, &t, true); err != nil {
 		return err
 	}
+	if err := c.neededForMerge(t.person.ID); err != nil {
+		return err
+	}
 	operation := auth.UUID()
 	got, err := c.takeFromD1(d1, t, "remove", operation, both)
 	if err != nil {
@@ -518,7 +521,7 @@ func (c *Ctx) memberDelete() error {
 		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, got.logged(map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "attendanceRowsKept": rowsLeft, "alsoBlanked": plan.AuditIDs(), "accounts": append([]memberUndoAccount{}, undo.Accounts...)})); err != nil {
 			return err
 		}
-		if _, err := w.ScrubMemberAudit(ctx, id, t.merged.Since); err != nil {
+		if _, err := w.ScrubMemberAudit(ctx, id, t.merged.Blank); err != nil {
 			return err
 		}
 		if err := c.deleteMerged(ctx, w, t, operation); err != nil {
@@ -760,8 +763,14 @@ func (c *Ctx) memberAdminDetail(ctx context.Context, q *store.Queries, t memberT
 			return nil, nil, nil, err
 		}
 		removal, accounts = &d, d.Accounts
-	} else if accounts, err = c.memberAccounts(ctx, q, t.person.ID, personEmails(t.person), memberUndo{}); err != nil {
-		return nil, nil, nil, err
+	} else {
+		merged, err := q.MergedRecords(ctx, t.person.ID, t.person.JoinDate)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if accounts, err = c.memberAccounts(ctx, q, t.person.ID, personEmails(append(merged.People, t.person)...), memberUndo{}); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	if !c.has(auth.Admin) {
 		return removal, nil, accounts, nil

@@ -22,7 +22,10 @@ func (s *Server) expireRemovedMembers(ctx context.Context) error {
 		if n, err = w.ExpireMemberMerges(ctx, s.nowMs()); err == nil && n > 0 {
 			s.log.Info("erased the saved copies of member merges", "count", n)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return w.ForgetTraces(ctx)
 	})
 }
 
