@@ -806,11 +806,10 @@ type transitionInput struct {
 func readTransition(r *validate.Reader) transitionInput {
 	to := r.Str("to", validate.S{Req: true, Enum: []string{"approved", "fulfilling", "fulfilled", "reimbursed", "closed", "cancelled"}})
 	t := transitionInput{To: to.V}
-	switch to.V {
-	case "fulfilled", "reimbursed":
+	if purchases.Settles(to.V) {
 		s := readSettlement(r)
 		t.Settle, t.Comment = &s, s.Comment
-	default:
+	} else {
 		t.Comment = r.Str("comment", validate.S{Trim: true, Max: 2000}).V
 	}
 	return t
@@ -865,24 +864,20 @@ func (c *Ctx) lifecycle(action string) error {
 		if err != nil {
 			return err
 		}
-		if action == "submit" && r.RequesterID != u.ID {
-			return forbidden("Only requester may submit")
-		}
 		now := c.S.nowMs()
-		if action == "approve" && r.RequesterID == u.ID {
-			return forbidden("You cannot approve your own request")
-		}
 		// Through /transition, "approved" only sends a request being bought back (the purchase
 		// fell through or a claim went stale); a decision on a submitted request is /approve.
 		if action == "transition" && in.To == "approved" && r.Status != "fulfilling" {
 			return fail(409, "invalid_transition", "Approve a submitted request with Approve")
 		}
-		if action == "transition" && in.To == "approved" && r.RequesterID == u.ID {
-			return forbidden("Another purchase approver must send your request back")
-		}
+		// canIn above refused anyone who can't approve; submitting doesn't ask.
+		move := decideMove(r, u, action != "submit", in.To, c.S.cfg.Tolerance)
 		decision := action == "approve" || action == "deny"
-		if (decision && r.Status != "submitted") || !purchases.CanTransition(r.Type, r.Status, in.To) {
-			return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", r.Status, in.To))
+		if move.Refusal == purchases.Allowed && decision && r.Status != "submitted" {
+			move.Refusal = purchases.NoSuchMove // sending a request back is not a decision
+		}
+		if err := moveRefused(move.Refusal, action, r.Status, in.To); err != nil {
+			return err
 		}
 		if decision {
 			var comment *string
@@ -899,11 +894,8 @@ func (c *Ctx) lifecycle(action string) error {
 				}
 			}
 		}
-		if paysOut(in.To) && r.RequesterID == u.ID {
-			return forbidden("Another purchase approver must settle or close your request")
-		}
 		if in.Settle != nil {
-			if ceiling := settlementCeiling(u, r, c.S.cfg.Tolerance); ceiling != nil && in.Settle.ActualCents > *ceiling {
+			if ceiling := move.MaxCents; ceiling != nil && in.Settle.ActualCents > *ceiling {
 				return fail(409, "over_tolerance", fmt.Sprintf("Actual %s is over the approved %s plus tolerance (max %s). An owner must settle it.",
 					money.Format(in.Settle.ActualCents), money.Format(r.TotalCents), money.Format(*ceiling)))
 			}

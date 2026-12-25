@@ -13,7 +13,7 @@ server/
   internal/store       SQL and typed queries; embedded migrations 0000 onward; schema.sql, their result
   internal/auth        permissions, sign-in allowlist, safe redirects, Discord OAuth2 with PKCE
   internal/accounting  posting engine, journal validation, financial reports, CSV export
-  internal/purchases   request lifecycle, agent settlement tolerance
+  internal/purchases   request lifecycle, who may make each move, settlement ceiling
   internal/fiscal      fiscal years, monthly periods, Pacific dates
   internal/money       integer-cent parsing and formatting
   internal/analytics   People analytics, worked out from sets the store reads
