@@ -147,6 +147,26 @@ test('Undo brings back that pair, and not once somebody answered it again', asyn
   await expect(rows(page)).toHaveCount(3);
 });
 
+test('Undo pressed before the focus has moved on still brings the focus back to that pair', async ({ page }, info) => {
+  // Frames so slow that the list is read again, and Undo pressed, before the answer moves the focus.
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 400);
+  });
+  await devLoginOwner(page);
+  pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const rowan = 'Rowan Sampleton and Rowan Sampleton-Reyes';
+  await page.route('**/api/people/duplicates/undo', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue();
+  });
+  await not(page, rowan).press('Enter');
+  await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(toast(page)).toHaveText(`${rowan} are listed again.`);
+  await expect(not(page, rowan)).toBeFocused();
+});
+
 test('two officers answer the last pair: the second one is told, and keeps their place', async ({ page, context }, info) => {
   await devLoginOwner(page);
   const s = `${info.project.name}${Date.now().toString(36)}`;

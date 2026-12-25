@@ -37,11 +37,12 @@ export function useDuplicates(say: (said: Said) => void) {
   const [busy, setBusy] = useState<string[]>([]);
   const [answered, setAnswered] = useState<string[]>([]);
   /** The pair whose button had the focus, when the list is read again under it. */
-  const back = useRef<{ pair: DuplicatePair; at: number } | null>(null);
+  const back = useRef<{ pair: DuplicatePair; at: number; undone?: boolean } | null>(null);
   const focusBack = () => {
     const from = back.current;
     back.current = null;
-    if (!from || !nowhere()) return;
+    // After a fast Undo, the answer it takes back may just have moved the focus on in the list.
+    if (!from || !(nowhere() || (from.undone && list.current?.contains(document.activeElement)))) return;
     const items = data?.items ?? [];
     const same = items.find((p) => p.people.every((x) => from.pair.people.some((y) => x.id === y.id)));
     const next = same ?? items[Math.min(from.at, items.length - 1)];
@@ -73,7 +74,7 @@ export function useDuplicates(say: (said: Said) => void) {
       await api('duplicateDismissUndo', { body: { answerId } });
       setAnswered((a) => a.filter((x) => x !== pair.fingerprint));
       say({ text: `${names} are listed again.` });
-      back.current = { pair, at: 0 };
+      back.current = { pair, at: 0, undone: true };
       state.reload();
     });
   const notSame = (pair: DuplicatePair, names: string) =>
