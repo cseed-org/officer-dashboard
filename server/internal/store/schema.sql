@@ -757,6 +757,13 @@ CREATE TRIGGER period_no_reopen BEFORE UPDATE ON fiscal_periods
 WHEN (OLD.status = 'locked') OR (OLD.status = 'closed' AND (NEW.status <> 'locked' OR NEW.start_date <> OLD.start_date OR NEW.end_date <> OLD.end_date))
 BEGIN SELECT RAISE(ABORT, 'closed period cannot reopen or change dates'); END;
 
+CREATE TABLE former_officers (
+ user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ made_at INTEGER NOT NULL,
+ made_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+ team_ids TEXT NOT NULL CHECK(json_type(team_ids) = 'array')
+) WITHOUT ROWID;
+
 CREATE TABLE "fulfillment_jobs" (
 	`id` text PRIMARY KEY NOT NULL,
 	`request_id` text NOT NULL,

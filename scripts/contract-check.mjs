@@ -863,6 +863,19 @@ const activity = await call('officerActivity', { who: officer, params: { id: 'us
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
+// A former officer: off every team with the account off, until "Make officer again" gives them a team.
+const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true };
+await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
+await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
+const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
+must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
+must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
+await call('adminUserUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { active: true }, expect: 409 });
+await call('officerMakeAgain', { who: officer, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 403 });
+await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: [] }, expect: 400 });
+const madeAgain = (await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'] } })).json.officer;
+must(madeAgain.active && madeAgain.subteams.length === 2 && madeAgain.former === undefined, 'an officer again', madeAgain);
+await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 409 });
 await call('profileGet', { who: officer });
 await call('profilePut', { who: officer, body: { phone: '+1 206 555 0199', birthday: '04-21', pronouns: 'she/her' } });
 await call('profilePut', { who: officer, body: { phone: '1', birthday: '2004-04-21' }, expect: 400 });

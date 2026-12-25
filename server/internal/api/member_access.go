@@ -282,7 +282,8 @@ type restorable struct {
 }
 
 // restorableAccounts are the accounts Undo turns back on (those still off), after checking that
-// the caller may and that nobody else has taken their sign-in email since.
+// the caller may and that nobody else has taken their sign-in email since. A former officer's stays
+// off, without its ownership: only officerMakeAgain turns it on.
 func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo memberUndo) ([]restorable, error) {
 	out, owners := []restorable{}, 0
 	for _, a := range undo.Accounts {
@@ -293,7 +294,11 @@ func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo mem
 		if err != nil {
 			return nil, err
 		}
-		if u.Active {
+		former, err := q.IsFormerOfficer(ctx, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		if u.Active || former {
 			continue
 		}
 		if a.WasOwner {
@@ -378,6 +383,21 @@ func (c *Ctx) memberAccess(ctx context.Context, q *store.Queries, emails []strin
 		}
 	}
 	return out, nil
+}
+
+// formerKept says which accounts Undo leaves off, because they are a former officer's.
+func formerKept(ctx context.Context, q *store.Queries, accounts []MemberAccountDTO) (string, error) {
+	said := ""
+	for _, a := range accounts {
+		former, err := q.IsFormerOfficer(ctx, a.ID)
+		if err != nil {
+			return "", err
+		}
+		if former {
+			said += " " + a.Name + " is a former officer: Undo leaves that account off. Use “Make officer again” on the Officers page."
+		}
+	}
+	return said, nil
 }
 
 func (c *Ctx) revokedAccess(ctx context.Context, q *store.Queries, memberEmails []string, undo memberUndo, fresh bool) (MemberAccessDTO, error) {

@@ -1391,6 +1391,8 @@ export const AdminUser = CurrentUser.extend({
   /** The sign-in email: schoolEmail, or personalEmail when usePersonalEmail. Read-only. */
   accessEmail: z.string().nullable(),
   active: z.boolean(),
+  /** Made a former officer: only POST /api/officers/:id/make-officer turns the account on. Only in the list, never for an agent. */
+  former: z.boolean().optional(),
   lastLoginAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
 });
@@ -1762,6 +1764,8 @@ export const Officer = UserSummary.extend({
   signInUses: z.enum(['school', 'personal']).optional(),
   /** Their Cloudflare access state, under the same rule as accessEmail. */
   access: AccessState.optional(),
+  /** Someone made them a former officer: since when, who, and which of the teams they had still exist. Under the same rule as accessEmail; absent for an account that is only deactivated. */
+  former: z.object({ since: IsoDateTime, by: UserSummary.nullable(), subteams: z.array(Subteam) }).optional(),
 });
 export type Officer = z.infer<typeof Officer>;
 /**
@@ -1787,6 +1791,10 @@ export const OfficersResponse = z.object({ officers: z.array(Officer), subteams:
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
+/** POST /api/officers/:id/make-former — off every team, account off. The teams and account state the caller saw; 409 when they changed. */
+export const OfficerMakeFormerRequest = z.object({ subteamIds: z.array(Id).max(50), active: z.boolean() });
+/** POST /api/officers/:id/make-officer — account on, with these teams. 409 for anyone who isn't a former officer. */
+export const OfficerMakeAgainRequest = z.object({ subteamIds: SubteamIds });
 export const MyProfile = z.object({
   subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
@@ -2631,6 +2639,8 @@ export const ENDPOINTS = {
   officerDetail: { method: 'GET', path: '/api/officers/:id', auth: 'officer', response: OfficerResponse },
   officerActivity: { method: 'GET', path: '/api/officers/:id/activity', auth: 'officer', response: OfficerActivityResponse },
   officerUpdate: { method: 'PATCH', path: '/api/officers/:id', auth: 'edit_officers', body: OfficerUpdateRequest, response: OfficerResponse },
+  officerMakeFormer: { method: 'POST', path: '/api/officers/:id/make-former', auth: 'edit_officers', body: OfficerMakeFormerRequest, response: OfficerResponse },
+  officerMakeAgain: { method: 'POST', path: '/api/officers/:id/make-officer', auth: 'edit_officers', body: OfficerMakeAgainRequest, response: OfficerResponse },
   profileGet: { method: 'GET', path: '/api/me/profile', auth: 'officer', response: ProfileResponse },
   profilePut: { method: 'PUT', path: '/api/me/profile', auth: 'officer', body: ProfileUpsertRequest, response: ProfileResponse },
   onboardingSave: { method: 'PUT', path: '/api/me/onboarding', auth: 'officer', body: OnboardingSaveRequest, response: OnboardingResponse },

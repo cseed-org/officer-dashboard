@@ -157,7 +157,11 @@ func (c *Ctx) memberRemovalDTO(ctx context.Context, q *store.Queries, p cloudfla
 	if d.Accounts, err = c.memberAccounts(ctx, q, p.ID, emails, undo); err != nil {
 		return d, err
 	}
-	d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh)
+	if d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh); err != nil {
+		return d, err
+	}
+	kept, err := formerKept(ctx, q, d.Accounts)
+	d.Access.Message += kept
 	return d, err
 }
 

@@ -11,7 +11,9 @@ import { errText } from './errors';
 /** What the Manage tab's fields hold for a person. */
 const manageValues = (o: Officer | null) => ({
   id: o?.id,
-  team: o?.subteams.map((t) => t.id) ?? [],
+  former: !!o?.former,
+  // A former officer is offered the teams they had.
+  team: (o?.former ?? o)?.subteams.map((t) => t.id) ?? [],
   title: o?.title ?? '',
   term: o?.startTerm ?? '',
   schoolEmail: o?.schoolEmail ?? '',
@@ -38,7 +40,7 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
   useEffect(() => {
     const now = manageValues(o);
     const edits = (v: typeof typed) => Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== base[k as keyof typeof v]));
-    setTyped((v) => (base.id !== now.id ? now : { ...now, ...edits(v), team: [...new Set([...now.team, ...v.team])].filter((id) => !base.team.includes(id) || (now.team.includes(id) && v.team.includes(id))) }));
+    setTyped((v) => (base.id !== now.id || base.former !== now.former ? now : { ...now, ...edits(v), team: [...new Set([...now.team, ...v.team])].filter((id) => !base.team.includes(id) || (now.team.includes(id) && v.team.includes(id))) }));
     setBase(now);
   }, [o]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
@@ -139,6 +141,13 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
   const termChanged = term.trim() !== base.term.trim();
   const roleChanged = teamsChanged || titleChanged || termChanged;
   const dirty = base.id === o?.id && (roleChanged || emailsChanged);
+  /** The title and start term alone, before someone whose last team was unticked becomes a former officer. */
+  const saveBeforeFormer = async () => {
+    if (o && (titleChanged || termChanged)) {
+      await api('officerUpdate', { params: { id: o.id }, body: { ...(titleChanged ? { title: title.trim() || null } : {}), ...(termChanged ? { startTerm: term.trim() || null } : {}) } });
+      setBase((b) => ({ ...b, title, term }));
+    }
+  };
   const saveTeam = async () => {
     if (!o) return;
     setBusy(true);
@@ -155,6 +164,6 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
     }
   };
 
-  return { typed, type, busy, note, accessNote, roleChanged, emailsChanged, dirty, saveTeam, saveAccess, confirmAccess, restoreAccess };
+  return { typed, type, busy, note, accessNote, roleChanged, emailsChanged, dirty, saveTeam, saveBeforeFormer, saveAccess, confirmAccess, restoreAccess };
 }
 export type OfficerEdit = ReturnType<typeof useOfficerEdit>;

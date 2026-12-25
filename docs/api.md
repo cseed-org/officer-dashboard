@@ -222,6 +222,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/officers/:id` | officer |  | `OfficerResponse` |  |
 | PATCH | `/api/officers/:id` | `edit_officers` | `OfficerUpdateRequest` | `OfficerResponse` | an owner target needs an owner |
 | GET | `/api/officers/:id/activity` | officer |  | `OfficerActivityResponse` |  |
+| POST | `/api/officers/:id/make-former` | `edit_officers` | `OfficerMakeFormerRequest` | `OfficerResponse` | also `deactivate_accounts`; an owner target needs an owner; browser only |
+| POST | `/api/officers/:id/make-officer` | `edit_officers` | `OfficerMakeAgainRequest` | `OfficerResponse` | also `deactivate_accounts`; browser only |
 | POST | `/api/org-setup/complete` | `manage_connections` |  | `OrgSetupCompleteResponse` |  |
 | GET | `/api/org-setup/progress` | `manage_connections` |  | `OrgSetupProgress` |  |
 | PUT | `/api/org-setup/progress` | `manage_connections` | `OrgSetupProgressPut` | `OrgSetupProgress` | `done` needs an owner |
@@ -584,11 +586,35 @@ to `/login`. When the session cannot be deleted, the answer is a 500 and the coo
   holds. `subteamLocked` says whether they may change them.
 - `startTerm` is filled in on the first save. Only `edit_officers` changes it, with
   `PATCH /api/officers/:id`.
-- `GET /api/officers` lists active officers; `edit_officers` also sees deactivated accounts and `phone`,
+- `GET /api/officers` lists active officers; `edit_officers` also sees accounts that are off and `phone`,
   which is redacted from the audit log. Every officer sees the school and personal email of people with a
   profile. Birthday (month and day) is visible to every officer.
 - `GET /api/officers/:id/activity` returns `stats` (`eventsHosted`, `openDesign`, `openPurchases`) and up to
   8 recent `items`. Drafts are never included. A former officer is a 404 for officers.
+
+### Former officers
+
+An officer always has a team, so taking the last one away makes them a **former officer**. That is a status of
+its own, not only an account that is off: `Officer.former` says since when, who did it and which of the teams
+they had still exist (for `edit_officers`, in the browser). An account that is only deactivated keeps its teams
+and has no `former`.
+
+- `POST /api/officers/:id/make-former {subteamIds, active}` takes the person off every team, on an unfinished
+  invite too, and turns the account off as deactivating does: sessions, agents, service tokens and ownership
+  end. `subteamIds` and `active` are what the caller saw; 409 when they changed since. It works without a
+  profile and on an account that is already off. Nobody can do it to themselves, and the last owner is refused
+  (409 both).
+- `POST /api/officers/:id/make-officer {subteamIds}` turns the account on with the teams chosen now. The caller
+  must hold the permissions of each (403), and the person needs a school email (400) that is nobody else's
+  sign-in email (409). Ownership, agents and tokens don't come back.
+- Both need `edit_officers` and `deactivate_accounts`, and an owner for an owner's account. Agents are refused.
+- **Nothing else brings them back.** For a former officer, `active: true` on `/api/admin/users`, a change of
+  teams on `/api/officers` or `/api/invites`, and a new invite are 409. The Undo of a member's removal leaves
+  the account off and doesn't make them an owner again; the removal's `access.message` says so.
+- Design requests, purchases and event history stay theirs; nothing is reassigned. No Discord message is sent
+  about the teams. Calendar invitations through a team, the person or everyone stop. One typed in as an email
+  address stays: remove it from the meeting by hand.
+- Deleting a team still moves its people to another team, and makes nobody a former officer.
 
 ### Sign-in emails
 

@@ -46,6 +46,8 @@ const SENTENCES: Record<string, Sentence> = {
     return `changed ${whose}`;
   },
   'officer.updated': (a) => `changed ${a.name ? `${a.name}’s` : 'an officer’s'} details`,
+  'officer.made_former': (a) => `made ${a.or('an officer')} a former officer`,
+  'officer.made_again': (a) => `made ${a.or('a former officer')} an officer again`,
   'owner.added': (a) => `made ${a.or('an officer')} a co-owner`,
   'owner.removed': (a) => `removed ${a.or('an officer')} as an owner`,
   'owner.transferred': 'transferred ownership',

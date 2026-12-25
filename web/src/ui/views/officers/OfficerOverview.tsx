@@ -31,7 +31,7 @@ export function OfficerOverview({ officer: o, subteams, self, ownerLocked, ownPh
   return (
     <div class="stack" data-officer-profile={o.id}>
       {children}
-      {!o.profileComplete && <p class="notice">{o.onboarding === 'pending' ? `${o.name} is still going through setup.` : `${o.name} hasn’t filled in their profile yet.`}</p>}
+      {!o.profileComplete && !o.former && <p class="notice">{o.onboarding === 'pending' ? `${o.name} is still going through setup.` : `${o.name} hasn’t filled in their profile yet.`}</p>}
       <PersonSection title="Contact">
         <PersonFacts
           facts={[

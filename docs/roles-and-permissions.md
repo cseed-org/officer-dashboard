@@ -62,7 +62,7 @@ Plus event; Luma emails each of them.
 | --- | --- | --- |
 | `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke) and adding an officer directly |
 | `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync, and Remove, Undo and Delete, which also need **Deactivate accounts** when the member has an officer account); private officer contact details |
-| `deactivate_accounts` | Deactivate accounts | Deactivate and reactivate accounts |
+| `deactivate_accounts` | Deactivate accounts | Deactivate and reactivate accounts. With **Edit officers**: make someone a former officer, or an officer again |
 | `manage_teams` | Manage teams | Create, rename and remove teams |
 | `organization_settings` | Organization settings | Organization name, location and time zone, program tracks, the Launchpad schedule, and changing an event's host |
 | `approve_purchases` | Approve purchases | Approve, deny and settle purchase requests; budgets, fiscal periods, the chart of accounts and every finance report; other officers' purchase drafts and receipts |
@@ -124,6 +124,9 @@ person's very next request.
 
 - **Deactivation** ends all of the person's sessions (and revokes their service tokens): the next request
   answers 401 and the tab goes to sign-in.
+- **Former officers.** Making someone a former officer, by hand or by taking their last team away, does the same
+  and also removes their teams. Only **Make officer again** on the Officers page brings them back, with at least
+  one team ([rules](api.md#former-officers)).
 - **Owner, team and team-permission changes** keep the person signed in. Their open tab follows on its next
   API request, any 403, or when the tab regains focus: every signed-in response carries `X-Perm-Version`, a
   hash of the owner flag, the person's teams and every team's permissions, and when it no longer matches,
