@@ -125,6 +125,9 @@ func (c *Ctx) personProfile() error {
 			return err
 		}
 		to, err := q.MergedInto(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			to, err = q.MergedMember(ctx, id)
+		}
 		if err == nil {
 			out, err = c.memberProfile(ctx, q, to)
 		}

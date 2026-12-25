@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
@@ -25,12 +26,12 @@ func mergeMove(m store.MemberMerge, kept json.RawMessage, submissions []json.Raw
 	out.WasKept, errs[0] = personOf(m.Plan.First().Kept)
 	out.WasExtra, errs[1] = personOf(m.Plan.First().Extra)
 	out.Kept, errs[2] = personOf(kept)
-	for _, raw := range submissions {
-		var s cloudflare.Submission
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return out, err
-		}
-		out.Submissions = append(out.Submissions, s)
+	var err error
+	if out.Submissions, err = formsOf(submissions); err != nil {
+		return out, err
+	}
+	for i := range out.Submissions {
+		out.Submissions[i].PersonID = m.KeptID // a plan has them as they were
 	}
 	return out, errors.Join(errs[:]...)
 }
@@ -84,12 +85,63 @@ func movedCounts(l *store.MergeLocal) map[string]int {
 	return out
 }
 
-// notMoved is for a merge that D1 has and the dashboard couldn't follow. The next looks try again; a
+// moveBack is the dashboard's side of the undo, with these rows of D1.
+func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, extra json.RawMessage, forms []cloudflare.Submission) ([]store.MergeStay, error) {
+	if m.Moved == nil {
+		return nil, errors.New("the merge has no record of what it moved in the dashboard")
+	}
+	back := store.MergeBack{Submissions: forms, Moved: *m.Moved}
+	var errs [3]error
+	back.Merged, errs[0] = personOf(m.Plan.Last().Kept)
+	back.Kept, errs[1] = personOf(kept)
+	back.Extra, errs[2] = personOf(extra)
+	if err := errors.Join(errs[:]...); err != nil {
+		return nil, err
+	}
+	return q.MoveBack(ctx, back)
+}
+
+// tryBack is what the undo that is planned will leave with the kept member. It refuses as tryMove.
+func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (stays []store.MergeStay, err error) {
+	forms, err := formsOf(undo.Submissions)
+	if err != nil {
+		return nil, unplanned(err)
+	}
+	for i := range forms {
+		forms[i].PersonID = m.KeptID
+		if slices.Contains(undo.Last().ExtraOwns, forms[i].ID) {
+			forms[i].PersonID = m.ExtraID
+		}
+	}
+	err = q.Trial(ctx, func() (err error) {
+		stays, err = moveBack(ctx, q, m, undo.Last().Kept, undo.Last().Extra, forms)
+		return err
+	})
+	switch {
+	case errors.Is(err, store.ErrMergeEdited):
+		return nil, refuse("The potential alum mark was changed since the merge. Undo never overwrites that.")
+	case errors.Is(err, store.ErrMergeAffects):
+		return nil, refuse("The undo would change whose an email address, an event visit or an officer account is for somebody else, or put an officer's link in doubt. Nothing was changed.")
+	}
+	return stays, err
+}
+
+func formsOf(rows []json.RawMessage) ([]cloudflare.Submission, error) {
+	out := make([]cloudflare.Submission, len(rows))
+	for i, raw := range rows {
+		if err := json.Unmarshal(raw, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// notMoved is for a merge or undo that D1 has and the dashboard couldn't follow. The next looks try again; a
 // person is asked at once when somebody else would lose or gain something, or else after mergeTries.
 func (s *Service) notMoved(ctx context.Context, m store.MemberMerge, actor *string, why error) error {
 	s.logger().Error("the dashboard's side of a member merge failed", "merge", m.ID, "error", why)
-	if errors.Is(why, store.ErrMergeAffects) {
-		return s.stuck(ctx, m, actor, "D1 has the merge, and moving the dashboard's own records would change something of another member")
+	if errors.Is(why, store.ErrMergeAffects) || errors.Is(why, store.ErrMergeEdited) {
+		return s.stuck(ctx, m, actor, "D1 has it, and moving the dashboard's own records would change something of another member, or a later edit")
 	}
-	return s.waits(ctx, m, actor, false, fmt.Sprintf("D1 has the merge, and the dashboard's own records could not be moved, %d looks in a row", mergeTries))
+	return s.waits(ctx, m, actor, false, fmt.Sprintf("D1 has it, and the dashboard's own records could not be moved, %d looks in a row", mergeTries))
 }

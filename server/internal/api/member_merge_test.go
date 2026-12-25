@@ -512,7 +512,6 @@ func TestMergeLateStatementsNeverMatchAgain(t *testing.T) {
 		if l.d1.dump() != before {
 			t.Fatalf("a late merge ran again:\n%s", l.d1.dump())
 		}
-		syncMembers(t, l.testEnv) // the undo doesn't bring the extra member back here yet
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}

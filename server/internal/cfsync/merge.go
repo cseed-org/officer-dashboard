@@ -148,36 +148,60 @@ func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err err
 	return m.ID, s.drive(ctx, d1ctx, m, &r.By, true)
 }
 
-// UndoMerge puts both records back as they were, except for what changed since. The caller and the
-// errors are those of Merge.
-func (s *Service) UndoMerge(ctx context.Context, id, by string) error {
+// UndoLeaves is what an undo would leave with the kept member now, for the officer to see before
+// they confirm it. It changes nothing, and refuses what UndoMerge refuses. The caller holds the lock.
+func (s *Service) UndoLeaves(ctx context.Context, id string) (stays []store.MergeStay, err error) {
+	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
+	defer cancel()
+	m, undo, err := s.undoable(ctx, d1ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return stays, s.DB.Write(ctx, func(q *store.Queries) error {
+		stays, err = tryBack(ctx, q, m, undo)
+		return err
+	})
+}
+
+// undoable finds a merge that can be undone, and plans that.
+func (s *Service) undoable(ctx, d1ctx context.Context, id string) (m store.MemberMerge, undo cloudflare.MergePlan, err error) {
 	all, err := s.DB.Read().MemberMerges(ctx)
 	if err != nil {
-		return err
+		return m, undo, err
 	}
 	i := slices.IndexFunc(all, func(m store.MemberMerge) bool { return m.ID == id })
 	if i < 0 {
-		return store.ErrNotFound
+		return m, undo, store.ErrNotFound
 	}
-	m := all[i]
+	m = all[i]
 	switch {
 	case !m.Settled():
-		return refuse("The merge or its undo isn't finished yet.")
+		return m, undo, refuse("The merge or its undo isn't finished yet.")
 	case m.UndoUntil <= s.nowMs():
-		return refuse("The 30 days to undo this merge are over.")
+		return m, undo, refuse("The 30 days to undo this merge are over.")
 	}
 	if err := s.mergeable(ctx, s.DB.Read(), m.ID, m.KeptID, m.ExtraID); err != nil {
-		return err
+		return m, undo, err
 	}
+	undo, err = s.planUndo(d1ctx, m)
+	return m, undo, err
+}
+
+// UndoMerge puts both records back as they were, except for what changed since. The caller and the
+// errors are those of Merge.
+func (s *Service) UndoMerge(ctx context.Context, id, by string) error {
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
-	undo, err := s.planUndo(d1ctx, m)
+	m, undo, err := s.undoable(ctx, d1ctx, id)
 	if err != nil {
 		return err
 	}
 	m.State, m.Undo = store.MergeUndoing, &undo
 	err = s.DB.WriteDurable(ctx, func(q *store.Queries) error {
 		if err := s.mergeable(ctx, q, m.ID, m.KeptID, m.ExtraID); err != nil {
+			return err
+		}
+		if _, err := tryBack(ctx, q, m, undo); err != nil {
 			return err
 		}
 		if err := q.UpdateMemberMerge(ctx, &m); err != nil {
@@ -335,6 +359,16 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 	if now.Kept == nil {
 		return none, refuse("The membership database no longer has the kept record.")
 	}
+	// Another join date is another registration, unless the merge changed it: PlanUndo compares that.
+	live, err1 := personOf(now.Kept)
+	merged, err2 := personOf(m.Plan.Last().Kept)
+	was, err3 := personOf(m.Plan.First().Kept)
+	if err := errors.Join(err1, err2, err3); err != nil {
+		return none, unplanned(err)
+	}
+	if live.JoinDate != merged.JoinDate && merged.JoinDate == was.JoinDate {
+		return none, refuse("Someone has registered under the kept record's ID since. Undo never overwrites that.")
+	}
 	if now.Extra != nil {
 		return none, refuse("Someone has registered under the other record's ID since. Undo never overwrites that.")
 	}
@@ -485,8 +519,8 @@ func taken(err error) error {
 }
 
 // settle records that D1 holds the end of the plan (done) or its start. now is what D1 has. When a
-// merge is done, the dashboard's own rows move in the same transaction; when that fails nothing of it
-// is kept, and the merge waits as it was.
+// merge or undo is done, the dashboard's own rows move in the same transaction; when that fails
+// nothing of it is kept, and it waits as it was.
 func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflare.MergeView, actor *string, done, refused bool) error {
 	undo := m.State == store.MergeUndoing
 	action := "member.merged"
@@ -511,6 +545,17 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 	err := s.finish(ctx, func(ctx context.Context, q *store.Queries) error {
 		var err error
 		if done == undo { // both records are there again, or still
+			if undo {
+				forms, err := formsOf(now.Submissions)
+				if err != nil {
+					return err
+				}
+				stays, err := moveBack(ctx, q, m, now.Kept, now.Extra, forms)
+				if err != nil {
+					return err
+				}
+				about["stayed"] = len(stays)
+			}
 			err = q.DeleteMemberMerge(ctx, m)
 		} else {
 			m.State = store.MergeMerged
@@ -530,7 +575,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 	if err == nil && !done {
 		return &MergeNotMade{Refused: refused}
 	}
-	if err != nil && done && !undo && !errors.Is(err, store.ErrMergeTaken) {
+	if err != nil && done && !errors.Is(err, store.ErrMergeTaken) {
 		return errors.Join(err, s.notMoved(ctx, was, actor, err))
 	}
 	return taken(err)

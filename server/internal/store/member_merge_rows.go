@@ -110,30 +110,23 @@ func (q *Queries) mergeOwners(ctx context.Context, both string) (o mergeOwned, e
 	return o, err
 }
 
-// checkOwners compares that with before the move. What was either member's has to be the kept one's,
-// and nothing else may change, except that the kept member gets what was nobody's because both
-// records had it.
-func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) error {
-	is, err := q.mergeOwners(ctx, m.both())
+// checkOwners compares that with before a merge or its undo. fine says which changes of a thing's
+// member ("" for none) are only between the two members (both). gains, for a merge, is the member who
+// also gets what was nobody's because both records had it, if nobody else claims it in any way.
+func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, fine func(from, to string) bool, gains *string) error {
+	is, err := q.mergeOwners(ctx, both)
 	if err != nil {
 		return err
-	}
-	kept := func(id string) string {
-		if id == m.WasExtra.ID {
-			return m.Kept.ID
-		}
-		return id
 	}
 	gained := []string{}
 	for _, pair := range [][2]map[string]string{{was.emails, is.emails}, {was.officers, is.officers}} {
 		keys := maps.Clone(pair[0])
 		maps.Copy(keys, pair[1])
 		for key := range keys {
-			from, had := pair[0][key]
-			to, has := pair[1][key]
+			from, to := pair[0][key], pair[1][key]
 			switch {
-			case had == has && kept(from) == to:
-			case from != "" || to != m.Kept.ID:
+			case fine(from, to):
+			case from != "" || gains == nil || to != *gains:
 				return ErrMergeAffects
 			default:
 				gained = append(gained, key)
@@ -145,7 +138,7 @@ func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) 
 	}
 	if len(gained) > 0 {
 		// Also a claim that was too weak to count, and that of a member who was removed.
-		others, err := q.OtherEmailHolders(ctx, m.Kept.ID)
+		others, err := q.OtherEmailHolders(ctx, *gains)
 		if err != nil {
 			return err
 		}
