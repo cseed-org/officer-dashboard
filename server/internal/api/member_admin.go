@@ -499,7 +499,7 @@ func (c *Ctx) memberDelete() error {
 		if err := w.DeleteMemberStatus(ctx, id); err != nil {
 			return err
 		}
-		if err := w.DeleteMemberFlag(ctx, id); err != nil {
+		if err := w.ForgetMemberMarks(ctx, id); err != nil {
 			return err
 		}
 		// This entry first: the schema lets the older ones be blanked only once it is there. It is

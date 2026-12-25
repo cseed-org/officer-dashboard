@@ -62,6 +62,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/analytics/people", (*Ctx).analyticsPeople)
 	h("GET /api/people/reviews", (*Ctx).peopleReviews)
 	h("POST /api/people/reviews/{id}", (*Ctx).matchReviewDecide)
+	// Member records that may be one person (member_duplicates.go). Not MCP tools: a person decides.
+	h("GET /api/people/duplicates", (*Ctx).duplicatesList)
+	h("POST /api/people/duplicates/dismiss", (*Ctx).duplicateDismiss)
+	h("POST /api/people/duplicates/undo", (*Ctx).duplicateDismissUndo)
 	h("GET /api/people/{id}", (*Ctx).personProfile)
 	h("POST /api/people/merges/{id}/undo", (*Ctx).mergeUndo)
 	h("POST /api/people/holds/{id}", (*Ctx).eventHoldResolve)

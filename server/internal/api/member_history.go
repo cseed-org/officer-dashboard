@@ -141,7 +141,11 @@ func (a attendance) plan(ctx context.Context, q *store.Queries, undo memberUndo)
 			}
 		}
 	}
-	return q.PlanErase(ctx, t)
+	plan, err := q.PlanErase(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return plan, q.PlanDuplicateAnswers(ctx, plan)
 }
 
 // deleteList is a plan as the officer sees it. The fingerprint stands for the list they approved:
@@ -164,7 +168,11 @@ func listOf(plan *store.ErasePlan) (deleteList, error) {
 	for _, k := range plan.Kept {
 		l.Kept = append(l.Kept, keptOf(k))
 	}
-	raw, err := json.Marshal(l)
+	// The list doesn't show these answers, but they go too, so one given since makes it a new list.
+	raw, err := json.Marshal(struct {
+		deleteList
+		Answers []string `json:"answers,omitempty"`
+	}{l, plan.DuplicateAnswers()})
 	if err != nil {
 		return l, err
 	}

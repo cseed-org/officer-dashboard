@@ -40,6 +40,8 @@ POST /api/members/missing/restore
 GET /api/members/missing/delete-preview
 POST /api/members/missing/delete
 POST /api/people/merges/missing/undo
+POST /api/people/duplicates/dismiss
+POST /api/people/duplicates/undo
 GET /api/members/export
 POST /api/cloudflare/sync
 `},
