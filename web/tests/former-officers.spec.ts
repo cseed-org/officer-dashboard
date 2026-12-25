@@ -1,9 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answer, devLogin, question, settle } from './helpers';
+import { answer, devLogin, overflow, question, settle } from './helpers';
 
 /** Making someone a former officer, and an officer again, on the Manage tab and in Settings › Accounts. */
-test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'changes a seeded officer; one viewport is enough'));
-
 const MARCUS = '/api/officers/user-marcus';
 type Seen = { active: boolean; title: string | null; schoolEmail: string | null; subteams: { id: string }[]; former?: unknown };
 const marcus = async (page: Page) => (await (await page.request.get(MARCUS)).json()).officer as Seen;
@@ -39,13 +37,21 @@ test('unticking the last team offers a former officer, and Make officer again br
   await edit.locator('[data-make-former]').click();
   // The question names the counts, however fast the click was.
   await expect(question(page)).toContainText(/\d open (design request|purchase)|no open design requests or purchases/);
+  expect(await overflow(page)).toEqual([]);
   const said = await answer(page);
   expect(said).toContain('They leave Operations.');
   expect(said).toContain('connected agents and service tokens stop working');
 
   const section = page.locator('[data-former-officer]');
   await expect(section).toContainText('They were on Operations.');
-  await expect(edit).toHaveCount(0);
+  expect(said).toContain('An officer with the right permissions can bring them back with at least one team.');
+  // The typed title was neither saved nor lost.
+  expect(said).toContain('What you typed in the other fields isn’t saved with this.');
+  await expect(edit.getByRole('checkbox')).toHaveCount(0);
+  await expect(edit.getByLabel('Title')).toHaveValue('Treasurer 2026');
+  expect((await marcus(page)).title).toBe(before.title);
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit).toContainText('Saved ✓');
   await expect(profile(page).getByRole('button', { name: /activate officer/ })).toHaveCount(0);
   expect(await marcus(page)).toMatchObject({ active: false, title: 'Treasurer 2026', subteams: [] });
 
@@ -64,8 +70,8 @@ test('unticking the last team offers a former officer, and Make officer again br
   await expect(section.getByLabel('Operations', { exact: true })).toBeChecked();
   await section.locator('[data-make-again]').click();
   expect(await answer(page)).toContain('Ownership, connected agents and service tokens don’t come back.');
-  await expect(edit).toBeVisible();
   await expect(section).toHaveCount(0);
+  await expect(edit.getByLabel('Operations', { exact: true })).toBeChecked();
   const back = await marcus(page);
   expect(back).toMatchObject({ active: true, subteams: before.subteams });
   expect(back.former).toBeUndefined();

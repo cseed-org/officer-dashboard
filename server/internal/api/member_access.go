@@ -86,6 +86,9 @@ func keepBuilders(ctx context.Context, q *store.Queries, st *store.MemberStatus)
 type memberUndoAccount struct {
 	UserID   string `json:"userId"`
 	WasOwner bool   `json:"wasOwner"`
+	// LeftOff: they were made a former officer since, so Undo neither turns the account on nor
+	// gives ownership back (store.EndAccountUndo).
+	LeftOff bool `json:"leftOff,omitempty"`
 }
 
 func undoOf(st store.MemberStatus) (memberUndo, error) {
@@ -113,7 +116,7 @@ type MemberAccessDTO struct {
 // MemberAccountDTO is an officer account with one of a member's emails, named so the officer can
 // see whose it is before and after. State: "on" is turned off by Remove and Delete; "shared"
 // stays on, because another member record has the same email; "off" was turned off by this
-// removal. Access: it has Cloudflare access, which the Access sync ends once the account is off.
+// removal, and "left_off" too but its Undo leaves it off (a former officer's). Access: it has Cloudflare access, which the Access sync ends once the account is off.
 type MemberAccountDTO struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -126,6 +129,7 @@ const (
 	accountOn     = "on"
 	accountShared = "shared"
 	accountOff    = "off"
+	accountLeft   = "left_off"
 )
 
 // accountEmails are an officer account's emails, folded.
@@ -192,7 +196,9 @@ func (c *Ctx) memberAccounts(ctx context.Context, q *store.Queries, id string, e
 		if err != nil {
 			return nil, err
 		}
-		if !u.Active {
+		if !u.Active && a.LeftOff {
+			add(*u, accountLeft)
+		} else if !u.Active {
 			add(*u, accountOff)
 		}
 	}
@@ -282,8 +288,8 @@ type restorable struct {
 }
 
 // restorableAccounts are the accounts Undo turns back on (those still off), after checking that
-// the caller may and that nobody else has taken their sign-in email since. A former officer's stays
-// off, without its ownership: only officerMakeAgain turns it on.
+// the caller may and that nobody else has taken their sign-in email since. One whose person was
+// made a former officer since isn't among them.
 func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo memberUndo) ([]restorable, error) {
 	out, owners := []restorable{}, 0
 	for _, a := range undo.Accounts {
@@ -294,11 +300,7 @@ func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo mem
 		if err != nil {
 			return nil, err
 		}
-		former, err := q.IsFormerOfficer(ctx, u.ID)
-		if err != nil {
-			return nil, err
-		}
-		if u.Active || former {
+		if u.Active || a.LeftOff {
 			continue
 		}
 		if a.WasOwner {
@@ -318,30 +320,52 @@ func (c *Ctx) restorableAccounts(ctx context.Context, q *store.Queries, undo mem
 }
 
 // restoreMemberAccess undoes revokeMemberAccess. Sessions, agents and tokens stay ended: the
-// person signs in again.
-func (c *Ctx) restoreMemberAccess(ctx context.Context, w *store.Queries, undo memberUndo) error {
+// person signs in again. It returns the names of the accounts left off. What the removal may give
+// back is read again here: somebody can become a former officer while D1 answers.
+func (c *Ctx) restoreMemberAccess(ctx context.Context, w *store.Queries, personID string) ([]string, error) {
+	leftOff := []string{}
+	st, err := w.MemberStatus(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	undo, err := undoOf(st)
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := c.restorableAccounts(ctx, w, undo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range accounts {
 		if err := w.UpdateUser(ctx, r.user.ID, store.UserPatch{Active: store.Set(true)}, c.S.nowMs()); err != nil {
-			return err
+			return nil, err
 		}
 		if r.wasOwner {
 			if err := w.SetOwner(ctx, r.user.ID, true, c.S.nowMs()); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		after, err := w.UserByID(ctx, r.user.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := c.audit(ctx, w, "user.updated", "user", after.ID, userSnapshot(&r.user), userSnapshot(after)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	for _, a := range undo.Accounts {
+		if !a.LeftOff {
+			continue
+		}
+		u, err := w.UserByID(ctx, a.UserID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		if err == nil && !u.Active {
+			leftOff = append(leftOff, u.Name)
+		}
+	}
+	return leftOff, nil
 }
 
 // kickMemberAccess wakes the workers that act on a changed officer account.
@@ -385,19 +409,15 @@ func (c *Ctx) memberAccess(ctx context.Context, q *store.Queries, emails []strin
 	return out, nil
 }
 
-// formerKept says which accounts Undo leaves off, because they are a former officer's.
-func formerKept(ctx context.Context, q *store.Queries, accounts []MemberAccountDTO) (string, error) {
+// undoLeavesOff says which accounts Undo leaves off.
+func undoLeavesOff(accounts []MemberAccountDTO) string {
 	said := ""
 	for _, a := range accounts {
-		former, err := q.IsFormerOfficer(ctx, a.ID)
-		if err != nil {
-			return "", err
-		}
-		if former {
-			said += " " + a.Name + " is a former officer: Undo leaves that account off. Use “Make officer again” on the Officers page."
+		if a.State == accountLeft {
+			said += " Undo leaves " + a.Name + "’s officer account off, because they were made a former officer since. The Officers page can turn it on."
 		}
 	}
-	return said, nil
+	return said
 }
 
 func (c *Ctx) revokedAccess(ctx context.Context, q *store.Queries, memberEmails []string, undo memberUndo, fresh bool) (MemberAccessDTO, error) {

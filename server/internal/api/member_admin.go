@@ -157,11 +157,8 @@ func (c *Ctx) memberRemovalDTO(ctx context.Context, q *store.Queries, p cloudfla
 	if d.Accounts, err = c.memberAccounts(ctx, q, p.ID, emails, undo); err != nil {
 		return d, err
 	}
-	if d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh); err != nil {
-		return d, err
-	}
-	kept, err := formerKept(ctx, q, d.Accounts)
-	d.Access.Message += kept
+	d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh)
+	d.Access.Message += undoLeavesOff(d.Accounts)
 	return d, err
 }
 
@@ -322,6 +319,7 @@ func (c *Ctx) memberRestore() error {
 	}
 	// The directory shows what D1 has now, which can be newer than the saved copy.
 	person, err := live.Member()
+	var leftOff []string
 	if err == nil {
 		err = c.S.db.Write(ctx, func(w *store.Queries) error {
 			if err := w.SaveMember(ctx, person); err != nil {
@@ -344,7 +342,7 @@ func (c *Ctx) memberRestore() error {
 					return err
 				}
 			}
-			if err := c.restoreMemberAccess(ctx, w, undo); err != nil {
+			if leftOff, err = c.restoreMemberAccess(ctx, w, id); err != nil {
 				return err
 			}
 			if err := c.endRemoval(ctx, w, *t.status, undo, *live); err != nil {
@@ -358,7 +356,7 @@ func (c *Ctx) memberRestore() error {
 	}
 	c.kickMemberAccess()
 	person.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": person})
+	writeJSON(c.W, 200, map[string]any{"member": person, "accountsLeftOff": leftOff})
 	return nil
 }
 

@@ -8,7 +8,7 @@ import { teamAssignmentReason } from '../../../lib/teamPermissions';
 import type { Ask } from '../../components/ask';
 import { SaveNote } from '../../components/FormNote';
 import { TeamPicker } from '../../components/TeamPicker';
-import { MakeAgainSection, MakeFormerButton } from './FormerOfficer';
+import { MakeAgainSection, MakeFormerButton, type Activity } from './FormerOfficer';
 import type { OfficerEdit } from './useOfficerEdit';
 
 /** What this person may change on the officer's Manage tab. */
@@ -22,11 +22,12 @@ export function manageRights(o: Officer, me: CurrentUser) {
   return { self, ownerLocked, canEditTeam, canDeactivate, canMakeFormer, hasManage };
 }
 
-export function OfficerManage({ officer: o, me, subteams, edit, syncOn, ask, onChanged, children }: {
+export function OfficerManage({ officer: o, me, subteams, edit, activity, syncOn, ask, onChanged, children }: {
   officer: Officer;
   me: CurrentUser;
   subteams: Team[];
   edit: OfficerEdit;
+  activity: Activity;
   syncOn: boolean;
   ask: Ask;
   onChanged: () => void;
@@ -38,15 +39,16 @@ export function OfficerManage({ officer: o, me, subteams, edit, syncOn, ask, onC
     <div class="officer-manage" data-officer-manage>
       {children}
       {canEditTeam && o.former && <MakeAgainSection officer={o} former={o.former} me={me} subteams={subteams} edit={edit} ask={ask} onChanged={onChanged} allowed={canDeactivate} />}
-      {canEditTeam && o.profileComplete && !o.former && <TeamsSection officer={o} me={me} subteams={subteams} edit={edit} ask={ask} onChanged={onChanged} />}
+      {canEditTeam && o.profileComplete && <TeamsSection officer={o} me={me} subteams={subteams} edit={edit} activity={activity} ask={ask} onChanged={onChanged} />}
       {canEditTeam && <SignInSection officer={o} me={me} edit={edit} syncOn={syncOn} />}
-      {canDeactivate && !self && !o.former && <AccessSection officer={o} ask={ask} onChanged={onChanged} canMakeFormer={canMakeFormer} />}
+      {canDeactivate && !self && !o.former && <AccessSection officer={o} edit={edit} activity={activity} ask={ask} onChanged={onChanged} canMakeFormer={canMakeFormer} />}
       {me.isOwner && !self && o.active && <OwnerSection officer={o} ask={ask} onChanged={onChanged} />}
     </div>
   );
 }
 
-function TeamsSection({ officer: o, me, subteams, ask, onChanged, edit: { typed: { team, title, term }, type, busy, note, roleChanged, saveTeam, saveBeforeFormer } }: { officer: Officer; me: CurrentUser; subteams: Team[]; edit: OfficerEdit; ask: Ask; onChanged: () => void }) {
+function TeamsSection({ officer: o, me, subteams, activity, ask, onChanged, edit }: { officer: Officer; me: CurrentUser; subteams: Team[]; edit: OfficerEdit; activity: Activity; ask: Ask; onChanged: () => void }) {
+  const { typed: { team, title, term }, type, busy, note, roleChanged, saveTeam } = edit;
   // Without their last team they are a former officer, which is asked first.
   const leaving = team.length === 0 && o.subteams.length > 0;
   const { self, canDeactivate, canMakeFormer } = manageRights(o, me);
@@ -56,7 +58,7 @@ function TeamsSection({ officer: o, me, subteams, ask, onChanged, edit: { typed:
     : 'Choose at least one team';
   return (
     <section class="fields" data-officer-edit>
-      <h3>Teams, title and start term</h3>
+      <h3>{o.former ? 'Title and start term' : 'Teams, title and start term'}</h3>
       <div class="fields-2">
         <div class="field">
           <label class="field-label" for="pd-title">
@@ -72,10 +74,10 @@ function TeamsSection({ officer: o, me, subteams, ask, onChanged, edit: { typed:
           <p class="field-hint">Set automatically at first sign-in. Changing it requires the “Edit officers” permission.</p>
         </div>
       </div>
-      <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length || offer ? undefined : noTeam} hint={offer ? 'Without a team they become a former officer. Tick a team to keep them.' : undefined} />
+      {!o.former && <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length || offer ? undefined : noTeam} hint={offer ? 'Without a team they become a former officer. Tick a team to keep them.' : undefined} />}
       <div class="action-row">
-        {offer ? <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} before={saveBeforeFormer} disabled={busy} /> : (
-          <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || !roleChanged}>
+        {offer ? <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} activity={activity} edit={edit} /> : (
+          <button class="btn btn--primary" onClick={saveTeam} disabled={busy || (!o.former && team.length === 0) || !roleChanged}>
             Save changes
           </button>
         )}
@@ -178,7 +180,7 @@ function SignInSection({ officer: o, me, syncOn, edit }: { officer: Officer; me:
   );
 }
 
-function AccessSection({ officer: o, ask, onChanged, canMakeFormer }: { officer: Officer; ask: Ask; onChanged: () => void; canMakeFormer: boolean }) {
+function AccessSection({ officer: o, edit, activity, ask, onChanged, canMakeFormer }: { officer: Officer; edit: OfficerEdit; activity: Activity; ask: Ask; onChanged: () => void; canMakeFormer: boolean }) {
   return (
     <section class="fields" data-access>
       <h3>Workspace access</h3>
@@ -203,7 +205,7 @@ function AccessSection({ officer: o, ask, onChanged, canMakeFormer }: { officer:
         >
           {o.active ? 'Deactivate officer' : 'Reactivate officer'}
         </button>
-        {canMakeFormer && <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} />}
+        {canMakeFormer && <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} activity={activity} edit={edit} />}
       </div>
       {canMakeFormer && <p class="field-hint">Deactivating keeps their teams. A former officer has none, and needs one to come back.</p>}
     </section>

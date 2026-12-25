@@ -14,6 +14,7 @@ import { Fold, Folds } from '../../components/Fold';
 import { describe, Field } from '../../components/kit';
 import { RowMenu, type MenuItem } from '../../components/people';
 import { PersonFacts, PersonSection } from '../../components/PersonDrawer';
+import { isOff, leftOffLine, undoAccountsLine, type Restored } from './accountsOff';
 
 export interface AdminTarget {
   member: Member;
@@ -47,7 +48,7 @@ export const removalLine = (r: MemberRemoval | undefined) =>
 /** What happens, or happened, to an officer account with one of the member's emails. */
 function accountLine(a: MemberAccount) {
   if (a.state === 'shared') return `${a.name}’s officer account (${a.email}) stays on: another member record uses the same email.`;
-  if (a.state === 'off') return `${a.name}’s officer account (${a.email}) is already off.`;
+  if (isOff(a)) return `${a.name}’s officer account (${a.email}) is already off.`;
   return `${a.name}’s officer account (${a.email}) is turned off${a.access ? ' and its Cloudflare access is revoked' : ''}.`;
 }
 
@@ -83,7 +84,7 @@ async function confirmed<T>(id: string, write: () => Promise<T>, done: (now: Awa
     return result;
   }
 }
-const restored = (now: Awaited<ReturnType<typeof readMember>>) => (now.detail && !now.detail.removal ? true : undefined);
+const restored = (now: Awaited<ReturnType<typeof readMember>>) => (now.detail && !now.detail.removal ? { accountsLeftOff: null } : undefined);
 
 export function RemovalFacts({ removal: r }: { removal: MemberRemoval }) {
   return (
@@ -105,7 +106,7 @@ export function RemovalFacts({ removal: r }: { removal: MemberRemoval }) {
           [r.state === 'removed' ? 'Removed' : 'Started', fmtDateTime(r.removedAt)],
           ['By', r.removedBy || 'Unknown'],
           ...(r.state === 'removed' ? [['Undo until', fmtDateTime(r.undoUntil)] as [string, string]] : []),
-          ['Officer account', r.accounts.map((a) => `${a.name}: ${a.state === 'off' ? 'turned off' : 'on'}`).join(', ') || 'None'],
+          ['Officer account', r.accounts.map((a) => `${a.name}: ${isOff(a) ? 'turned off' : 'on'}`).join(', ') || 'None'],
           ['Sign-in access', r.access.message],
         ]}
       />
@@ -149,7 +150,7 @@ interface Outcome {
 
 type Asking =
   | { action: 'remove'; who: Subject & { member: Member } }
-  | { action: 'undo'; who: Subject & { member: Member }; again: string }
+  | { action: 'undo'; who: Subject & { member: Member }; again: string; accounts: MemberAccount[] }
   | { action: 'delete'; who: Subject }
   | { action: 'alum'; who: Subject };
 
@@ -182,8 +183,8 @@ export function useMemberAdmin(
     if (busy) return;
     setBusy(true);
     try {
-      await confirmed<unknown>(member.person_id, () => api('memberRestore', { params: { id: member.person_id }, body: {} }), restored);
-      finish({ text: `${nameOf(member)} is a member again.` });
+      const r = await confirmed<Restored>(member.person_id, () => api('memberRestore', { params: { id: member.person_id }, body: {} }), restored);
+      finish({ text: `${nameOf(member)} is a member again. ${leftOffLine(r.accountsLeftOff)}`.trim() });
     } catch (e) {
       finish({ text: (e as Error).message, failed: true });
     } finally {
@@ -220,7 +221,7 @@ export function useMemberAdmin(
             ...(removal
               ? [
                   again
-                    ? { label: 'Undo removal…', onSelect: () => setAsking({ action: 'undo', who, again }) }
+                    ? { label: 'Undo removal…', onSelect: () => setAsking({ action: 'undo', who, again, accounts: removal.accounts }) }
                     : { label: 'Undo removal', onSelect: () => void undo(member) },
                 ]
               : []),
@@ -253,7 +254,7 @@ export function useMemberAdmin(
   );
 
   const close = () => setAsking(null);
-  const wentOff = (accounts: MemberAccount[]) => accounts.filter((a) => a.state === 'off').map((a) => `${a.name}’s officer account is off. `).join('');
+  const wentOff = (accounts: MemberAccount[]) => accounts.filter(isOff).map((a) => `${a.name}’s officer account is off. `).join('');
   const left = (kept: AttendanceKept[]) =>
     kept
       .map((k) => ` ${counted(k, 'past event ')}${k.email && ` under ${k.email}`} ${k.rows === 1 ? 'was' : 'were'} left: ${KEPT_WHY[k.reason]}`)
@@ -270,7 +271,7 @@ export function useMemberAdmin(
       />
     );
   } else if (asking?.action === 'undo') {
-    dialog = <UndoDialog who={asking.who} again={asking.again} onClose={close} onUnsure={on.onChanged} onDone={() => finish({ text: `${asking.who.name} is a member again, with the details from their new registration.` })} />;
+    dialog = <UndoDialog who={asking.who} again={asking.again} accounts={asking.accounts} onClose={close} onUnsure={on.onChanged} onDone={(r) => finish({ text: `${asking.who.name} is a member again, with the details from their new registration. ${leftOffLine(r.accountsLeftOff)}`.trim() })} />;
   } else if (asking?.action === 'alum') {
     dialog = (
       <AlumDialog
@@ -516,15 +517,14 @@ function RemoveDialog({ who, onClose, onUnsure, onDone }: ActionProps<MemberRemo
 }
 
 /** Undo when they registered again under the same ID: the newer details win, and that is said first. */
-function UndoDialog({ who, again, onClose, onUnsure, onDone }: ActionProps<void> & { again: string }) {
+function UndoDialog({ who, again, accounts, onClose, onUnsure, onDone }: ActionProps<Restored> & { again: string; accounts: MemberAccount[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function go() {
     setBusy(true);
     setError('');
     try {
-      await confirmed<unknown>(who.id, () => api('memberRestore', { params: { id: who.id }, body: { registeredAgain: true } }), restored);
-      onDone();
+      onDone(await confirmed<Restored>(who.id, () => api('memberRestore', { params: { id: who.id }, body: { registeredAgain: true } }), restored));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -537,7 +537,7 @@ function UndoDialog({ who, again, onClose, onUnsure, onDone }: ActionProps<void>
         <p>They registered again on {day(again)}, so Cloudflare already has a newer record for them.</p>
         <ul class="members-consequences">
           <li>The details from their new registration are kept.</li>
-          <li>Their earlier form answers are put back, and so is an officer account this removal turned off.</li>
+          <li>{undoAccountsLine(accounts)}</li>
           <li>The earlier details saved here, such as the email above, are erased. Copy anything you need first.</li>
         </ul>
       </DrawerBody>

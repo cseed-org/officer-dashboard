@@ -864,7 +864,7 @@ must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.ki
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 // A former officer: off every team with the account off, until "Make officer again" gives them a team.
-const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true };
+const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true, isOwner: false };
 await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
 await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;

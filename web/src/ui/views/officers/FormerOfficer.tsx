@@ -1,5 +1,5 @@
 import { api, ApiCallError } from '../../../lib/api/client';
-import { useApi } from '../../../lib/api/useApi';
+import type { useApi } from '../../../lib/api/useApi';
 import type { Officer, Team } from '../../../lib/contracts';
 import { fmtDate } from '../../../lib/format';
 import type { CurrentUser } from '../../../lib/session';
@@ -21,35 +21,33 @@ function openWork(stats: { openDesign: number; openPurchases: number } | undefin
   return `${work.join(' and ')} ${stats.openDesign + stats.openPurchases === 1 ? 'stays' : 'stay'} theirs. Nothing is reassigned.`;
 }
 
+export type Activity = ReturnType<typeof useApi<'officerActivity'>>;
+
 /** The button that asks, then makes someone a former officer. */
-export function MakeFormerButton({ officer: o, ask, onChanged, before, disabled }: {
+export function MakeFormerButton({ officer: o, ask, onChanged, activity, edit }: {
   officer: Officer;
   ask: Ask;
   onChanged: () => void;
-  /** Saves what else was typed, once they said yes. */
-  before?: () => Promise<unknown>;
-  disabled?: boolean;
+  activity: Activity;
+  edit: OfficerEdit;
 }) {
-  const { data: activity } = useApi('officerActivity', { params: { id: o.id } });
-  const question = async () => {
-    // A quick click comes before the counts: wait for them, as the question names them.
-    const stats = (activity ?? (await api('officerActivity', { params: { id: o.id } }).catch(() => null)))?.stats;
-    await ask({
+  const question = () =>
+    ask({
       audited: true,
       title: `Make ${o.name} a former officer?`,
       body: [
         `${o.subteams.length ? `They leave ${teamNames(o.subteams)}. ` : ''}${o.active ? 'Their account is turned off: they are signed out everywhere, and their connected agents and service tokens stop working.' : 'Their account stays off.'}`,
         ...(o.isOwner ? ['They stop being an owner. Making them an officer again doesn’t bring that back.'] : []),
-        openWork(stats),
-        'You can make them an officer again later.',
+        openWork(activity.data?.stats),
+        'An officer with the right permissions can bring them back with at least one team.',
+        ...(edit.typedElse ? ['What you typed in the other fields isn’t saved with this. It stays there until you save it.'] : []),
       ].join('\n\n'),
       confirm: 'Make former officer',
       danger: true,
       run: async () => {
         try {
-          await before?.();
           // What this page showed: the server refuses when it is no longer so.
-          await api('officerMakeFormer', { params: { id: o.id }, body: { subteamIds: o.subteams.map((t) => t.id), active: o.active } });
+          await api('officerMakeFormer', { params: { id: o.id }, body: { subteamIds: o.subteams.map((t) => t.id), active: o.active, isOwner: o.isOwner } });
         } catch (e) {
           if (e instanceof ApiCallError && e.status === 409) onChanged();
           throw e;
@@ -57,9 +55,9 @@ export function MakeFormerButton({ officer: o, ask, onChanged, before, disabled 
         onChanged();
       },
     });
-  };
+  // The question names the open work, so it waits for the counts.
   return (
-    <button type="button" class="btn btn--danger" disabled={disabled} onClick={() => void question()} data-make-former>
+    <button type="button" class="btn btn--danger" disabled={edit.busy || (!activity.data && !activity.error)} onClick={() => void question()} data-make-former>
       Make former officer
     </button>
   );
@@ -80,6 +78,8 @@ export function MakeAgainSection({ officer: o, former, me, subteams, edit, ask, 
   const blocked = (team: Team) => teamAssignmentReason(me, team);
   // The teams they had are ticked to begin with, but only those this person may give.
   const teams = edit.typed.team.filter((id) => subteams.some((t) => t.id === id && !blocked(t)));
+  // Both, as the server asks: a school email on record, and a sign-in email someone confirmed.
+  const ready = !!o.schoolEmail && !!o.accessEmail;
   const chosen = subteams.filter((t) => teams.includes(t.id));
   return (
     <section class="fields" data-former-officer>
@@ -90,12 +90,12 @@ export function MakeAgainSection({ officer: o, former, me, subteams, edit, ask, 
       {allowed ? (
         <>
           <TeamPicker chips id="pd-again" label="Teams to give them" teams={subteams} value={teams} blockedReason={blocked} onChange={(team) => edit.type({ team })} hint={teams.length ? undefined : 'Choose at least one team.'} />
-          {!o.schoolEmail && <p class="field-hint">Save a school email under Sign-in first: it is where their one-time code goes.</p>}
+          {!ready && <p class="field-hint">{o.schoolEmail ? 'Confirm their sign-in email under Sign-in first: it is where their one-time code goes.' : 'Save a school email under Sign-in first.'}</p>}
           <div class="action-row">
             <button
               type="button"
               class="btn btn--primary"
-              disabled={edit.busy || !teams.length || !o.schoolEmail}
+              disabled={edit.busy || !teams.length || !ready}
               data-make-again
               onClick={() =>
                 void ask({

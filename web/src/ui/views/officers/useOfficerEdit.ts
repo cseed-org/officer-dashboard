@@ -40,7 +40,8 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
   useEffect(() => {
     const now = manageValues(o);
     const edits = (v: typeof typed) => Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== base[k as keyof typeof v]));
-    setTyped((v) => (base.id !== now.id || base.former !== now.former ? now : { ...now, ...edits(v), team: [...new Set([...now.team, ...v.team])].filter((id) => !base.team.includes(id) || (now.team.includes(id) && v.team.includes(id))) }));
+    // Made a former officer, or an officer again: the teams start over, and what else was typed stays.
+    setTyped((v) => (base.id !== now.id ? now : { ...now, ...edits(v), team: base.former !== now.former ? now.team : [...new Set([...now.team, ...v.team])].filter((id) => !base.team.includes(id) || (now.team.includes(id) && v.team.includes(id))) }));
     setBase(now);
   }, [o]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
@@ -136,18 +137,15 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
     }
   };
 
-  const teamsChanged = !sameTeamIds(team, base.team);
+  const teamsTicked = !sameTeamIds(team, base.team);
   const titleChanged = title.trim() !== base.title.trim();
   const termChanged = term.trim() !== base.term.trim();
+  // For a former officer the ticks are for "Make officer again", not for Save.
+  const teamsChanged = teamsTicked && !o?.former;
   const roleChanged = teamsChanged || titleChanged || termChanged;
-  const dirty = base.id === o?.id && (roleChanged || emailsChanged);
-  /** The title and start term alone, before someone whose last team was unticked becomes a former officer. */
-  const saveBeforeFormer = async () => {
-    if (o && (titleChanged || termChanged)) {
-      await api('officerUpdate', { params: { id: o.id }, body: { ...(titleChanged ? { title: title.trim() || null } : {}), ...(termChanged ? { startTerm: term.trim() || null } : {}) } });
-      setBase((b) => ({ ...b, title, term }));
-    }
-  };
+  const dirty = base.id === o?.id && (teamsTicked || roleChanged || emailsChanged);
+  /** Something other than the teams is typed and not saved. */
+  const typedElse = titleChanged || termChanged || emailsChanged;
   const saveTeam = async () => {
     if (!o) return;
     setBusy(true);
@@ -164,6 +162,6 @@ export function useOfficerEdit(o: Officer | null, { syncOn, syncPhase, ask, onCh
     }
   };
 
-  return { typed, type, busy, note, accessNote, roleChanged, emailsChanged, dirty, saveTeam, saveBeforeFormer, saveAccess, confirmAccess, restoreAccess };
+  return { typed, type, busy, note, accessNote, roleChanged, emailsChanged, dirty, typedElse, saveTeam, saveAccess, confirmAccess, restoreAccess };
 }
 export type OfficerEdit = ReturnType<typeof useOfficerEdit>;

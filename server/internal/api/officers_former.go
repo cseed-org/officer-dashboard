@@ -90,8 +90,14 @@ func storeTeams(ctx context.Context, q *store.Queries, userID string, hasProfile
 	return q.SetUserSubteams(ctx, userID, teams)
 }
 
+// seenOfficer is what the caller's page showed when they confirmed.
+type seenOfficer struct {
+	teams           []string
+	active, isOwner bool
+}
+
 // refuseMakeFormer checks who is asked about, and that they are still as the caller saw them.
-func (c *Ctx) refuseMakeFormer(q *store.Queries, me, target *store.User, before *OfficerDTO, seenTeams []string, seenActive bool) error {
+func (c *Ctx) refuseMakeFormer(q *store.Queries, me, target *store.User, before *OfficerDTO, seen seenOfficer) error {
 	if target.ID == me.ID {
 		// They would be signed out at once, with nobody left to undo it.
 		return conflict("You can't make yourself a former officer. Ask another officer to do it.")
@@ -104,26 +110,30 @@ func (c *Ctx) refuseMakeFormer(q *store.Queries, me, target *store.User, before 
 	if before.Former != nil {
 		return conflict(target.Name + " is already a former officer.")
 	}
-	if target.Active != seenActive || !sameTeams(dtoTeamIDs(before.Subteams), seenTeams) {
-		return conflict(target.Name + "’s teams or account changed since you looked. Close this, look again and confirm again.")
+	if target.Active != seen.active || target.IsOwner != seen.isOwner || !sameTeams(dtoTeamIDs(before.Subteams), seen.teams) {
+		return conflict(target.Name + "’s teams, account or ownership changed since you looked. Close this, look again and confirm again.")
 	}
 	return nil
 }
 
 // officerMakeFormer takes someone off every team, turns their account off and records them as a
-// former officer. The body carries the teams and account state the caller saw when they confirmed.
+// former officer. The body carries the teams, account state and ownership the caller saw when they confirmed.
 func (c *Ctx) officerMakeFormer() error {
 	if err := c.canAskFormer(); err != nil {
 		return err
 	}
 	directorWriteHook()
-	var seen []string
-	var active validate.Field[bool]
+	var seen seenOfficer
 	if err := c.jsonBody(func(r *validate.Reader) {
-		seen = r.Strings("subteamIds", true, 0, maxTeamsPerPerson, nil, 64)
-		if active = r.BoolField("active"); !active.Set {
+		seen.teams = r.Strings("subteamIds", true, 0, maxTeamsPerPerson, nil, 64)
+		active, isOwner := r.BoolField("active"), r.BoolField("isOwner")
+		if !active.Set {
 			r.Issues.Add("active", "Say whether their account was on")
 		}
+		if !isOwner.Set {
+			r.Issues.Add("isOwner", "Say whether they were an owner")
+		}
+		seen.active, seen.isOwner = active.V, isOwner.V
 	}); err != nil {
 		return err
 	}
@@ -142,7 +152,7 @@ func (c *Ctx) officerMakeFormer() error {
 		if err != nil {
 			return err
 		}
-		if err := c.refuseMakeFormer(q, me, target, before, seen, active.V); err != nil {
+		if err := c.refuseMakeFormer(q, me, target, before, seen); err != nil {
 			return err
 		}
 		had, err := q.UserSubteams(ctx, target.ID)
@@ -161,6 +171,10 @@ func (c *Ctx) officerMakeFormer() error {
 			if err := c.deactivateAccount(ctx, q, target); err != nil {
 				return err
 			}
+		}
+		// From here on only officerMakeAgain gives anything back, also after they are an officer again.
+		if err := q.EndAccountUndo(ctx, target.ID); err != nil {
+			return err
 		}
 		if err := q.InsertFormerRecord(ctx, store.FormerRecord{UserID: target.ID, MadeAt: c.S.nowMs(), MadeBy: &me.ID, SubteamIDs: had}); err != nil {
 			return err
@@ -217,7 +231,11 @@ func (c *Ctx) officerMakeAgain() error {
 			return err
 		}
 		if target.SchoolEmail == nil {
-			return badRequest("Save a school email for " + target.Name + " under Sign-in first: it is where their one-time code goes.")
+			return badRequest("Save a school email for " + target.Name + " under Sign-in first.")
+		}
+		if target.AccessEmail == nil {
+			// On record, but nobody confirmed it (userEmailPatch), so no one-time code would reach them.
+			return badRequest("Confirm a sign-in email for " + target.Name + " under Sign-in first: it is where their one-time code goes.")
 		}
 		if err := checkAccessEmailFree(ctx, q, target.AccessEmail, target.DiscordID); err != nil {
 			return err
@@ -244,4 +262,17 @@ func (c *Ctx) officerMakeAgain() error {
 	c.kickMemberAccess()
 	writeJSON(c.W, 200, map[string]any{"officer": out})
 	return nil
+}
+
+// notFormerHere is notFormer for Settings, which only needs Deactivate accounts: who is a former
+// officer is for Edit officers to know.
+func (c *Ctx) notFormerHere(ctx context.Context, q *store.Queries, u *store.User) error {
+	former, err := q.IsFormerOfficer(ctx, u.ID)
+	if err != nil || !former {
+		return err
+	}
+	if _, err := c.canIn(q, auth.EditOfficers); err != nil {
+		return conflict("This account can't be turned on here.")
+	}
+	return notFormer(ctx, q, u)
 }

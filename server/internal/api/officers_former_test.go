@@ -13,7 +13,7 @@ import (
 const priyaToFormer, priyaToOfficer = "/api/officers/user-priya/make-former", "/api/officers/user-priya/make-officer"
 
 func sawTeams(active bool, teams ...string) map[string]any {
-	return map[string]any{"active": active, "subteamIds": append([]string{}, teams...)}
+	return map[string]any{"active": active, "isOwner": false, "subteamIds": append([]string{}, teams...)}
 }
 
 func giveTeams(teams ...string) map[string]any { return map[string]any{"subteamIds": teams} }
@@ -48,6 +48,7 @@ func TestMakeFormerOfficerAndOfficerAgain(t *testing.T) {
 	e.giveSchoolEmail("user-priya")
 	priya, director := e.officer(), e.director()
 	_, grant := connectAgent(t, e, "user-priya", "Priya's agent")
+	e.exec(`INSERT INTO service_tokens(id,name,prefix,token_hash,scopes,created_by,created_at) VALUES('tok-priya','Priya''s token','cs_priya','hash-priya','["ingest:luma"]','user-priya',1)`)
 	work := func() any {
 		return e.scalar(`SELECT (SELECT count(*) FROM design_requests WHERE requester_id='user-priya')||'/'||(SELECT count(*) FROM purchase_requests WHERE requester_id='user-priya')||'/'||(SELECT count(*) FROM event_host_officers WHERE user_id='user-priya')`)
 	}
@@ -56,6 +57,7 @@ func TestMakeFormerOfficerAndOfficerAgain(t *testing.T) {
 
 	expectStatus(t, "an empty team list on the officer edit", e.do("PATCH", "/api/officers/user-priya", giveTeams(), director), 400)
 	expectStatus(t, "no account state", e.post(priyaToFormer, giveTeams("team-events"), director), 400)
+	expectStatus(t, "no owner state", e.post(priyaToFormer, map[string]any{"active": true, "subteamIds": []string{"team-events"}}, director), 400)
 	expectStatus(t, "teams that changed since", e.post(priyaToFormer, sawTeams(true, "team-build"), director), 409)
 	expectStatus(t, "a team added since", e.post(priyaToFormer, sawTeams(true), director), 409)
 	expectStatus(t, "an account turned on since", e.post(priyaToFormer, sawTeams(false, "team-events"), director), 409)
@@ -70,6 +72,9 @@ func TestMakeFormerOfficerAndOfficerAgain(t *testing.T) {
 	expectStatus(t, "their session", e.get("/api/me", priya), 401)
 	if n := e.scalar(`SELECT count(*) FROM oauth_grants WHERE user_id='user-priya' AND revoked_at IS NULL`); n != int64(0) {
 		t.Errorf("%v agents still connected (%s)", n, grant.Raw)
+	}
+	if n := e.scalar(`SELECT count(*) FROM service_tokens WHERE id='tok-priya' AND revoked_at IS NOT NULL`); n != int64(1) {
+		t.Error("their service token still works")
 	}
 	if got := work(); got != had {
 		t.Errorf("their work changed from %v to %v", had, got)
@@ -142,7 +147,11 @@ func TestFormerOfficerPermissions(t *testing.T) {
 	expectStatus(t, "back with only Edit officers", e.post(priyaToOfficer, giveTeams("team-build"), both), 403)
 	wantAccount(t, e, "after refusals", "user-priya", isFormer)
 
-	// Someone else took their sign-in email, or they have none.
+	// A school email nobody confirmed gets no one-time code (store.AccessEmailOf), and one is needed at all.
+	e.exec(`UPDATE users SET access_email=NULL WHERE id='user-priya'`)
+	if r := e.post(priyaToOfficer, giveTeams("team-build"), e.director()); r.Status != 400 || !strings.Contains(r.str("error", "message"), "Confirm") {
+		t.Fatalf("no confirmed sign-in email: %d %s", r.Status, r.Raw)
+	}
 	e.exec(`UPDATE users SET school_email=NULL, access_email=NULL WHERE id='user-priya'`)
 	if r := e.post(priyaToOfficer, giveTeams("team-build"), e.director()); r.Status != 400 || !strings.Contains(r.str("error", "message"), "school email") {
 		t.Fatalf("no school email: %d %s", r.Status, r.Raw)
@@ -156,7 +165,11 @@ func TestFormerOwnerIsNoOwnerAgain(t *testing.T) {
 	e.giveSchoolEmail("user-leadership")
 	e.mustOK(e.post("/api/admin/owners/user-ava", nil, owner))
 	ava := e.as("user-ava")
-	e.mustOK(e.post("/api/officers/user-leadership/make-former", sawTeams(true, "team-operations"), ava))
+	expectStatus(t, "made an owner since", e.post("/api/officers/user-leadership/make-former", sawTeams(true, "team-operations"), ava), 409)
+	wantAccount(t, e, "after the refusal", "user-leadership", "active=1 owner=1 teams=1 former=0")
+	saw := sawTeams(true, "team-operations")
+	saw["isOwner"] = true
+	e.mustOK(e.post("/api/officers/user-leadership/make-former", saw, ava))
 	wantAccount(t, e, "former owner", "user-leadership", isFormer)
 	e.mustOK(e.post("/api/officers/user-leadership/make-officer", giveTeams("team-operations"), ava))
 	wantAccount(t, e, "again", "user-leadership", isOfficer)
@@ -307,10 +320,12 @@ func TestMemberUndoLeavesAFormerOfficerOff(t *testing.T) {
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	e.mustOK(e.post(priyaToFormer, sawTeams(false, "team-events"), owner))
 	detail := e.mustOK(e.get("/api/members/m-priya", owner))
-	if !strings.Contains(detail.str("removal", "access", "message"), "Undo leaves that account off") {
+	if detail.str("removal", "accounts", 0, "state") != "left_off" || !strings.Contains(detail.str("removal", "access", "message"), "Undo leaves Priya Shah’s officer account off") {
 		t.Fatalf("doesn't say so: %s", detail.Raw)
 	}
-	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	if r := e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner)); r.str("accountsLeftOff", 0) != "Priya Shah" {
+		t.Fatalf("the Undo doesn't say so: %s", r.Raw)
+	}
 	if n := e.scalar(`SELECT count(*) FROM members_mirror WHERE person_id='m-priya'`); n != int64(1) {
 		t.Fatal("the member isn't back")
 	}
@@ -348,5 +363,41 @@ func TestFormerOfficerLeavesCalendarInvitations(t *testing.T) {
 	}
 	if !strings.Contains(guests(typed), priya) {
 		t.Errorf("the typed address went: %q", guests(typed))
+	}
+}
+
+// Making someone former ends what an older Undo may do with the account for good, not only while
+// they are former. The member comes back all the same.
+func TestOldMemberUndoAfterFormerOfficerWasMadeAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	owner := e.owner()
+	withD1(t, e)
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@uw.example"}, owner))
+	e.mustOK(e.post("/api/admin/owners/user-priya", nil, owner))
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+	e.mustOK(e.post(priyaToFormer, sawTeams(false, "team-events"), owner))
+	e.mustOK(e.post(priyaToOfficer, giveTeams("team-events"), owner))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, owner))
+	r := e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	if r.str("accountsLeftOff", 0) != "Priya Shah" || e.scalar(`SELECT count(*) FROM members_mirror WHERE person_id='m-priya'`) != int64(1) {
+		t.Fatalf("Undo: %s", r.Raw)
+	}
+	wantAccount(t, e, "after the old Undo", "user-priya", "active=0 owner=0 teams=1 former=0")
+}
+
+// Accounts tells only Edit officers who is a former officer, also when it refuses.
+func TestFormerStatusNeedsEditOfficers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.mustOK(e.post(priyaToFormer, sawTeams(true, "team-events"), e.director()))
+	e.exec(`DELETE FROM team_permissions WHERE subteam_id='team-operations'`)
+	only := grant(t, e, auth.DeactivateAccounts)
+	if r := e.mustOK(e.get("/api/admin/users", only)); strings.Contains(string(r.Raw), "former") {
+		t.Errorf("says who is former: %s", r.Raw)
+	}
+	r := e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": true}, only)
+	if r.Status != 409 || strings.Contains(strings.ToLower(string(r.Raw)), "former") || !strings.Contains(string(r.Raw), "can't be turned on here") {
+		t.Errorf("%d %s", r.Status, r.Raw)
 	}
 }

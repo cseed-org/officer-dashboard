@@ -10,7 +10,8 @@ Set `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME` in the deployment en
 `server/deploy/dashboard.env.example`). At startup, if no owner exists, the server creates or updates that
 Discord account as an active owner and records an audit entry. Provisioning is idempotent. Once an owner
 exists, configuration no longer changes ownership or names; a different configured ID logs a warning. An
-ownership transfer therefore survives restarts even with the old env values.
+ownership transfer therefore survives restarts even with the old env values. It also brings back an account that
+is off, a [former officer's](api.md#former-officers) included; that one has no team until somebody gives it one.
 
 Owners can add co-owners, remove owner access, or transfer their own ownership from Settings → Accounts,
 using each person's actions menu. Only an owner acts on an owner: editing, deactivating or removing one

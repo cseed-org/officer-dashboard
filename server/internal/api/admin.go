@@ -25,7 +25,7 @@ func (c *Ctx) adminUsers() error {
 		return err
 	}
 	former := map[string]*store.FormerRecord{}
-	if c.Agent == "" {
+	if _, err := c.can(auth.EditOfficers); err == nil && c.Agent == "" {
 		if former, err = c.S.db.Read().FormerRecords(c.Context()); err != nil {
 			return err
 		}
@@ -206,7 +206,7 @@ func (c *Ctx) adminUserUpdate() error {
 			}
 		}
 		if active.Set && active.V {
-			if err := notFormer(ctx, w, before); err != nil {
+			if err := c.notFormerHere(ctx, w, before); err != nil {
 				return err
 			}
 		}
