@@ -58,6 +58,8 @@ type MergeRefused struct {
 	Columns []string
 	// PersonID is another record that is in the way, for an officer who may see it.
 	PersonID string
+	// AlumMark: the reason tells that there is a potential alum mark, which only an admin may learn.
+	AlumMark bool
 }
 
 func (e *MergeRefused) Error() string { return "the merge can't be made" }
@@ -77,6 +79,18 @@ type MergeRequest struct {
 	// Changes are the chosen values of the kept record, by D1 column: text, or nil for none.
 	Changes map[string]any
 	By      string
+	// Agreed looks at what exactly will be done, in the transaction that saves the merge and before
+	// it is saved. Its error ends the merge, and Merge returns it as it is. nil agrees to anything.
+	Agreed func(q *store.Queries, plan cloudflare.MergePlan, local store.MergeLocal) error
+}
+
+// UndoRequest is an undo that an officer confirmed.
+type UndoRequest struct {
+	ID, By string
+	// Seen is the list from UndoLeaves that they confirmed. With another one now, nothing is undone.
+	Seen []store.MergeStay
+	// Agreed is as in MergeRequest.
+	Agreed func(q *store.Queries) error
 }
 
 // mergeColumns can be chosen in a merge; true means it can't be empty.
@@ -111,7 +125,7 @@ func (s *Service) nowMs() int64 {
 
 // Merge makes one record of two in D1. The caller holds the lock and doesn't cancel ctx when the
 // officer leaves. The errors are *MergeRefused, *MergeNotMade, ErrMergeUnconfirmed, ErrMergeStuck,
-// or one of the dashboard's own database.
+// that of Agreed, or one of the dashboard's own database.
 func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err error) {
 	if err := r.check(); err != nil {
 		return "", err
@@ -138,6 +152,11 @@ func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err err
 		if m.Local, err = tryMove(ctx, q, m); err != nil {
 			return err
 		}
+		if r.Agreed != nil {
+			if err := r.Agreed(q, m.Plan, m.Local); err != nil {
+				return err
+			}
+		}
 		if err := q.InsertMemberMerge(ctx, m); err != nil {
 			return err
 		}
@@ -148,7 +167,7 @@ func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err err
 	return m.ID, s.drive(ctx, d1ctx, m, &r.By, true)
 }
 
-// UndoLeaves is what an undo would leave with the kept member now, for the officer to see before
+// UndoLeaves is what an undo couldn't put back as it was now, for the officer to see before
 // they confirm it. It changes nothing, and refuses what UndoMerge refuses. The caller holds the lock.
 func (s *Service) UndoLeaves(ctx context.Context, id string) (stays []store.MergeStay, err error) {
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
@@ -189,10 +208,10 @@ func (s *Service) undoable(ctx, d1ctx context.Context, id string) (m store.Membe
 
 // UndoMerge puts both records back as they were, except for what changed since. The caller and the
 // errors are those of Merge.
-func (s *Service) UndoMerge(ctx context.Context, id, by string) error {
+func (s *Service) UndoMerge(ctx context.Context, r UndoRequest) error {
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
-	m, undo, err := s.undoable(ctx, d1ctx, id)
+	m, undo, err := s.undoable(ctx, d1ctx, r.ID)
 	if err != nil {
 		return err
 	}
@@ -201,13 +220,22 @@ func (s *Service) UndoMerge(ctx context.Context, id, by string) error {
 		if err := s.mergeable(ctx, q, m.ID, m.KeptID, m.ExtraID); err != nil {
 			return err
 		}
-		if _, err := tryBack(ctx, q, m, undo); err != nil {
+		stays, err := tryBack(ctx, q, m, undo)
+		if err != nil {
 			return err
+		}
+		if !slices.Equal(stays, r.Seen) {
+			return refuse("What this undo can't put back has changed since you looked. Look at the list again.")
+		}
+		if r.Agreed != nil {
+			if err := r.Agreed(q); err != nil {
+				return err
+			}
 		}
 		if err := q.UpdateMemberMerge(ctx, &m); err != nil {
 			return err
 		}
-		return s.auditMerge(ctx, q, m, &by, "member.merge_undo_requested", nil)
+		return s.auditMerge(ctx, q, m, &r.By, "member.merge_undo_requested", nil)
 	})
 	if errors.Is(err, store.ErrMergeTaken) {
 		return refuse("The merge has just been changed by somebody else. Look at it again.")
@@ -215,7 +243,7 @@ func (s *Service) UndoMerge(ctx context.Context, id, by string) error {
 	if err != nil {
 		return err
 	}
-	return s.drive(ctx, d1ctx, m, &by, true)
+	return s.drive(ctx, d1ctx, m, &r.By, true)
 }
 
 // mergeable refuses while something else about either member is unsettled, or a private copy would
@@ -550,7 +578,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 				if err != nil {
 					return err
 				}
-				stays, err := moveBack(ctx, q, m, now.Kept, now.Extra, forms)
+				stays, err := moveBack(ctx, q, m, now.Kept, now.Extra, store.MergeBack{Submissions: forms, By: actor, Now: s.nowMs(), Made: true})
 				if err != nil {
 					return err
 				}
