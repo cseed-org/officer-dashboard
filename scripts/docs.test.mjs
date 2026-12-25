@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { extractEndpoints } from "../web/integrations/endpoints.mjs";
@@ -85,24 +86,40 @@ test("documentation index links every top-level guide", () => {
   assert.deepEqual(missing, []);
 });
 
-test("the operations tooling map links every operations script", () => {
-  // Everything else in these folders counts as an operations script: a new one goes in the map or here.
-  const development = [
-    "buildspace-discord-stub.mjs", "check-doc-links.mjs", "contract-check.mjs", "contract-helpers.mjs", "contract-workspace.mjs",
-    "dependabot-update-type.mjs", "fake-docker.mjs", "gen-api-docs.mjs", "gen-mcp-tools.mjs", "mcp-sdk-e2e.mjs", "third-party-licenses.astro.mjs", "third-party-licenses.mjs",
-  ];
-  const list = (dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
-  const scripts = list("scripts").filter((name) => !/\.test\.mjs$|^test_.*\.py$|\.json$/.test(name));
-  assert.deepEqual(development.filter((name) => !scripts.includes(name)), [], "remove a deleted script from the list");
-  const operations = [
-    ...scripts.filter((name) => !development.includes(name)).map((name) => `scripts/${name}`),
-    ...list("server/scripts").map((name) => `server/scripts/${name}`),
-    ...list("server/deploy").filter((name) => /\.(py|sh|service|timer)$/.test(name)).map((name) => `server/deploy/${name}`),
-  ];
-  assert.ok(operations.includes("scripts/update") && operations.includes("server/deploy/backup.py"));
+// Files in the operations folders that are not operations scripts. Any other one must be linked in the
+// tooling map. An entry that ends in "/" covers a folder.
+const notOperations = [
+  "scripts/buildspace-discord-stub.mjs", "scripts/check-doc-links.mjs", "scripts/contract-check.mjs", "scripts/contract-helpers.mjs",
+  "scripts/contract-workspace.mjs", "scripts/dependabot-update-type.mjs", "scripts/fake-docker.mjs", "scripts/file-sizes.json",
+  "scripts/gen-api-docs.mjs", "scripts/gen-mcp-tools.mjs", "scripts/mcp-sdk-e2e.mjs", "scripts/third-party-licenses.astro.mjs",
+  "scripts/third-party-licenses.mjs", "scripts/third-party-licenses/",
+  "server/deploy/.env.example", "server/deploy/.gitignore", "server/deploy/backup.env.example", "server/deploy/dashboard.env.example",
+  // The backup Worker: the map links its folder.
+  "server/deploy/backup-sink/migrations/", "server/deploy/backup-sink/package-lock.json", "server/deploy/backup-sink/package.json",
+  "server/deploy/backup-sink/src/", "server/deploy/backup-sink/test/", "server/deploy/backup-sink/wrangler.toml",
+];
+const covers = (entry, file) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry);
+const isTest = (file) => /^scripts\/([^/]+\.test\.mjs|test_[^/]+\.py)$/.test(file);
+const unlisted = (files, map) => files.filter((file) => !isTest(file) && !notOperations.some((entry) => covers(entry, file)) && !map.includes(`](../../${file})`));
+
+// Git leaves out what a host or a build puts in these folders. A release package has no git files; CI must have them.
+const noGit = !existsSync(new URL("../.git", import.meta.url)) && !process.env.GITHUB_ACTIONS && "not a git checkout";
+
+test("the operations tooling map links every operations script", { skip: noGit }, () => {
+  const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "scripts", "server/scripts", "server/deploy"], {
+    cwd: new URL("..", import.meta.url), encoding: "utf8",
+  }).split("\n").filter((file) => file && existsSync(new URL(`../${file}`, import.meta.url)));
+  for (const file of ["scripts/update", "server/scripts/backup", "server/deploy/backup.py", "server/deploy/backup-sink/src/index.ts"]) assert.ok(files.includes(file), file);
   const map = read("docs/deploy/tooling-map.md");
-  assert.deepEqual(operations.filter((path) => !map.includes(`](../../${path})`)), [], "add it to docs/deploy/tooling-map.md");
+  assert.deepEqual(unlisted(files, map), [], "link it in docs/deploy/tooling-map.md, or add it to notOperations");
+  assert.deepEqual(notOperations.filter((entry) => !files.some((file) => covers(entry, file))), [], "remove what is gone from notOperations");
+  assert.ok(map.includes("](../../server/deploy/backup-sink)"));
   assert.ok(docs["README.md"].includes("](deploy/tooling-map.md)"));
+});
+
+test("an operations script is found in a subfolder and without an extension", () => {
+  const missing = ["scripts/ops/recover.sh", "server/scripts/maintenance/check", "server/deploy/recover", "server/deploy/backup-sink/recover", "server/deploy/compose.other.yml", "scripts/ops/test_recover.py"];
+  assert.deepEqual(unlisted([...missing, "scripts/update", "scripts/docs.test.mjs", "scripts/third-party-licenses/README.txt"], "[scripts/update](../../scripts/update)"), missing);
 });
 
 test("README Astro badge uses the package source and docs/mcp.md states the generated tool count", () => {
