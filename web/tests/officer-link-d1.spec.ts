@@ -283,6 +283,7 @@ test('emails on two members, and a link they pause', async ({ page }, info) => {
   await expect(paused(page).locator('.badge')).toHaveText('Emails point to someone else');
   await expect(paused(page).getByRole('listitem').nth(0)).toHaveText(/^Linked to Devon Mockley by .+ on .+$/);
   await expect(paused(page).getByRole('listitem').nth(1)).toHaveText(/^Since .+ the officer’s school email devon-desk@uw\.edu is on Dev Mockley instead$/);
+  await expect(paused(page).getByRole('listitem').nth(2)).toHaveText('Until this is settled they have a line of their own');
   await expect(paused(page).getByRole('button')).toHaveText(['Unlink…']);
   expect(await overflow(page)).toEqual([]);
   await shot(review(page), info, 'conflict-and-paused');
@@ -366,6 +367,11 @@ test('every paused link is listed and can be ended, whatever the emails say', as
   await expect(paused(page).getByRole('button')).toHaveText(['Unlink…']);
   expect(await overflow(page)).toEqual([]);
   await shot(review(page), info, 'paused-and-removed');
+  await page.goto(`/members/ari-${s}`);
+  await page.getByRole('button', { name: 'Actions for Ari Placeholdt' }).click();
+  await page.getByRole('menuitem', { name: /^Delete/ }).click();
+  await expect(page.getByRole('dialog').locator('[data-account="linked"]')).toContainText('stays on: it is linked, and none of its emails is on the member record. The link is erased.');
+  await page.goto('/members');
   await ask();
   await expect(bullets(dialog).nth(1)).toHaveText('Undoing the removal no longer links them.');
   await end();
@@ -407,7 +413,9 @@ test('a member who came back, or registered again, waits until somebody links ag
   await link(/^Link: Tamsin/);
   tamsin('Tamsin', '2026-12-01');
   await sync(page);
+  const duplicates = page.waitForResponse((r) => r.url().includes('/api/people/duplicates'));
   await page.reload();
+  await (await duplicates).finished();
   await expect(paused(page).locator('.badge')).toHaveText('Member registered again');
   await expect(paused(page)).toContainText('That record was removed. A new registration on Dec 1, 2026 uses the same ID');
   await expect(rows(page)).toHaveCount(0);
@@ -442,7 +450,7 @@ test('linking by hand, two accounts on one member, and what Remove says', async 
   await sync(page);
   await page.goto(`/members?person=${desk}`);
   const panel = page.locator('#member-detail');
-  await expect(panel).toContainText('No member record matches this officer’s emails. If they registered with another one, link it here.');
+  await expect(panel).toContainText('No single member record matches this officer’s emails. If they registered with another one, link it here.');
   await shot(panel, info, 'by-hand-panel');
   await panel.getByRole('button', { name: 'Link to a member…' }).press('Enter');
   const choose = page.getByRole('dialog', { name: 'Link Quinn Standinson to a member' });
@@ -482,7 +490,7 @@ test('linking by hand, two accounts on one member, and what Remove says', async 
   await page.getByRole('button', { name: 'Actions for Quincy Standinson' }).click();
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
   const remove = page.getByRole('dialog', { name: 'Remove Quincy Standinson' });
-  await expect(remove.locator('[data-account="linked"]')).toHaveText('Quinn Standinson’s officer account (quinn.s@example.com) stays on: it is only linked, with no email in common. Its link pauses while they are removed.');
+  await expect(remove.locator('[data-account="linked"]')).toHaveText('Quinn Standinson’s officer account (quinn.s@example.com) stays on: it is linked, and none of its emails is on the member record. Its link pauses while they are removed.');
   await expect(bullets(remove).last()).toHaveText('You can undo this for 30 days. After that the saved copy is erased, and the link with it.');
   expect(await overflow(page)).toEqual([]);
   await shot(remove.locator('.dialog-inner'), info, 'remove');
@@ -496,6 +504,52 @@ test('linking by hand, two accounts on one member, and what Remove says', async 
   await page.getByRole('button', { name: 'Unlink: Quinn Standinson' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(page.locator(`[data-officer-account="${desk}"]`)).toHaveCount(0);
+});
+
+test('two accounts linked on their own pages, and unlinked one after the other', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = stampOf(info);
+  d1.save(`remy-${s}`, { first_name: 'Remy', last_name: 'Standinson', uw_email: 'remy-sample@uw.edu', join_date: '2026-01-12' });
+  const names = ['Alex Mockley', 'Drew Mockley'];
+  const ids: string[] = [];
+  for (const [i, name] of names.entries()) ids.push(await officer(page, name, 'Officer', `remy-desk-${i}@example.com`));
+  await sync(page);
+  const said = page.getByRole('status').filter({ hasText: 'linked' });
+  for (const [i, name] of names.entries()) {
+    await page.goto(`/members/${ids[i]}`);
+    await page.getByRole('button', { name: 'Link to a member…' }).click();
+    await page.getByRole('combobox', { name: 'Member record' }).fill('Remy');
+    await expect(page.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Link', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/members/remy-${s}$`));
+    await expect(said).toContainText(`${name} is linked to Remy Standinson.`);
+  }
+  await openAbout(page);
+  for (const name of names) {
+    await page.getByRole('button', { name: `Unlink: ${name}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Unlink', exact: true }).click();
+    await expect(page.getByRole('button', { name: `Unlink: ${name}` })).toHaveCount(0);
+    await expect(said).toContainText(`${name} is unlinked.`);
+    await expect(said).toBeFocused();
+  }
+});
+
+test('an account matched by its email and linked too, then off', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const s = stampOf(info);
+  d1.save(`lou-${s}`, { first_name: 'Lou', last_name: 'Fakeworth', uw_email: 'lou-sample@uw.edu', join_date: '2026-01-12' });
+  const id = await officer(page, 'Lou Fakeworth', 'Officer', 'lou-desk@example.com');
+  await sync(page);
+  const { fingerprint } = await (await page.request.get(`/api/people/officer-links/preview?userId=${id}&memberId=lou-${s}`)).json();
+  expect((await page.request.post('/api/people/officer-links', { data: { userId: id, memberId: `lou-${s}`, fingerprint } })).ok()).toBe(true);
+  await change(page, id, { schoolEmail: 'lou-sample@uw.edu' });
+  await change(page, id, { active: false });
+  await page.goto(`/members/lou-${s}`);
+  await openAbout(page);
+  await page.getByRole('button', { name: 'Unlink: Lou Fakeworth' }).click();
+  await expect(bullets(page.getByRole('dialog')).first()).toHaveText('The events they hosted as an officer stay on this profile, because the account has an email of this member.');
 });
 
 test('the review and the dialog in the dark', async ({ page }, info) => {

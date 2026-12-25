@@ -27,7 +27,8 @@ import { PersonChips } from './PersonChips';
 import { ProfileOfficers } from './ProfileOfficers';
 import './member-profile.css';
 
-export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string; onEdit: (id: string) => void }) {
+/** `linked`: what linking an officer said on the officer's own page, for the member's page that opens instead. */
+export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id: string; onEdit: (id: string) => void; linked: { current: string } }) {
   const state = useApi('personProfile', { params: { id } }, null);
   const profile = state.status === 'ready' ? state.data : null;
   const missing = state.status === 'error' && state.error instanceof ApiCallError && state.error.status === 404;
@@ -40,7 +41,11 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
     onMarked: (who, potentialAlum) => state.set((p) => (p.id === who ? { ...p, potentialAlum } : p)),
     onOutcome: () => {},
   });
-  const [undone, setUndone] = useState<{ text: string; personId: string | null; name: string } | null>(null);
+  const [undone, setUndone] = useState<{ text: string; personId: string | null; name: string } | null>(() => {
+    const text = linked.current;
+    linked.current = '';
+    return text ? { text, personId: null, name: '' } : null;
+  });
   const [copied, copy] = useCopied();
 
   // The link was to a guest or an officer who is this member now.
@@ -60,7 +65,18 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
     };
   }, [profile?.name]);
 
-  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} onLinked={officers.reload} onStale={officers.reload} />;
+  if (officer)
+    return (
+      <OfficerSummaryDrawer
+        officer={officer}
+        onClose={() => navigate('/members')}
+        onLinked={(message) => {
+          linked.current = message;
+          officers.reload();
+        }}
+        onStale={officers.reload}
+      />
+    );
   return (
     <div class="profile" data-profile={profile?.id}>
       <nav class="record-bar" aria-label="Page">
@@ -77,7 +93,7 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
       </nav>
       {admin.notice}
       {undone && (
-        <Said onDismiss={() => setUndone(null)}>
+        <Said about={undone} onDismiss={() => setUndone(null)}>
           {undone.text} {undone.personId && <a href={href.person(undone.personId)}>Open {undone.name}’s profile</a>}
         </Said>
       )}
@@ -131,12 +147,13 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
 const guestName = (g: PersonMerge, member: string) => (g.name && g.name.toLowerCase() !== member.toLowerCase() ? g.name : g.email);
 
 /** What an action did, at the top of the page. It takes the focus: the button that had it is gone. */
-function Said({ children, onDismiss }: { children: ComponentChildren; onDismiss: () => void }) {
+/** Takes the focus for every new message (`about`), also while the one before still shows. */
+function Said({ about, children, onDismiss }: { about: object; children: ComponentChildren; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const t = setTimeout(() => ref.current?.focus(), 0);
     return () => clearTimeout(t);
-  }, []);
+  }, [about]);
   return (
     <div ref={ref} tabIndex={-1} role="status" class="notice notice--positive members-outcome" data-merge-undone>
       <span>{children}</span>

@@ -59,7 +59,7 @@ export function LinkMember({ officer, onLinked, onStale }: { officer: { id: stri
         <ErrorState error={links.error} onRetry={links.reload} title="Couldn't load the links between officers and members" />
       ) : (
         <p class="muted small" data-no-member-record>
-          {!lists ? 'Looking for their member record…' : may ? 'No member record matches this officer’s emails. If they registered with another one, link it here.' : `No member record matches this officer’s emails. ${ownersOnly('link it')}`}
+          {!lists ? 'Looking for their member record…' : may ? 'No single member record matches this officer’s emails. If they registered with another one, link it here.' : `No single member record matches this officer’s emails. ${ownersOnly('link it')}`}
         </p>
       )}
       {lists && may && !known.length && <p><button ref={button} type="button" class="btn btn--small" onClick={() => setStep('choose')}>Link to a member…</button></p>}

@@ -2104,8 +2104,8 @@ export type MemberAlum = z.infer<typeof MemberAlum>;
 /** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the removals and undos that won't finish by themselves, for the people who can finish them. `potentialAlums` are person ids, empty without Admin. */
 export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(MemberId).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
-/** An officer account that is only linked to a member. */
-export const LinkedAccount = z.object({id:Id,name:z.string(),email:z.string()});
+/** An officer account that is only linked to a member. `paused`: Remove doesn't touch the link, Delete erases it. */
+export const LinkedAccount = z.object({id:Id,name:z.string(),email:z.string(),paused:z.boolean()});
 export type LinkedAccount = z.infer<typeof LinkedAccount>;
 /** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. `linkedAccounts`: those that are only linked to the member and stay on, for Edit officers. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([]),linkedAccounts:z.array(LinkedAccount).default([])});

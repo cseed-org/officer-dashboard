@@ -81,6 +81,7 @@ export function WhyPaused({ o }: { o: OfficerReview }) {
         <li>That member was removed. {link.paused === 'removed' && !others.length && 'Undoing that brings the link back. '}The link is erased with their saved copy on {fmtDate(o.removal.undoUntil)}</li>
       )}
       {!o.member && !o.removal && <li>That record isn’t in the member list now</li>}
+      {o.active && others.length > 0 && !o.match && <li>Until this is settled they have a line of their own</li>}
       {!o.active ? <li>The officer account is off</li> : o.match && <li>By their emails they are one line in Members with <Record to={o.match} /></li>}
     </>
   );
@@ -98,7 +99,7 @@ export function PausedLinks({ items, onDone, onStale }: { items: OfficerReview[]
   return (
     <div class="guest-review-section" data-paused-links>
       <h3>Links that need another look</h3>
-      <p class="muted small flush">These links are paused: they have no say over whose line the officer is on.</p>
+      <p class="muted small flush">These links are paused and don’t come back by themselves.</p>
       <ul class="guest-review-list">
         {items.map((o) => {
           const may = owner || !o.isOwner;
@@ -127,7 +128,7 @@ export function PausedLinks({ items, onDone, onStale }: { items: OfficerReview[]
       )}
       {asking?.what === 'unlink' && (
         <UnlinkOfficer officer={asking.o} revision={asking.o.link!.revision} onClose={() => setAsking(null)} onStale={onStale} onDone={() => done(`${asking.o.name} is unlinked.`)}>
-          <li>The paused link ends, and nobody is asked about it again.</li>
+          <li>The paused link ends.</li>
           {asking.o.removal && <li>Undoing the removal no longer links them.</li>}
           {asking.o.active && <li>{afterwards(asking.o)}</li>}
         </UnlinkOfficer>

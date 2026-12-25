@@ -160,6 +160,9 @@ func (c *Ctx) officerLinksList() error {
 	ctx := c.Context()
 	conflicts, paused := []officerReviewDTO{}, []officerReviewDTO{}
 	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
+		if err := c.linkAccess(q); err != nil {
+			return err
+		}
 		users, err := q.Users(ctx)
 		if err != nil {
 			return err
@@ -331,6 +334,8 @@ type linkedAccountDTO struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
+	// Paused is a link that Remove doesn't touch and Delete erases.
+	Paused bool `json:"paused"`
 }
 
 // onlyLinked are the active accounts linked to a member that Remove doesn't touch, for those who may
@@ -351,10 +356,10 @@ func (c *Ctx) onlyLinked(ctx context.Context, q *store.Queries, memberID string,
 	for i := range users {
 		u := &users[i]
 		l := links[u.ID]
-		if l.MemberID != memberID || l.Paused != nil || !u.Active || slices.ContainsFunc(touched, func(a MemberAccountDTO) bool { return a.ID == u.ID }) {
+		if l.MemberID != memberID || !u.Active || slices.ContainsFunc(touched, func(a MemberAccountDTO) bool { return a.ID == u.ID }) {
 			continue
 		}
-		d := linkedAccountDTO{ID: u.ID, Name: u.Name}
+		d := linkedAccountDTO{ID: u.ID, Name: u.Name, Paused: l.Paused != nil}
 		if shown := shownEmails(u, false, true); len(shown) > 0 {
 			d.Email = shown[0]
 		}

@@ -315,9 +315,14 @@ func TestAProfileSaysHowAnAccountMatches(t *testing.T) {
 		t.Errorf("by the link: %v", b)
 	}
 	d := e.mustOK(e.get("/api/members/m-1", who))
-	if len(d.list("accounts")) != 1 || fmt.Sprint(d.at("linkedAccounts")) != "[map[email:desk@mail.example id:u-2 name:Officer 2]]" {
+	if len(d.list("accounts")) != 1 || fmt.Sprint(d.at("linkedAccounts")) != "[map[email:desk@mail.example id:u-2 name:Officer 2 paused:false]]" {
 		t.Errorf("for Remove: %s", d.Raw)
 	}
+	e.exec(`UPDATE officer_links SET paused='returned',paused_at=1`)
+	if d := e.mustOK(e.get("/api/members/m-1", who)); d.at("linkedAccounts", 0, "paused") != true {
+		t.Errorf("for Delete, a paused link: %s", d.Raw)
+	}
+	e.exec(`UPDATE officer_links SET paused=NULL,paused_at=NULL`)
 	plain := e.plainOfficer()
 	e.exec(`UPDATE users SET active=0 WHERE id='u-2'`)
 	if r := e.mustOK(e.get("/api/people/m-1", who)); len(r.list("officers")) != 1 || r.str("offOfficers", 0, "id") != "u-2" || r.str("offOfficers", 0, "match", "link", "revision") != revision {

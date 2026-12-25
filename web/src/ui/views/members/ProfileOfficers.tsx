@@ -5,7 +5,7 @@ import { hostedLeaves, linkedBy, ownersOnly, UnlinkOfficer } from '../../compone
 /** How an account is this member's, and what Remove does to it. */
 function matchText({ byEmail, email, link, remove }: NonNullable<PersonOfficer['match']>) {
   const how = [byEmail && `Matched by ${email ?? 'an old sign-in email'}.`, link && `${byEmail ? 'Also linked' : 'Linked'} ${linkedBy(link)}.`];
-  const then = remove === 'turns_off' ? 'Remove turns it off.' : remove === 'shared' ? 'Another member record has the same email, so Remove leaves it on.' : 'No email is exactly the same, so Remove leaves it on.';
+  const then = remove === 'turns_off' ? 'Remove turns it off.' : remove === 'shared' ? 'Another member record has the same email, so Remove leaves it on.' : byEmail ? 'That email isn’t on the member record itself, so Remove leaves it on.' : 'No email is exactly the same, so Remove leaves it on.';
   return [...how, then].filter(Boolean).join(' ');
 }
 
@@ -40,7 +40,7 @@ export function ProfileOfficers({ officers, off, owner, onUnlinked, onStale }: {
           }}
         >
           {off.includes(asking) ? (
-            <li>{hostedLeaves(asking.match.hostedEvents)}</li>
+            <li>{asking.match.byEmail ? 'The events they hosted as an officer stay on this profile, because the account has an email of this member.' : hostedLeaves(asking.match.hostedEvents)}</li>
           ) : asking.match.byEmail ? (
             <li>They stay one line in Members, because the officer has an email of this member.</li>
           ) : (

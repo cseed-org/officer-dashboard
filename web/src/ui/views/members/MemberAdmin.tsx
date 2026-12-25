@@ -404,10 +404,10 @@ function ErasedVisits({ list: { state, error }, past }: { list: ReturnType<typeo
 
 /** The officer accounts and the removal as they are now. A past removal has neither. */
 const useFresh = (who: Subject) =>
-  useRead<{ accounts: MemberAccount[]; linked: LinkedAccount[]; again: string | null }>(who.id, async (signal) => {
-    if (!who.member) return { accounts: [], linked: [], again: null };
+  useRead<{ accounts: MemberAccount[]; linked: LinkedAccount[]; paused: LinkedAccount[]; again: string | null }>(who.id, async (signal) => {
+    if (!who.member) return { accounts: [], linked: [], paused: [], again: null };
     const d = await api('memberDetail', { params: { id: who.id }, signal });
-    return { accounts: d.accounts, linked: d.linkedAccounts, again: d.removal?.registeredAgainOn ?? null };
+    return { accounts: d.accounts, linked: d.linkedAccounts.filter((a) => !a.paused), paused: d.linkedAccounts.filter((a) => a.paused), again: d.removal?.registeredAgainOn ?? null };
   });
 
 /** Which record this is: two members can have the same name. */
@@ -440,7 +440,7 @@ function AccountLines({ fresh: { state, error } }: { fresh: ReturnType<typeof us
 const LinkedLines = ({ linked, then }: { linked: LinkedAccount[]; then: string }) =>
   linked.map((a) => (
     <li key={a.id} data-account="linked">
-      <strong>{a.name}’s officer account{a.email && ` (${a.email})`} stays on:</strong> it is only linked, with no email in common. {then}
+      <strong>{a.name}’s officer account{a.email && ` (${a.email})`} stays on:</strong> it is linked, and none of its emails is on the member record. {then}
     </li>
   ));
 
@@ -683,7 +683,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
                 {accountLine(a)}
               </li>
             ))}
-            <LinkedLines linked={fresh.state?.linked ?? []} then="The link is erased." />
+            <LinkedLines linked={[...(fresh.state?.linked ?? []), ...(fresh.state?.paused ?? [])]} then="The link is erased." />
           </ul>
           <ReadFailures reads={[visits, fresh]} busy={busy} />
           <ErasedVisits list={visits} past={!who.member} />
