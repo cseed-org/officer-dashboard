@@ -102,11 +102,9 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	}
 	answer := &io.LimitedReader{R: res.Body, N: mostAnswer}
 	if err = json.NewDecoder(answer).Decode(out); err != nil {
-		// Cut off at the limit: there is more after it.
+		// Not complete at the limit. Asking for more could wait for a stalled connection.
 		if errors.Is(err, io.ErrUnexpectedEOF) && answer.N == 0 {
-			if _, end := io.ReadFull(res.Body, make([]byte, 1)); end == nil {
-				return ErrUnreadable
-			}
+			return ErrUnreadable
 		}
 		return errors.New("Cloudflare returned an invalid response")
 	}
