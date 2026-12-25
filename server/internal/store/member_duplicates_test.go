@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +46,7 @@ func (l *duplicatesLab) member(id, name string, emails ...string) {
 	l.write(func(q *Queries) error { return q.SaveMember(context.Background(), p) })
 }
 
-func (l *duplicatesLab) list() (pairs []DuplicatePair, crowded []CrowdedGroup) {
+func (l *duplicatesLab) list() (pairs []*DuplicatePair, crowded []CrowdedGroup) {
 	l.t.Helper()
 	pairs, crowded, err := l.db.Read().DuplicateMembers(context.Background())
 	if err != nil {
@@ -163,7 +164,10 @@ func TestDismissedDuplicates(t *testing.T) {
 	dismiss := func() {
 		t.Helper()
 		pairs, _ := l.list()
-		l.write(func(q *Queries) error { return q.DismissDuplicate(ctx, pairs[0], nil, 5) })
+		l.write(func(q *Queries) error {
+			_, err := q.DismissDuplicate(ctx, pairs[0], nil, 5)
+			return err
+		})
 	}
 	l.member("m-1", "Theodora (Theo) Fake")
 	l.member("m-2", "Theo Fake")
@@ -190,12 +194,66 @@ func TestDismissedDuplicates(t *testing.T) {
 
 	// Deleting one of them erases the answers that name them, of both kinds, and no others.
 	l.write(func(q *Queries) error {
-		return q.Exec(ctx, `INSERT INTO duplicate_dismissals(pair,a_id,b_id,reason,decided_at) VALUES('officer_member','user-x','m-1','name',1),('officer_member','m-1','m-2','name',1),('members','m-2','m-3','name',1)`)
+		return q.Exec(ctx, `INSERT INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_at) VALUES('x1','officer_member','user-x','m-1','name',1),('x2','officer_member','m-1','m-2','name',1),('x3','members','m-2','m-3','name',1)`)
 	})
 	l.want("an officer's pair with the same IDs is another pair")
 	l.write(func(q *Queries) error { return q.ForgetMemberMarks(ctx, "m-1") })
 	left, err := l.db.Read().texts(ctx, `SELECT pair||' '||a_id||' '||b_id FROM duplicate_dismissals ORDER BY 1`)
 	if want := []string{"members m-2 m-3", "officer_member m-1 m-2"}; err != nil || !slices.Equal(left, want) {
 		t.Fatalf("left %q (%v), want %q", left, err, want)
+	}
+}
+
+// An answer looks at two records only, and must agree with the whole list about them.
+func TestWaitingDuplicateAgreesWithTheList(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for seed := range int64(6) {
+		l := newDuplicatesLab(t)
+		rng := rand.New(rand.NewSource(seed))
+		pick := func(of ...string) string { return of[rng.Intn(len(of))] }
+		const members = 45
+		for i := range members {
+			l.member(fmt.Sprintf("m-%02d-%d", i, rng.Intn(9)+1),
+				pick("Ann", "Zoë", "Theodora (Theo)", "Theo", "-")+" "+pick("Bo", "Cy", "Dee", "O'Neil", "ONeil", "."),
+				pick("", "", "", "a@uw.edu", "A@washington.edu", "b@uw.example", "c@uw.edu", fmt.Sprintf("own%d@uw.edu", i)),
+				pick("", "", "", "b@uw.example", "d@cs.example", "a@u.washington.edu"), pick("", "", "", "", "d@cs.example", "e@mail.example"))
+		}
+		ids, err := l.db.Read().texts(ctx, `SELECT person_id FROM members_mirror ORDER BY 1`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.write(func(q *Queries) error {
+			for i := range 30 {
+				a, b := ids[rng.Intn(members/2)], ids[members/2+rng.Intn(members/2)]
+				if err := q.Exec(ctx, `INSERT INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_at) VALUES(?,'members',?,?,?,1) ON CONFLICT DO NOTHING`, fmt.Sprint(i), a, b, pick(duplicateReasons[:]...)); err != nil {
+					return err
+				}
+			}
+			return q.SaveMemberStatus(ctx, MemberStatus{PersonID: ids[3], State: MemberRemoving, RemovedAt: 1, UndoUntil: 2, Snapshot: "{}"})
+		})
+		pairs, crowded := l.list()
+		want := map[[2]string]string{}
+		for _, p := range pairs {
+			want[[2]string{min(p.A.ID, p.B.ID), max(p.A.ID, p.B.ID)}] = p.Reason + p.A.ID + p.Shared
+		}
+		for i, a := range ids {
+			for _, b := range ids[i:] {
+				p, err := l.db.Read().WaitingDuplicate(ctx, b, a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				if p != nil {
+					got = p.Reason + p.A.ID + p.Shared
+				}
+				if got != want[[2]string{a, b}] {
+					t.Errorf("seed %d, %s and %s: %q, the list has %q", seed, a, b, got, want[[2]string{a, b}])
+				}
+			}
+		}
+		if len(pairs) == 0 || len(crowded) == 0 {
+			t.Errorf("seed %d made %d pairs and %d crowded groups", seed, len(pairs), len(crowded))
+		}
 	}
 }

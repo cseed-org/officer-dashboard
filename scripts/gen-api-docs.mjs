@@ -38,6 +38,7 @@ export const NOTES = {
   designRequestMove: '`handles_design` or an owner; the requester for some moves',
   designRequestUpdate: 'requester or an owner',
   duplicateDismiss: 'browser only',
+  duplicateDismissUndo: 'browser only',
   duplicatesList: 'browser only',
   eventDesignNeed: "`not_needed` needs `handles_design` or to be the event's host",
   financeReport: 'most reports need `approve_purchases`; `format=csv` answers CSV',

@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -42,20 +42,17 @@ type crowdedGroupDTO struct {
 	Members int    `json:"members"`
 }
 
-func duplicatePair(p store.DuplicatePair) (duplicatePairDTO, error) {
+func duplicatePair(p *store.DuplicatePair) (duplicatePairDTO, error) {
 	out := duplicatePairDTO{Reason: p.Reason}
 	fields := [2][]string{}
-	for i, m := range []cloudflare.Person{p.A, p.B} {
-		who := duplicatePersonDTO{ID: m.ID, Name: memberName(m), JoinDate: m.JoinDate}
-		if called := strings.TrimSpace(deref(m.PreferredName)); called != "" {
+	for i, m := range []*store.DuplicateMember{p.A, p.B} {
+		who := duplicatePersonDTO{ID: m.ID, Name: strings.TrimSpace(m.FirstName + " " + m.LastName), JoinDate: m.JoinDate}
+		if called := strings.TrimSpace(m.PreferredName); called != "" {
 			who.PreferredName = &called
 		}
 		var first *string
-		for _, f := range []struct {
-			name  string
-			email *string
-		}{{"uw", m.UWEmail}, {"cs", m.CSEmail}, {"personal", m.PersonalEmail}} {
-			written := strings.TrimSpace(deref(f.email))
+		for _, f := range []struct{ name, email string }{{"uw", m.UWEmail}, {"cs", m.CSEmail}, {"personal", m.PersonalEmail}} {
+			written := strings.TrimSpace(f.email)
 			if written == "" {
 				continue
 			}
@@ -105,7 +102,7 @@ func (c *Ctx) duplicatesList() error {
 	}); err != nil {
 		return err
 	}
-	var pairs []store.DuplicatePair
+	var pairs []*store.DuplicatePair
 	var groups []store.CrowdedGroup
 	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) (err error) {
 		pairs, groups, err = q.DuplicateMembers(c.Context())
@@ -131,6 +128,7 @@ func (c *Ctx) duplicatesList() error {
 
 // duplicateDismiss answers "not the same person" for a pair on the list. The evidence is looked at
 // again in the same transaction, so nobody answers for a pair that has changed since they saw it.
+// answerId is for its Undo.
 func (c *Ctx) duplicateDismiss() error {
 	if err := c.duplicatesAllowed(); err != nil {
 		return err
@@ -139,7 +137,7 @@ func (c *Ctx) duplicateDismiss() error {
 		return err
 	}
 	var ids []string
-	var seen string
+	var seen, answer string
 	if err := c.jsonBody(func(r *validate.Reader) {
 		ids = r.Strings("personIds", true, 2, 2, nil, 500)
 		seen = r.Str("fingerprint", validate.S{Req: true, Min: 1, Max: 64}).V
@@ -152,35 +150,67 @@ func (c *Ctx) duplicateDismiss() error {
 		if err != nil {
 			return err
 		}
-		pairs, _, err := w.DuplicateMembers(ctx)
+		pair, err := w.WaitingDuplicate(ctx, ids[0], ids[1])
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(pairs, func(p store.DuplicatePair) bool {
-			return p.A.ID != p.B.ID && slices.Contains(ids, p.A.ID) && slices.Contains(ids, p.B.ID)
-		})
-		if i < 0 {
+		if pair == nil {
 			return conflict("This pair is no longer on the list: somebody answered it, or one of the records changed.")
 		}
-		now, err := duplicatePair(pairs[i])
+		now, err := duplicatePair(pair)
 		if err != nil {
 			return err
 		}
 		if now.Fingerprint != seen {
 			return conflict("One of these records changed since you saw it. Look at the pair again.")
 		}
-		if err := w.DismissDuplicate(ctx, pairs[i], &u.ID, c.S.nowMs()); err != nil {
+		if answer, err = w.DismissDuplicate(ctx, pair, &u.ID, c.S.nowMs()); err != nil {
 			return err
 		}
-		return c.auditDismissal(ctx, w, pairs[i])
+		return c.auditDuplicate(ctx, w, "member.duplicate_dismissed", pair.A.ID, pair.B.ID, pair.Reason)
 	}); err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"answerId": answer})
+	return nil
+}
+
+// duplicateDismissUndo takes back one answer, and only that one.
+func (c *Ctx) duplicateDismissUndo() error {
+	if err := c.duplicatesAllowed(); err != nil {
+		return err
+	}
+	if _, err := c.can(auth.EditOfficers); err != nil {
+		return err
+	}
+	var answer string
+	if err := c.jsonBody(func(r *validate.Reader) {
+		answer = r.Str("answerId", validate.S{Req: true, Min: 1, Max: 64}).V
+	}); err != nil {
+		return err
+	}
+	ctx := c.Context()
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if _, err := c.canIn(w, auth.EditOfficers); err != nil {
+			return err
+		}
+		a, b, reason, err := w.UndoDismissal(ctx, answer)
+		if err != nil {
+			return err
+		}
+		return c.auditDuplicate(ctx, w, "member.duplicate_dismissal_undone", a, b, reason)
+	})
+	if errors.Is(err, store.ErrOutdated) {
+		return conflict("This answer can't be undone: it was undone already, or somebody answered the pair again since.")
+	}
+	if err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }
 
-// auditDismissal says who answered for which IDs. No name or address: the log can't be rewritten.
-func (c *Ctx) auditDismissal(ctx context.Context, w *store.Queries, p store.DuplicatePair) error {
-	return c.audit(ctx, w, "member.duplicate_dismissed", "member", p.A.ID, nil, map[string]any{"otherId": p.B.ID, "reason": p.Reason})
+// auditDuplicate says who answered for which IDs. No name or address: the log can't be rewritten.
+func (c *Ctx) auditDuplicate(ctx context.Context, w *store.Queries, action, id, other, reason string) error {
+	return c.audit(ctx, w, action, "member", id, nil, map[string]any{"otherId": other, "reason": reason})
 }

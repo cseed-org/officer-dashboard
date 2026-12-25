@@ -935,8 +935,12 @@ must(doubles.json.total === 1 && doubles.json.items[0].reason === 'name', 'two r
 const apart = {personIds:doubles.json.items[0].people.map((p) => p.id),fingerprint:doubles.json.items[0].fingerprint};
 await call('duplicateDismiss',{who:officer,body:apart,expect:403});
 await call('duplicateDismiss',{who:directorA,body:{...apart,fingerprint:'old'},expect:409});
-await call('duplicateDismiss',{who:directorA,body:apart});
+const keptApart = await call('duplicateDismiss',{who:directorA,body:apart});
 must((await call('duplicatesList',{who:officer})).json.total === 0, 'an answered pair is not listed again');
+await call('duplicateDismissUndo',{who:officer,body:keptApart.json,expect:403});
+await call('duplicateDismissUndo',{who:directorA,body:keptApart.json});
+await call('duplicateDismissUndo',{who:directorA,body:keptApart.json,expect:409});
+must((await call('duplicatesList',{who:officer})).json.total === 1, 'Undo lists the pair again');
 db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_id);
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {

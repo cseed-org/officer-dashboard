@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 
-	"officerdashboard/internal/cloudflare"
+	"officerdashboard/internal/auth"
 )
 
 // Member records that may be one person twice (Members → Needs review), and the pairs an officer
@@ -24,22 +24,36 @@ const (
 	DuplicatePreferred = "preferred_name" // the same only with a name one of them goes by
 )
 
-// duplicateReasons is every reason, the strongest first.
-var duplicateReasons = []string{DuplicateUWEmail, DuplicateEmail, DuplicateName, DuplicatePreferred}
+// duplicateReasons is every reason, the strongest first. A reason's rank is its place here.
+var duplicateReasons = [...]string{DuplicateUWEmail, DuplicateEmail, DuplicateName, DuplicatePreferred}
 
-// duplicateGroupMax is how many records may share a name or an address before they stop being
-// paired: ten make 45 pairs, and more say that the name is common, not that it is one person.
+// duplicateGroupMax is how many records may share a name or an address before that stops making
+// pairs: ten make 45 pairs, and more say that the name is common, not that it is one person. A pair
+// that something else makes keeps its strongest reason, however many share that.
 const duplicateGroupMax = 10
+
+// DuplicateMember is what the list needs of a member.
+type DuplicateMember struct {
+	ID, FirstName, LastName, PreferredName string
+	UWEmail, CSEmail, PersonalEmail        string
+	JoinDate                               string
+
+	keys [len(duplicateReasons)][]duplicateKey
+	sort string
+}
+
+// duplicateKey is something a record can share: as it is compared, and as the record has it.
+type duplicateKey struct{ key, written string }
 
 // DuplicatePair is two member records that may be one person. A joined first.
 type DuplicatePair struct {
 	Reason string // the strongest one
-	A, B   cloudflare.Person
+	A, B   *DuplicateMember
 	// Shared is what they share, as it is compared: an address, or a name's match key.
 	Shared string
 }
 
-// CrowdedGroup is a name or an address on too many records to pair them.
+// CrowdedGroup is a name or an address on too many records to make pairs.
 type CrowdedGroup struct {
 	Reason, Value string // as one of the records has it
 	Members       int
@@ -62,55 +76,67 @@ func DuplicateEmailKey(email string) (key string, uw bool) {
 	return key, false
 }
 
-// duplicateKeys is what a record is grouped by: for each reason, what is compared and how the
-// record writes it.
-func duplicateKeys(p cloudflare.Person) map[string]map[string]string {
-	keys := map[string]map[string]string{}
-	add := func(reason, key, written string) {
-		if keys[reason] == nil {
-			keys[reason] = map[string]string{}
-		}
-		if keys[reason][key] == "" {
-			keys[reason][key] = strings.TrimSpace(written)
-		}
+// addKey adds what a record can share for the reason with this rank, once.
+func (m *DuplicateMember) addKey(rank int, key, written string) {
+	if key != "" && !slices.ContainsFunc(m.keys[rank], func(k duplicateKey) bool { return k.key == key }) {
+		m.keys[rank] = append(m.keys[rank], duplicateKey{key, strings.TrimSpace(written)})
 	}
-	for i, e := range []*string{p.UWEmail, p.CSEmail, p.PersonalEmail} {
-		if key, uw := DuplicateEmailKey(deref(e)); key != "" {
-			if uw || i == 0 {
-				add(DuplicateUWEmail, key, *e)
-			}
-			add(DuplicateEmail, key, *e)
-		}
-	}
-	if MatchKey(p.LastName) == "" {
-		return keys
-	}
-	for i, first := range []string{p.FirstName, deref(p.PreferredName)} {
-		if MatchKey(first) == "" {
-			continue
-		}
-		name := first + " " + p.LastName
-		if i == 0 {
-			add(DuplicateName, MatchKey(name), name)
-		}
-		add(DuplicatePreferred, MatchKey(name), name)
-	}
-	return keys
 }
 
-// duplicateCandidates are the members in the directory, by ID. One whose removal or undo isn't
-// settled is left out: what is on file may be about to go, or to change.
-func (q *Queries) duplicateCandidates(ctx context.Context) ([]cloudflare.Person, error) {
-	out := []cloudflare.Person{}
-	err := iter(q.q.QueryContext(ctx, `SELECT record_json FROM members_mirror m
- WHERE NOT EXISTS (SELECT 1 FROM member_status s WHERE s.person_id = m.person_id AND s.state <> 'expired') ORDER BY person_id`)).each(func(rows *sql.Rows) error {
-		var raw string
-		var p cloudflare.Person
-		if err := rows.Scan(&raw); err != nil {
-			return err
+// compare works out what the record can share, and where it goes in the list.
+func (m *DuplicateMember) compare() {
+	for i, e := range []string{m.UWEmail, m.CSEmail, m.PersonalEmail} {
+		key, uw := DuplicateEmailKey(e)
+		if uw || i == 0 {
+			m.addKey(0, key, e)
 		}
-		err := json.Unmarshal([]byte(raw), &p)
-		out = append(out, p)
+		m.addKey(1, key, e)
+	}
+	last, first, called := MatchKey(m.LastName), MatchKey(m.FirstName), MatchKey(m.PreferredName)
+	m.sort = last + " " + first
+	if last != "" && first != "" {
+		m.addKey(2, first+" "+last, m.FirstName+" "+m.LastName)
+		m.addKey(3, first+" "+last, m.FirstName+" "+m.LastName)
+	}
+	if last != "" && called != "" {
+		m.addKey(3, called+" "+last, m.PreferredName+" "+m.LastName)
+	}
+}
+
+// shares lists what two records share, the strongest first, with the rank of the reason.
+func (m *DuplicateMember) shares(o *DuplicateMember, each func(rank int, key string) (more bool)) {
+	for rank := range m.keys {
+		for _, k := range m.keys[rank] {
+			if slices.ContainsFunc(o.keys[rank], func(b duplicateKey) bool { return b.key == k.key }) && !each(rank, k.key) {
+				return
+			}
+		}
+	}
+}
+
+// pair is the two as they are listed, with their strongest reason; nil when they share nothing.
+func (m *DuplicateMember) pair(o *DuplicateMember) (p *DuplicatePair, rank int) {
+	m.shares(o, func(r int, key string) bool {
+		p, rank = &DuplicatePair{Reason: duplicateReasons[r], A: m, B: o, Shared: key}, r
+		return false
+	})
+	if p != nil && (o.JoinDate < m.JoinDate || o.JoinDate == m.JoinDate && o.ID < m.ID) {
+		p.A, p.B = o, m
+	}
+	return p, rank
+}
+
+// duplicateMembers reads the members in the directory by ID, each worked out for comparing. One
+// whose removal or undo isn't settled is left out: what is on file may be about to go, or to change.
+func (q *Queries) duplicateMembers(ctx context.Context, where string, args ...any) ([]*DuplicateMember, error) {
+	out := []*DuplicateMember{}
+	err := iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name, coalesce(json_extract(record_json,'$.preferred_name'),''), coalesce(uw_email,''),
+ coalesce(json_extract(record_json,'$.cs_email'),''), coalesce(json_extract(record_json,'$.personal_email'),''), join_date FROM members_mirror m
+ WHERE NOT EXISTS (SELECT 1 FROM member_status s WHERE s.person_id = m.person_id AND s.state <> 'expired')`+where+` ORDER BY person_id`, args...)).each(func(rows *sql.Rows) error {
+		var m DuplicateMember
+		err := rows.Scan(&m.ID, &m.FirstName, &m.LastName, &m.PreferredName, &m.UWEmail, &m.CSEmail, &m.PersonalEmail, &m.JoinDate)
+		m.compare()
+		out = append(out, &m)
 		return err
 	})
 	return out, err
@@ -118,24 +144,21 @@ func (q *Queries) duplicateCandidates(ctx context.Context) ([]cloudflare.Person,
 
 type duplicateGroup struct {
 	written string
-	people  []cloudflare.Person
+	people  []int // where they are in the list of members
 }
 
-// duplicateGroups gathers the records by what they could share: by reason, then by what is compared.
-func duplicateGroups(people []cloudflare.Person) map[string]map[string]*duplicateGroup {
-	groups := map[string]map[string]*duplicateGroup{}
-	for _, reason := range duplicateReasons {
-		groups[reason] = map[string]*duplicateGroup{}
-	}
-	for _, p := range people {
-		for reason, keys := range duplicateKeys(p) {
-			for key, written := range keys {
-				g := groups[reason][key]
+// duplicateGroups gathers the records by what they could share, for each reason.
+func duplicateGroups(people []*DuplicateMember) (groups [len(duplicateReasons)]map[string]*duplicateGroup) {
+	for rank := range groups {
+		groups[rank] = make(map[string]*duplicateGroup, len(people))
+		for i, m := range people {
+			for _, k := range m.keys[rank] {
+				g := groups[rank][k.key]
 				if g == nil {
-					g = &duplicateGroup{written: written}
-					groups[reason][key] = g
+					g = &duplicateGroup{written: k.written}
+					groups[rank][k.key] = g
 				}
-				g.people = append(g.people, p)
+				g.people = append(g.people, i)
 			}
 		}
 	}
@@ -143,78 +166,173 @@ func duplicateGroups(people []cloudflare.Person) map[string]map[string]*duplicat
 }
 
 // dismissedDuplicates maps each pair of members answered "not the same person", the lower ID first,
-// to the reason it was listed for.
-func (q *Queries) dismissedDuplicates(ctx context.Context) (map[[2]string]string, error) {
-	out := map[[2]string]string{}
-	err := iter(q.q.QueryContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE pair = 'members'`)).each(func(rows *sql.Rows) error {
+// to the rank of the strongest reason it was answered for. where narrows it.
+func (q *Queries) dismissedDuplicates(ctx context.Context, where string, args ...any) (map[[2]string]int, error) {
+	out := map[[2]string]int{}
+	err := iter(q.q.QueryContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE pair = 'members'`+where, args...)).each(func(rows *sql.Rows) error {
 		var ids [2]string
 		var reason string
-		err := rows.Scan(&ids[0], &ids[1], &reason)
-		out[ids] = reason
-		return err
+		if err := rows.Scan(&ids[0], &ids[1], &reason); err != nil {
+			return err
+		}
+		rank := slices.Index(duplicateReasons[:], reason)
+		if was, ok := out[ids]; !ok || rank < was {
+			out[ids] = rank
+		}
+		return nil
 	})
 	return out, err
 }
 
 // DuplicateMembers lists the pairs that wait for an officer, the strongest reason first and then by
 // name, each pair once. Pairs answered "not the same person" come back only for a stronger reason.
-func (q *Queries) DuplicateMembers(ctx context.Context) ([]DuplicatePair, []CrowdedGroup, error) {
-	pairs, crowded := []DuplicatePair{}, []CrowdedGroup{}
-	people, err := q.duplicateCandidates(ctx)
+func (q *Queries) DuplicateMembers(ctx context.Context) ([]*DuplicatePair, []CrowdedGroup, error) {
+	pairs, crowded := []*DuplicatePair{}, []CrowdedGroup{}
+	people, err := q.duplicateMembers(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	groups := duplicateGroups(people)
-	answered, err := q.dismissedDuplicates(ctx)
+	answered, err := q.dismissedDuplicates(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	seen, said := map[[2]string]bool{}, map[string]int{}
-	for rank, reason := range duplicateReasons {
-		for _, key := range slices.Sorted(maps.Keys(groups[reason])) {
-			g := groups[reason][key]
+	seen := map[[2]int]bool{}
+	add := func(i, j int) {
+		if seen[[2]int{i, j}] {
+			return
+		}
+		seen[[2]int{i, j}] = true
+		pair, rank := people[i].pair(people[j])
+		if was, ok := answered[[2]string{people[i].ID, people[j].ID}]; !ok || rank < was {
+			pairs = append(pairs, pair)
+		}
+	}
+	said := map[string]int{}
+	for rank, groups := range duplicateGroups(people) {
+		maps.DeleteFunc(groups, func(_ string, g *duplicateGroup) bool { return len(g.people) < 2 })
+		for _, key := range slices.Sorted(maps.Keys(groups)) {
+			g := groups[key]
 			if n := len(g.people); n > duplicateGroupMax {
 				if said[key] != n { // a UW address is grouped again as an address, a name again with preferred names
-					crowded = append(crowded, CrowdedGroup{Reason: reason, Value: g.written, Members: n})
+					crowded = append(crowded, CrowdedGroup{Reason: duplicateReasons[rank], Value: g.written, Members: n})
 				}
 				said[key] = n
 				continue
 			}
 			for i, a := range g.people {
-				for _, b := range g.people[i+1:] { // by ID, so a's is the lower one
-					ids := [2]string{a.ID, b.ID}
-					if seen[ids] {
-						continue
-					}
-					seen[ids] = true
-					if was, ok := answered[ids]; ok && slices.Index(duplicateReasons, was) <= rank {
-						continue
-					}
-					pair := DuplicatePair{Reason: reason, A: a, B: b, Shared: key}
-					if b.JoinDate < a.JoinDate {
-						pair.A, pair.B = b, a
-					}
-					pairs = append(pairs, pair)
+				for _, b := range g.people[i+1:] {
+					add(a, b)
 				}
 			}
 		}
 	}
-	slices.SortFunc(pairs, func(x, y DuplicatePair) int {
-		name := func(p cloudflare.Person) string { return MatchKey(p.LastName + " " + p.FirstName) }
+	slices.SortFunc(pairs, func(x, y *DuplicatePair) int {
 		return cmp.Or(
-			cmp.Compare(slices.Index(duplicateReasons, x.Reason), slices.Index(duplicateReasons, y.Reason)),
-			cmp.Compare(name(x.A), name(y.A)), cmp.Compare(x.A.ID, y.A.ID), cmp.Compare(x.B.ID, y.B.ID))
+			cmp.Compare(slices.Index(duplicateReasons[:], x.Reason), slices.Index(duplicateReasons[:], y.Reason)),
+			cmp.Compare(x.A.sort, y.A.sort), cmp.Compare(x.A.ID, y.A.ID), cmp.Compare(x.B.ID, y.B.ID))
 	})
 	return pairs, crowded, nil
 }
 
-// DismissDuplicate remembers that two member records are two people, and for which reason they
-// were listed.
-func (q *Queries) DismissDuplicate(ctx context.Context, p DuplicatePair, by *string, now int64) error {
-	a, b := min(p.A.ID, p.B.ID), max(p.A.ID, p.B.ID)
-	return q.Exec(ctx, `INSERT INTO duplicate_dismissals(pair,a_id,b_id,reason,decided_by,decided_at) VALUES('members',?,?,?,?,?)
- ON CONFLICT(pair,a_id,b_id) DO UPDATE SET reason=excluded.reason,decided_by=excluded.decided_by,decided_at=excluded.decided_at`, a, b, p.Reason, by, now)
+// WaitingDuplicate is the pair DuplicateMembers would list for these two members, or nil. It reads
+// only the two, and the size of what they share, so an answer doesn't keep the writer long.
+func (q *Queries) WaitingDuplicate(ctx context.Context, one, other string) (*DuplicatePair, error) {
+	two, err := q.duplicateMembers(ctx, ` AND person_id IN (?,?)`, one, other)
+	if err != nil || len(two) != 2 {
+		return nil, err
+	}
+	pair, rank := two[0].pair(two[1])
+	if pair == nil {
+		return nil, nil
+	}
+	answered, err := q.dismissedDuplicates(ctx, ` AND a_id = ? AND b_id = ?`, two[0].ID, two[1].ID)
+	if err != nil {
+		return nil, err
+	}
+	if was, ok := answered[[2]string{two[0].ID, two[1].ID}]; ok && was <= rank {
+		return nil, nil
+	}
+	listed := false
+	two[0].shares(two[1], func(rank int, key string) bool {
+		var crowd bool
+		crowd, err = q.duplicateCrowd(ctx, rank, key)
+		listed = err == nil && !crowd
+		return err == nil && !listed
+	})
+	if err != nil || !listed {
+		return nil, err
+	}
+	return pair, nil
 }
+
+// duplicateCrowd says whether too many members share this to make pairs. For an address it reads
+// only the records that have its first part.
+func (q *Queries) duplicateCrowd(ctx context.Context, rank int, key string) (bool, error) {
+	where, args := "", []any{}
+	if name, _, ok := strings.Cut(key, "@"); ok {
+		where = ` AND instr(fold(coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')),?) > 0`
+		args = append(args, name+"@")
+	}
+	some, err := q.duplicateMembers(ctx, where, args...)
+	n := 0
+	for _, m := range some {
+		if slices.ContainsFunc(m.keys[rank], func(k duplicateKey) bool { return k.key == key }) {
+			n++
+		}
+	}
+	return n > duplicateGroupMax, err
+}
+
+// DismissDuplicate remembers that two member records are two people, and for which reason they were
+// listed. id is this answer, for UndoDismissal.
+func (q *Queries) DismissDuplicate(ctx context.Context, p *DuplicatePair, by *string, now int64) (id string, err error) {
+	id = auth.UUID()
+	return id, q.Exec(ctx, `INSERT INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_by,decided_at) VALUES(?,'members',?,?,?,?,?)`,
+		id, min(p.A.ID, p.B.ID), max(p.A.ID, p.B.ID), p.Reason, by, now)
+}
+
+// UndoDismissal takes back one answer about two members and says which it was. An earlier one, for a
+// weaker reason, stands. ErrOutdated: it was taken back already, a member was deleted, or the pair
+// was answered again since, which takes a stronger reason.
+func (q *Queries) UndoDismissal(ctx context.Context, id string) (a, b, reason string, err error) {
+	err = q.q.QueryRowContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE id = ? AND pair = 'members'`, id).Scan(&a, &b, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", ErrOutdated
+	}
+	if err != nil {
+		return "", "", "", err
+	}
+	answered, err := q.dismissedDuplicates(ctx, ` AND a_id = ? AND b_id = ?`, a, b)
+	if err != nil {
+		return "", "", "", err
+	}
+	if duplicateReasons[answered[[2]string{a, b}]] != reason {
+		return "", "", "", ErrOutdated
+	}
+	return a, b, reason, q.Exec(ctx, `DELETE FROM duplicate_dismissals WHERE id = ?`, id)
+}
+
+// PlanDuplicateAnswers adds to a deletion the audit entries about pairs with this member. Those
+// filed under the other member name this one, so the deletion has to name them to blank them.
+func (q *Queries) PlanDuplicateAnswers(ctx context.Context, p *ErasePlan) error {
+	return iter(q.q.QueryContext(ctx, `SELECT id, entity_id IS ?1 FROM audit_log WHERE action IN ('member.duplicate_dismissed','member.duplicate_dismissal_undone')
+ AND after_json IS NOT NULL AND (entity_id IS ?1 OR json_extract(after_json,'$.otherId') = ?1) ORDER BY created_at, id`, p.t.PersonID)).each(func(rows *sql.Rows) error {
+		var id string
+		var own bool
+		if err := rows.Scan(&id, &own); err != nil {
+			return err
+		}
+		p.pairs = append(p.pairs, id)
+		if !own {
+			p.audit = append(p.audit, id)
+		}
+		return nil
+	})
+}
+
+// DuplicateAnswers are the entries PlanDuplicateAnswers found. They are part of what the officer
+// approves: an answer given after that is a new list.
+func (p *ErasePlan) DuplicateAnswers() []string { return p.pairs }
 
 // ForgetMemberMarks erases what officers noted about a member who is deleted: the potential alum
 // mark, and the answers that name them in a pair.

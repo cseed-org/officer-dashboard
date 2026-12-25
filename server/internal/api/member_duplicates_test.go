@@ -123,14 +123,14 @@ func TestDuplicatesWhoMaySeeAndAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for method, path := range map[string]string{http.MethodGet: duplicatesPath, http.MethodPost: dismissPath} {
+	for path, method := range map[string]string{duplicatesPath: http.MethodGet, dismissPath: http.MethodPost, duplicatesPath + "/undo": http.MethodPost} {
 		ctx := context.WithValue(context.Background(), agentPrincipalKey{}, principal{user: u, agentID: "grant-1"})
-		req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(`{"personIds":["m-1","m-2"],"fingerprint":"f"}`))
+		req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(`{"personIds":["m-1","m-2"],"fingerprint":"f","answerId":"a"}`))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		e.srv.inner.ServeHTTP(rec, req)
 		if rec.Code != 403 || strings.Contains(rec.Body.String(), "Imogen") {
-			t.Errorf("%s as an agent: %d %s", method, rec.Code, rec.Body.String())
+			t.Errorf("%s as an agent: %d %s", path, rec.Code, rec.Body.String())
 		}
 	}
 	if n := e.scalar(`SELECT count(*) FROM duplicate_dismissals`); n != int64(0) {
@@ -185,15 +185,126 @@ func TestDuplicateDismissChecksThePairAgain(t *testing.T) {
 	}
 }
 
+// An answered pair is filed in the audit log under one of the two and names the other. Deleting
+// either one leaves neither the answer nor what the entries say.
 func TestDeleteErasesDuplicateAnswers(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	connectD1(t, e, newFakeD1(t))
-	e.member("m-twin", "Plain", "O'Member", "plain.two@uw.example")
-	e.mustOK(e.post(dismissPath, notSame(e.mustOK(e.get(duplicatesPath, e.owner())), 0), e.owner()))
-	e.exec(`INSERT INTO duplicate_dismissals(pair,a_id,b_id,reason,decided_at) VALUES('members','m-priya','m-twin','name',1)`)
-	e.mustOK(e.deleteMember("m-plain", map[string]any{"confirmName": "Plain O'Member"}, e.owner()))
-	if got := e.scalar(`SELECT group_concat(a_id||' '||b_id) FROM duplicate_dismissals`); got != "m-priya m-twin" {
-		t.Errorf("answers left: %v", got)
+	for _, gone := range []string{"m-plain", "m-twin"} {
+		t.Run(gone, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			d1 := connectD1(t, e, newFakeD1(t))
+			if _, err := d1.db.Exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-twin','plain.two@uw.example','Plain','O''Member','2026-01-04',1),('m-third','plain.three@uw.example','Plain','O''Member','2026-01-05',1)`); err != nil {
+				t.Fatal(err)
+			}
+			syncMembers(t, e)
+			seen := e.preview(gone).str("fingerprint")
+			for range 3 { // plain and twin, plain and third, twin and third
+				e.mustOK(e.post(dismissPath, notSame(e.mustOK(e.get(duplicatesPath, e.owner())), 0), e.owner()))
+			}
+			body := map[string]any{"confirmName": "Plain O'Member"}
+			expectStatus(t, "a list from before the answers", e.approve(gone, body, seen, e.owner()), 409)
+			e.mustOK(e.deleteMember(gone, body, e.owner()))
+			if n := e.scalar(`SELECT count(*) FROM duplicate_dismissals`); n != int64(1) {
+				t.Errorf("%v answers are left, want the one about the other two", n)
+			}
+			log := e.mustOK(e.get("/api/admin/audit?limit=100", e.owner()))
+			told, blank := 0, 0
+			for i := range log.list("items") {
+				if log.str("items", i, "action") != "member.duplicate_dismissed" {
+					continue
+				}
+				after := fmt.Sprint(log.at("items", i, "after"))
+				if strings.Contains(after, "otherId") {
+					told++
+				} else {
+					blank++
+				}
+				if strings.Contains(after, gone) {
+					t.Errorf("the log still pairs %s: %s", gone, after)
+				}
+			}
+			if told != 1 || blank != 2 {
+				t.Errorf("%d entries tell and %d are blank: %s", told, blank, log.Raw)
+			}
+		})
 	}
+}
+
+// Eleven records share an address, and two of them a name. The name lists those two, for their
+// strongest reason, and an answer holds when the group gets small enough to make pairs, or too big.
+func TestDuplicateReasonIgnoresGroupSize(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for i := range 10 {
+		e.member(fmt.Sprintf("m-%02d", i), fmt.Sprintf("Name%c", 'A'+max(i, 1)), "Pair", "team@uw.example")
+	}
+	e.member("m-10", "Eleventh", "Pair", "team@uw.example")
+	list := func(when string, total int64) reply {
+		t.Helper()
+		r := e.mustOK(e.get(duplicatesPath, e.director()))
+		if r.num("total") != total {
+			t.Fatalf("%s: %d pairs, want %d: %s", when, r.num("total"), total, r.Raw)
+		}
+		return r
+	}
+	r := list("eleven", 1)
+	if r.str("items", 0, "reason") != "uw_email" || r.str("items", 0, "people", 0, "id") != "m-00" || r.str("items", 0, "people", 1, "id") != "m-01" || len(r.list("crowded")) != 1 {
+		t.Fatalf("eleven: %s", r.Raw)
+	}
+	e.mustOK(e.post(dismissPath, notSame(r, 0), e.director()))
+	list("answered", 0)
+	e.member("m-10", "Eleventh", "Pair", "eleventh@uw.example")
+	list("ten, without the answered pair", 44)
+	e.member("m-10", "Eleventh", "Pair", "team@uw.example")
+	list("eleven again", 0)
+}
+
+func TestUndoDuplicateAnswer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const undoPath = duplicatesPath + "/undo"
+	e.member("m-1", "Imogen", "Testerly", "imogen@uw.example")
+	e.member("m-2", "Imogen", "Testerly", "i.testerly@uw.example")
+	e.member("m-3", "Imogen", "Testerly", "third@uw.example")
+	total := func(when string, want int64) reply {
+		t.Helper()
+		r := e.mustOK(e.get(duplicatesPath, e.director()))
+		if r.num("total") != want {
+			t.Fatalf("%s: %s", when, r.Raw)
+		}
+		return r
+	}
+	answer := func(r reply) map[string]any {
+		t.Helper()
+		return map[string]any{"answerId": e.mustOK(e.post(dismissPath, notSame(r, 0), e.director())).str("answerId")}
+	}
+	first := answer(total("three pairs", 3))
+	answer(total("one answered", 2))
+	expectStatus(t, "anonymous", e.post(undoPath, first, anon), 401)
+	refused(t, "a plain officer", e.post(undoPath, first, e.officer()), "edit_officers")
+	expectStatus(t, "no answer", e.post(undoPath, map[string]any{}, e.director()), 400)
+	expectStatus(t, "an unknown answer", e.post(undoPath, map[string]any{"answerId": "nope"}, e.director()), 409)
+	total("two answered", 1)
+	e.mustOK(e.post(undoPath, first, e.owner())) // another officer may
+	r := total("only that one is back", 2)
+	if r.str("items", 0, "people", 0, "id") != "m-1" || r.str("items", 0, "people", 1, "id") != "m-2" {
+		t.Fatalf("another pair is back: %s", r.Raw)
+	}
+	expectStatus(t, "twice", e.post(undoPath, first, e.director()), 409)
+	if got := e.scalar(`SELECT entity_id||' '||after_json||' '||actor_user_id FROM audit_log WHERE action='member.duplicate_dismissal_undone'`); got != `m-1 {"otherId":"m-2","reason":"name"} user-leadership` {
+		t.Errorf("audit log: %v", got)
+	}
+
+	// Answered again: the old Undo is for an answer that is gone.
+	again := answer(r)
+	expectStatus(t, "an Undo from before", e.post(undoPath, first, e.director()), 409)
+	// And again for a stronger reason: the one in between can't be taken out from under it.
+	e.member("m-2", "Imogen", "Testerly", "IMOGEN@uw.example")
+	strong := answer(total("a stronger reason", 2))
+	expectStatus(t, "an Undo of the weaker answer", e.post(undoPath, again, e.director()), 409)
+	e.mustOK(e.post(undoPath, strong, e.director()))
+	total("the stronger reason asks again", 2)
+	e.member("m-2", "Imogen", "Testerly", "i.testerly@uw.example")
+	total("the weaker answer stands", 1)
 }

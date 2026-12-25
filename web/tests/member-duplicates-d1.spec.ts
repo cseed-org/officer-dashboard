@@ -37,6 +37,7 @@ function pairs(project: string) {
 
 const review = (page: Page) => page.locator('[data-needs-review]');
 const rows = (page: Page) => page.locator('[data-duplicates] .guest-review-row');
+const toast = (page: Page) => page.locator('.toast');
 const not = (page: Page, names: string) => page.getByRole('button', { name: `Not the same person: ${names}` });
 
 test('any officer sees a pair of each kind, the strongest first, and can only open the profiles', async ({ page }, info) => {
@@ -75,9 +76,14 @@ test('"Not the same person" is remembered, until there is a stronger reason', as
   await page.screenshot({ path: info.outputPath('duplicates.png'), animations: 'disabled' });
 
   const imogen = 'Imogen Testerly and Imogen Testerly';
-  await not(page, imogen).press('Enter');
+  // Two equal names are told apart for a screen reader.
+  const told = 'Imogen Testerly, imogen-sample@uw.edu and Imogen Testerly, i.testerly@example.com';
+  await expect(rows(page).nth(2).getByRole('link', { name: 'Imogen Testerly, i.testerly@example.com' })).toHaveAttribute('href', `/members/imogen-2-${s}`);
+  await not(page, told).press('Enter');
   await expect(rows(page)).toHaveCount(3);
-  await expect(page.locator('.toast')).toHaveText(`${imogen} stay two members. They are listed again only for a stronger reason.`);
+  await expect(toast(page)).toHaveText(`${imogen} stay two members. They are listed again only for a stronger reason. Undo`);
+  expect(await overflow(page)).toEqual([]);
+  await page.screenshot({ path: info.outputPath('duplicates-undo.png'), animations: 'disabled' });
   await expect(review(page).getByRole('heading', { name: 'Needs review (3)' })).toBeVisible();
   await expect(not(page, 'Theodora Fakeworth and Theo Fakeworth')).toBeFocused();
   await sync(page);
@@ -103,11 +109,65 @@ test('a pair that changed since the officer saw it is not answered, but shown ag
   await sync(page);
   const names = 'Theodora Fakeworth and Theo Fakeworth';
   await not(page, names).click();
-  await expect(review(page).getByRole('alert')).toContainText('One of these records changed since you saw it.');
+  await expect(page.getByRole('alert')).toContainText('One of these records changed since you saw it.');
   await expect(rows(page).filter({ hasText: names })).toContainText('another.theo@example.com');
+  await expect(not(page, names)).toBeFocused();
   await not(page, names).click();
   await expect(rows(page)).toHaveCount(3);
-  await expect(review(page).getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Undo brings back that pair, and not once somebody answered it again', async ({ page }, info) => {
+  await devLoginOwner(page);
+  pairs(info.project.name);
+  await sync(page);
+  await page.goto('/members');
+  const rowan = 'Rowan Sampleton and Rowan Sampleton-Reyes';
+  await not(page, 'Devraj Placeholder and Dev Placeholder').click();
+  await expect(rows(page)).toHaveCount(3);
+  await not(page, rowan).click();
+  await expect(rows(page)).toHaveCount(2);
+  await toast(page).getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(toast(page)).toHaveText(`${rowan} are listed again.`);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(review(page)).not.toContainText('Devraj');
+  await expect(not(page, rowan)).toBeFocused();
+
+  // Another tab takes the answer back and gives it again: this Undo is for one that is gone.
+  let answer = '';
+  page.on('response', async (r) => {
+    if (r.url().endsWith('/duplicates/dismiss')) answer = await r.text();
+  });
+  await not(page, rowan).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect.poll(() => answer).toContain('answerId');
+  expect(await page.evaluate(async (body) => (await fetch('/api/people/duplicates/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, answer)).toBe(200);
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('alert')).toContainText("This answer can't be undone");
+  await expect(rows(page)).toHaveCount(3);
+});
+
+test('two officers answer the last pair: the second one is told, and keeps their place', async ({ page, context }, info) => {
+  await devLoginOwner(page);
+  const s = `${info.project.name}${Date.now().toString(36)}`;
+  // No names, as D1 can have them: the email stands in, and the join dates tell the two apart.
+  for (const [id, join_date] of [['blank-1', '2025-10-03'], ['blank-2', '2026-11-20']] as const) d1.save(`${id}-${s}`, { first_name: '', last_name: '', join_date, personal_email: 'nameless@example.com' });
+  await sync(page);
+  await page.goto('/members');
+  const other = await context.newPage();
+  await other.goto('/members');
+  const names = 'nameless@example.com, joined Oct 3, 2025 and nameless@example.com, joined Nov 20, 2026';
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByRole('link', { name: 'nameless@example.com, joined Nov 20, 2026' })).toHaveAttribute('href', `/members/blank-2-${s}`);
+  await not(other, names).click();
+  await expect(review(other)).toHaveCount(0);
+  await not(page, names).press('Enter');
+  await expect(review(page)).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('This pair is no longer on the list: somebody answered it');
+  await expect(page.locator('#main')).toBeFocused();
+  await page.waitForTimeout(7000); // longer than other messages stay
+  await page.getByRole('alert').getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('the duplicates and the other questions do not hide each other, and long lists have pages', async ({ page }) => {
@@ -124,20 +184,20 @@ test('the duplicates and the other questions do not hide each other, and long li
   });
   await page.route('**/api/people/duplicates/dismiss', (route) => {
     total--;
-    return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ json: { answerId: 'answer-1' } });
   });
   await devLoginOwner(page);
   await page.goto('/members');
   await expect(review(page).getByRole('heading', { name: 'Needs review (12)' })).toBeVisible();
   await expect(rows(page)).toHaveCount(10);
   await expect(rows(page).first().locator('.badge')).toHaveText('Same name');
-  await expect(review(page)).toContainText('12 member records have the name “Sam Lee”. That is too many to list as pairs');
+  await expect(review(page)).toContainText('12 member records have the name “Sam Lee”, too many to list as pairs.');
   const pages = page.getByRole('navigation', { name: 'Possible duplicates pages' });
   await expect(pages).toContainText('1–10 of 11');
   await pages.getByRole('button', { name: 'Next' }).click();
   await expect(rows(page)).toHaveCount(1);
   // The only pair of the last page: back to the page before.
-  await not(page, 'Pair 11 and Pair 11').click();
+  await not(page, 'Pair 11, ID m-11a and Pair 11, ID m-11b').click();
   await expect(rows(page)).toHaveCount(10);
   await expect(pages).toHaveCount(0);
 

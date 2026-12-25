@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import type { DuplicatePair, DuplicatesResponse } from '../../lib/contracts';
+import type { ComponentChildren } from 'preact';
+import { type Dispatch, type StateUpdater, useEffect, useRef, useState } from 'preact/hooks';
+import type { DuplicatePair } from '../../lib/contracts';
 import { ApiCallError, api } from '../../lib/api/client';
 import { useApi, useLastData } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate } from '../../lib/format';
-import { focusNext } from './panel';
-import { errorMessage, Notice } from './states';
+import { focusNext, nowhere } from './panel';
+import { errorMessage } from './states';
 import './duplicate-members.css';
 
 const PAGE = 10;
+type DuplicatePerson = DuplicatePair['people'][number];
 
-/** A page of the possible duplicates. The page before stays in view while another one loads. */
-export function useDuplicates() {
+/** What an answer did, or why it failed. It shows over the page, so it stays when the list goes. */
+export type Said = { text: string; failed?: boolean; undo?: () => void };
+
+/**
+ * A page of the possible duplicates, and the answers. The page before stays in view while another one
+ * loads. This lives longer than the list: the last answer, or a refusal of it, takes the list away.
+ */
+export function useDuplicates(say: (said: Said) => void) {
   const [offset, setOffset] = useState(0);
   const state = useApi('duplicatesList', { query: { limit: PAGE, offset } });
   const data = useLastData(state);
@@ -22,7 +30,105 @@ export function useDuplicates() {
   useEffect(() => {
     if (past) setOffset(Math.max(0, Math.ceil(total / PAGE) - 1) * PAGE);
   }, [past, total]);
-  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset };
+
+  const list = useRef<HTMLUListElement>(null);
+  /** Answers being written: each pair gets one, also when two presses come before the button goes off. */
+  const pending = useRef(new Set<string>());
+  const [busy, setBusy] = useState<string[]>([]);
+  const [answered, setAnswered] = useState<string[]>([]);
+  /** The pair whose button had the focus, when the list is read again under it. */
+  const back = useRef<{ pair: DuplicatePair; at: number } | null>(null);
+  const focusBack = () => {
+    const from = back.current;
+    back.current = null;
+    if (!from || !nowhere()) return;
+    const items = data?.items ?? [];
+    const same = items.find((p) => p.people.every((x) => from.pair.people.some((y) => x.id === y.id)));
+    const next = same ?? items[Math.min(from.at, items.length - 1)];
+    const button = next && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(next.fingerprint)}"] button:enabled`);
+    if (button) button.focus();
+    else focusReview();
+  };
+  useEffect(focusBack, [data]);
+
+  const write = async (pair: DuplicatePair, names: string, save: () => Promise<void>) => {
+    const id = pair.fingerprint;
+    if (pending.current.has(id)) return;
+    pending.current.add(id);
+    setBusy([...pending.current]);
+    try {
+      await save();
+    } catch (err) {
+      say({ text: `${names}: ${errorMessage(err)}`, failed: true });
+      back.current = { pair, at: data?.items.indexOf(pair) ?? 0 };
+      if (err instanceof ApiCallError && err.status === 409) state.reload();
+      else requestAnimationFrame(focusBack);
+    } finally {
+      pending.current.delete(id);
+      setBusy([...pending.current]);
+    }
+  };
+  const undo = (pair: DuplicatePair, names: string, answerId: string) =>
+    write(pair, names, async () => {
+      await api('duplicateDismissUndo', { body: { answerId } });
+      setAnswered((a) => a.filter((x) => x !== pair.fingerprint));
+      say({ text: `${names} are listed again.` });
+      back.current = { pair, at: 0 };
+      state.reload();
+    });
+  const notSame = (pair: DuplicatePair, names: string) =>
+    write(pair, names, async () => {
+      const { answerId } = await api('duplicateDismiss', { body: { personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
+      setAnswered((a) => [...a, pair.fingerprint]);
+      focusNext(list.current, pair.fingerprint);
+      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
+      state.reload();
+    });
+  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answered, notSame };
+}
+
+/** To the heading of Needs review, or the page's when nothing waits any more. */
+function focusReview() {
+  (document.getElementById('needs-review-h') ?? document.getElementById('main'))?.focus({ preventScroll: true });
+}
+
+/** How long a message stays. One with a button gets longer, and waits while somebody is on it. */
+const STAYS_MS = 6000;
+const UNDO_STAYS_MS = 20_000;
+
+/** The message about the last answer. A refusal stays until it is read: the list it is about may be gone. */
+export function AnswerSaid({ said, setSaid }: { said: Said; setSaid: Dispatch<StateUpdater<Said | null>> }) {
+  const done = () => setSaid((now) => (now === said ? null : now)); // not a newer one
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (said.failed || held) return;
+    const t = setTimeout(() => setSaid((now) => (now === said ? null : now)), said.undo ? UNDO_STAYS_MS : STAYS_MS);
+    return () => clearTimeout(t);
+  }, [said, held, setSaid]);
+  const button = (text: ComponentChildren, onClick: () => void) => (
+    <button type="button" class="linkish" onClick={onClick}>{text}</button>
+  );
+  return (
+    <div class="toast" role={said.failed ? 'alert' : 'status'} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
+      {said.text}
+      {said.undo && <> {button('Undo', () => { said.undo!(); done(); })}</>}
+      {said.failed && <> {button('Dismiss', () => { done(); requestAnimationFrame(() => nowhere() && focusReview()); })}</>}
+    </div>
+  );
+}
+
+/** What to call a record: its name, or else its email, or else its ID. */
+const nameOf = (p: DuplicatePerson) => p.name || p.email || `ID ${p.id}`;
+
+/** The same for the links and the button, where two equal names need more to tell them apart. */
+function labelsOf([a, b]: DuplicatePerson[]): string[] {
+  const names = [nameOf(a!), nameOf(b!)];
+  const joined = (p: DuplicatePerson) => `joined ${fmtDate(p.joinDate.slice(0, 10))}`;
+  const more = [(p: DuplicatePerson) => (p.name ? (p.email ?? 'no email on file') : ''), joined, (p: DuplicatePerson) => `ID ${p.id}`];
+  const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  if (!same(names[0]!, names[1]!)) return names;
+  const tell = more.find((of) => !same(of(a!), of(b!)))!;
+  return [`${names[0]}, ${tell(a!)}`, `${names[1]}, ${tell(b!)}`];
 }
 
 const SAME_FIELD = { uw: 'Same UW email', cs: 'Same CS email', personal: 'Same personal email' };
@@ -40,34 +146,11 @@ function reasonOf(pair: DuplicatePair): { tone: string; text: string } {
 }
 
 /** Pairs of member records that may be one person. Any officer sees them; Edit officers answers. */
-export function DuplicateMembers({ data, loading, onPage, onAnswered, onStale }: { data: DuplicatesResponse; loading: boolean; onPage: (offset: number) => void; onAnswered: (message: string) => void; onStale: () => void }) {
+export function DuplicateMembers({ duplicates }: { duplicates: ReturnType<typeof useDuplicates> }) {
   const me = useMe();
   const mayAnswer = me.status === 'ready' && can(me.user, 'edit_officers');
-  const list = useRef<HTMLUListElement>(null);
-  /** Answers being written: each pair gets one, also when two presses come before the button goes off. */
-  const pending = useRef(new Set<string>());
-  const [busy, setBusy] = useState<string[]>([]);
-  const [answered, setAnswered] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const notSame = async (pair: DuplicatePair, names: string) => {
-    const id = pair.fingerprint;
-    if (pending.current.has(id)) return;
-    pending.current.add(id);
-    setBusy([...pending.current]);
-    setError(null);
-    try {
-      await api('duplicateDismiss', { body: { personIds: pair.people.map((p) => p.id), fingerprint: id } });
-      setAnswered((a) => [...a, id]);
-      focusNext(list.current, id);
-      onAnswered(`${names} stay two members. They are listed again only for a stronger reason.`);
-    } catch (err) {
-      setError(`${names}: ${errorMessage(err)}`);
-      if (err instanceof ApiCallError && err.status === 409) onStale();
-    } finally {
-      pending.current.delete(id);
-      setBusy([...pending.current]);
-    }
-  };
+  const { data, loading, list, busy, answered, notSame, setOffset } = duplicates;
+  if (!data) return null;
   const { items, total, offset, crowded } = data;
   return (
     <div class="guest-review-section" data-duplicates>
@@ -75,17 +158,18 @@ export function DuplicateMembers({ data, loading, onPage, onAnswered, onStale }:
       {total > 0 && <p class="muted small flush">Two member records that may be one person. The strongest reasons come first.</p>}
       <ul class="guest-review-list" ref={list} aria-busy={loading || undefined}>
         {items.map((pair) => {
-          const names = pair.people.map((p) => p.name).join(' and ');
+          const names = pair.people.map(nameOf).join(' and ');
+          const labels = labelsOf(pair.people);
           const reason = reasonOf(pair);
           return (
             <li class="guest-review-row" key={pair.fingerprint} data-match={pair.fingerprint}>
               <div class="guest-review-text">
                 <strong>{names}</strong> <span class={`badge badge--${reason.tone}`}>{reason.text}</span>
                 <ul class="dup-people">
-                  {pair.people.map((p) => (
+                  {pair.people.map((p, i) => (
                     <li key={p.id}>
-                      <a href={href.person(p.id)}>{p.name}</a>
-                      {p.preferredName && `, goes by ${p.preferredName}`} · {p.email ?? 'no email on file'} · joined {fmtDate(p.joinDate.slice(0, 10))}
+                      <a href={href.person(p.id)} aria-label={labels[i]}>{nameOf(p)}</a>
+                      {p.preferredName && `, goes by ${p.preferredName}`}{(p.name || !p.email) && ` · ${p.email ?? 'no email on file'}`} · joined {fmtDate(p.joinDate.slice(0, 10))}
                     </li>
                   ))}
                 </ul>
@@ -95,7 +179,7 @@ export function DuplicateMembers({ data, loading, onPage, onAnswered, onStale }:
               ) : (
                 mayAnswer && (
                   <div class="action-row">
-                    <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => void notSame(pair, names)} aria-label={`Not the same person: ${names}`}>
+                    <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => void notSame(pair, names)} aria-label={`Not the same person: ${labels.join(' and ')}`}>
                       Not the same person
                     </button>
                   </div>
@@ -107,24 +191,23 @@ export function DuplicateMembers({ data, loading, onPage, onAnswered, onStale }:
       </ul>
       {crowded.map((g) => (
         <p class="muted small flush" key={g.reason + g.value}>
-          {g.members} member records have {g.reason === 'uw_email' || g.reason === 'email' ? 'the email' : 'the name'} “{g.value}”. That is too many to list as pairs, so search for it below.
+          {g.members} member records have {g.reason === 'uw_email' || g.reason === 'email' ? 'the email' : 'the name'} “{g.value}”, too many to list as pairs.
         </p>
       ))}
       {total > data.limit && (
         <nav class="dup-pages" aria-label="Possible duplicates pages">
           <span class="muted small" role="status">{`${offset + 1}–${Math.min(offset + data.limit, total)} of ${total}`}</span>
           <div class="action-row">
-            <button type="button" class="btn btn--small" disabled={offset === 0} aria-disabled={loading ? 'true' : undefined} onClick={() => !loading && onPage(Math.max(0, offset - data.limit))}>
+            <button type="button" class="btn btn--small" disabled={offset === 0} aria-disabled={loading ? 'true' : undefined} onClick={() => !loading && setOffset(Math.max(0, offset - data.limit))}>
               Previous
             </button>
-            <button type="button" class="btn btn--small" disabled={offset + data.limit >= total} aria-disabled={loading ? 'true' : undefined} onClick={() => !loading && onPage(offset + data.limit)}>
+            <button type="button" class="btn btn--small" disabled={offset + data.limit >= total} aria-disabled={loading ? 'true' : undefined} onClick={() => !loading && setOffset(offset + data.limit)}>
               Next
             </button>
           </div>
         </nav>
       )}
       {!mayAnswer && me.status === 'ready' && total > 0 && <p class="muted small flush">Answering that they are different people needs the Edit officers permission.</p>}
-      {error && <Notice tone="negative">{error}</Notice>}
     </div>
   );
 }

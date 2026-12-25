@@ -6,7 +6,7 @@ import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { type Question, useAsk } from './ask';
-import { DuplicateMembers, useDuplicates } from './DuplicateMembers';
+import { AnswerSaid, DuplicateMembers, type Said, useDuplicates } from './DuplicateMembers';
 import { focusNext } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
 import './people-reviews.css';
@@ -194,7 +194,8 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
  */
 export function NeedsReview({ version = 0 }: { version?: number }) {
   const state = useApi('peopleReviews');
-  const duplicates = useDuplicates();
+  const [said, setSaid] = useState<Said | null>(null);
+  const duplicates = useDuplicates(setSaid);
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;
@@ -202,14 +203,8 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
     state.reload();
     duplicates.reload();
   }, [version]);
-  const [toast, setToast] = useState<string | null>(null);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 6000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  // The last answer empties the list; what it did still shows.
-  const said = toast && <p class="toast" role="status">{toast}</p>;
+  // The last answer empties the list; what it did still shows. Each message is new to a screen reader.
+  const message = said && <AnswerSaid key={said.text} said={said} setSaid={setSaid} />;
   const failed = (
     <>
       {state.status === 'error' && <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load the questions about guests and events" />}
@@ -219,9 +214,9 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
   const { matches, holds } = state.data ?? { matches: [], holds: [] };
   const pairs = duplicates.data;
   const count = matches.length + holds.length + (pairs?.total ?? 0);
-  if (!count && !pairs?.crowded.length) return <>{failed}{said}</>;
-  const changed = (message: string) => {
-    setToast(message);
+  if (!count && !pairs?.crowded.length) return <>{failed}{message}</>;
+  const changed = (text: string) => {
+    setSaid({ text });
     state.reload();
   };
   return (
@@ -232,16 +227,7 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
           Needs review{count > 0 && ` (${count})`}
         </h2>
         {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
-          <DuplicateMembers
-            data={pairs}
-            loading={duplicates.loading}
-            onPage={duplicates.setOffset}
-            onStale={duplicates.reload}
-            onAnswered={(message) => {
-              setToast(message);
-              duplicates.reload();
-            }}
-          />
+          <DuplicateMembers duplicates={duplicates} />
         )}
         {holds.length > 0 && (
           <div class="guest-review-section">
@@ -260,7 +246,7 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
           </div>
         )}
       </section>
-      {said}
+      {message}
     </>
   );
 }

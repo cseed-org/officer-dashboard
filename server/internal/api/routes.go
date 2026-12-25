@@ -65,6 +65,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// Member records that may be one person (member_duplicates.go). Not MCP tools: a person decides.
 	h("GET /api/people/duplicates", (*Ctx).duplicatesList)
 	h("POST /api/people/duplicates/dismiss", (*Ctx).duplicateDismiss)
+	h("POST /api/people/duplicates/undo", (*Ctx).duplicateDismissUndo)
 	h("GET /api/people/{id}", (*Ctx).personProfile)
 	h("POST /api/people/merges/{id}/undo", (*Ctx).mergeUndo)
 	h("POST /api/people/holds/{id}", (*Ctx).eventHoldResolve)

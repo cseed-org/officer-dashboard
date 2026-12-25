@@ -2141,6 +2141,10 @@ export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), tota
 export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
 /** POST /api/people/duplicates/dismiss — these two are not the same person. The pair comes back only for a stronger reason. 409 when the pair isn't on the list any more, or changed since `fingerprint`. */
 export const DuplicateDismissRequest = z.object({ personIds: z.array(MemberId.max(500)).length(2), fingerprint: z.string().min(1).max(64) });
+/** `answerId` is this answer, for its Undo. */
+export const DuplicateDismissedResponse = z.object({ answerId: Id });
+/** POST /api/people/duplicates/undo — takes back that one answer; an earlier one about the pair stands. 409 when it was undone already, or the pair was answered again since. */
+export const DuplicateUndoRequest = z.object({ answerId: z.string().min(1).max(64) });
 /** A dashboard account of someone on a profile. */
 export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable() });
 /** `uw`, `cs`, `personal`: from the member record. `confirmed`: an officer said a guest with it is them. `luma`: from an event registration. */
@@ -2676,7 +2680,8 @@ export const ENDPOINTS = {
   analyticsPeople: { method: 'GET', path: '/api/analytics/people', auth: 'officer', query: AnalyticsPeopleQuery, response: AnalyticsPeopleResponse },
   peopleReviews: { method: 'GET', path: '/api/people/reviews', auth: 'officer', response: PeopleReviewsResponse },
   duplicatesList: { method: 'GET', path: '/api/people/duplicates', auth: 'officer', query: DuplicatesQuery, response: DuplicatesResponse },
-  duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: OkResponse },
+  duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: DuplicateDismissedResponse },
+  duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo', auth: 'edit_officers', body: DuplicateUndoRequest, response: OkResponse },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
   personProfile: { method: 'GET', path: '/api/people/:id', auth: 'officer', response: PersonProfile },
   mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo', auth: 'edit_officers', response: MergeUndoneResponse },

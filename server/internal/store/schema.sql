@@ -149,7 +149,7 @@ WHEN NOT (
   AND NEW.created_at IS OLD.created_at
   AND (
     OLD.entity_type = 'member' AND EXISTS (SELECT 1 FROM audit_log d WHERE d.entity_type = 'member' AND d.entity_id = OLD.entity_id AND d.action = 'member.deleted')
-    OR OLD.action IN ('attendee.merged','attendance.moved','member_email.removed','match_review.confirmed','match_review.rejected')
+    OR OLD.action IN ('attendee.merged','attendance.moved','member_email.removed','match_review.confirmed','match_review.rejected','member.duplicate_dismissed','member.duplicate_dismissal_undone')
      AND EXISTS (SELECT 1 FROM audit_log d, json_each(d.after_json, '$.alsoBlanked') j WHERE d.entity_type = 'member' AND d.action = 'member.deleted' AND j.value = OLD.id)
   )
 )
@@ -553,15 +553,16 @@ CREATE TABLE drive_google_account (
 , oauth_client_id TEXT);
 
 CREATE TABLE duplicate_dismissals (
+ id TEXT PRIMARY KEY,
  pair TEXT NOT NULL CHECK(pair IN ('members','officer_member')),
  a_id TEXT NOT NULL,
  b_id TEXT NOT NULL,
  reason TEXT NOT NULL CHECK(reason IN ('uw_email','email','name','preferred_name')),
  decided_by TEXT REFERENCES users(id),
  decided_at INTEGER NOT NULL,
- PRIMARY KEY(pair, a_id, b_id),
+ UNIQUE(pair, a_id, b_id, reason),
  CHECK(pair <> 'members' OR a_id < b_id)
-) WITHOUT ROWID;
+);
 
 CREATE TABLE erased_guests (luma_guest_id TEXT PRIMARY KEY) WITHOUT ROWID;
 
