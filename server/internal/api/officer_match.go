@@ -9,6 +9,23 @@ import (
 
 // officerMatches says which member each of these accounts is, by the rule in store/officer_match.go.
 func (c *Ctx) officerMatches(ctx context.Context, q *store.Queries, users []store.User) (map[string]store.OfficerMatch, error) {
+	member, err := c.memberOfEmail(ctx, q, users)
+	if err != nil {
+		return nil, err
+	}
+	links, err := q.LinkClaims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]store.OfficerMatch, len(users))
+	for _, u := range users {
+		out[u.ID] = store.MatchOfficer(u, member, links[u.ID])
+	}
+	return out, nil
+}
+
+// memberOfEmail says whose an address of these accounts is, or "".
+func (c *Ctx) memberOfEmail(ctx context.Context, q *store.Queries, users []store.User) (func(email string) string, error) {
 	onRecord, err := c.cachedMemberEmails(ctx, q)
 	if err != nil {
 		return nil, err
@@ -21,15 +38,7 @@ func (c *Ctx) officerMatches(ctx context.Context, q *store.Queries, users []stor
 	if err != nil {
 		return nil, err
 	}
-	links, err := q.LinkClaims(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]store.OfficerMatch, len(users))
-	for _, u := range users {
-		out[u.ID] = store.MatchOfficer(u, store.MemberOf(onRecord, confirmed), links[u.ID])
-	}
-	return out, nil
+	return store.MemberOf(onRecord, confirmed), nil
 }
 
 // memberOfficerAccounts are the accounts of a member, on or off. For a removed member those are the
@@ -109,7 +118,7 @@ func activeOfficers(accounts []store.User) []PersonOfficerDTO {
 	out := []PersonOfficerDTO{}
 	for _, u := range accounts {
 		if u.Active {
-			out = append(out, PersonOfficerDTO{u.ID, u.Name, u.Title})
+			out = append(out, PersonOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, IsOwner: u.IsOwner})
 		}
 	}
 	return out

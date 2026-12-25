@@ -83,39 +83,16 @@
   justify-content: space-between;
   gap: 8px 16px;
 }
-.members-consequences {
-  margin: 0;
-  padding-left: 20px;
-  display: grid;
-  gap: 6px;
-}
 .members-who {
   margin: 0;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-/* Remove, Undo and Delete: the title and the buttons stay, and only what is between them scrolls. */
-.member-dialog {
-  overflow: hidden;
-}
-.member-dialog .drawer-head {
-  padding-top: 20px;
-}
-.member-dialog .drawer-foot {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.member-dialog .drawer-foot > :is(.notice, .field, .members-again) {
+.member-dialog .drawer-foot > .members-again {
   flex: 1 0 100%;
 }
-.member-dialog .drawer-foot .notice--attention {
-  --tone: var(--attention);
-}
-.member-dialog :is(.members-consequences, .members-erased) {
+.member-dialog .members-erased {
   margin-bottom: 16px;
-}
-.members-consequences li {
-  overflow-wrap: anywhere;
 }
 .members-erased h3 {
   margin: 0 0 4px;

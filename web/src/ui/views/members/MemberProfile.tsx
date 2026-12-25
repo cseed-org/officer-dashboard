@@ -12,6 +12,7 @@ import { fmtDate, fmtShort, pct, plural } from '../../../lib/format';
 import { navigate } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { can } from '../../../lib/session';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DrawerBody, DrawerFoot } from '../../components/Drawer';
 import { Fold, Folds } from '../../components/Fold';
 import { Icon } from '../../components/Icon';
@@ -20,9 +21,10 @@ import { PeopleChip } from '../../components/PeopleTable';
 import { PersonFacts, useCopied } from '../../components/PersonDrawer';
 import { errorMessage, ErrorState, Loading } from '../../components/states';
 import { StatRow } from '../../components/StatRow';
-import { ConfirmDialog, removalLine, useMemberAdmin } from './MemberAdmin';
+import { removalLine, useMemberAdmin } from './MemberAdmin';
 import { OfficerSummaryDrawer } from './OfficerSummary';
 import { PersonChips } from './PersonChips';
+import { ProfileOfficers } from './ProfileOfficers';
 import './member-profile.css';
 
 export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string; onEdit: (id: string) => void }) {
@@ -58,7 +60,7 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
     };
   }, [profile?.name]);
 
-  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} />;
+  if (officer) return <OfficerSummaryDrawer officer={officer} onClose={() => navigate('/members')} onLinked={officers.reload} />;
   return (
     <div class="profile" data-profile={profile?.id}>
       <nav class="record-bar" aria-label="Page">
@@ -92,6 +94,10 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
             const guest = guestName(merge, profile.name);
             const moved = r.events ? ` ${plural(r.events, 'event')} moved ${r.member ? `to ${r.member}, who has that email now` : 'back to them'}.` : '';
             setUndone({ text: r.member ? `Undone.${moved}` : `${guest} is separate from ${profile.name} again.${moved}`, personId: r.personId, name: r.member ?? guest });
+            state.reload();
+          }}
+          onUnlinked={(text) => {
+            setUndone({ text, personId: null, name: '' });
             state.reload();
           }}
           onFailed={state.reload}
@@ -139,12 +145,13 @@ function Said({ children, onDismiss }: { children: ComponentChildren; onDismiss:
   );
 }
 
-function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
+function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onFailed }: {
   me: CurrentUser;
   p: PersonProfile;
   titleRef: { current: HTMLHeadingElement | null };
   menu: MenuItem[];
   onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void;
+  onUnlinked: (message: string) => void;
   onFailed: () => void;
 }) {
   const m = p.member;
@@ -192,7 +199,7 @@ function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
         ]}
       />
       <Timeline events={p.events} />
-      <About me={me} p={p} onUndone={onUndone} onFailed={onFailed} />
+      <About me={me} p={p} onUndone={onUndone} onUnlinked={onUnlinked} onFailed={onFailed} />
     </>
   );
 }
@@ -263,16 +270,13 @@ function TimelineRow({ e }: { e: PersonEvent }) {
 const SOURCE: Record<PersonEmail['source'], string> = { uw: 'UW email', cs: 'CS email', personal: 'Personal email', confirmed: 'Confirmed as theirs', luma: 'From an event RSVP' };
 const sourceOf = (e: PersonEmail) => [e.confirmedBy ? `Confirmed by ${e.confirmedBy}` : SOURCE[e.source], e.confirmedAt && fmtDate(e.confirmedAt)].filter(Boolean).join(', ');
 
-function About({ me, p, onUndone, onFailed }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onFailed: () => void }) {
+function About({ me, p, onUndone, onUnlinked, onFailed }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onUnlinked: (message: string) => void; onFailed: () => void }) {
   const [asking, setAsking] = useState<PersonMerge | null>(null);
   const m = p.member;
   const canUndo = can(me, 'edit_officers');
   const summary = [p.emails.length ? plural(p.emails.length, 'email') : 'No emails', p.officers.length ? (p.officers.length > 1 ? `${p.officers.length} officer accounts` : 'officer account') : 'no officer account', p.merges.length && plural(p.merges.length, 'linked guest')].filter(Boolean).join(' · ');
   const facts: [string, ComponentChildren][] = [
-    [
-      p.officers.length > 1 ? 'Officer accounts' : 'Officer account',
-      p.officers.length ? p.officers.map((o) => <a key={o.id} class="profile-account" href={`/officers?person=${encodeURIComponent(o.id)}`}>{[o.name, o.title].filter(Boolean).join(', ')}</a>) : 'None',
-    ],
+    ...(p.officers.length ? [] : ([['Officer account', 'None']] as [string, string][])),
     ...(m
       ? ([
           ...(m.preferred_name && m.preferred_name !== m.first_name ? [['Goes by', m.preferred_name]] : []),
@@ -296,6 +300,7 @@ function About({ me, p, onUndone, onFailed }: { me: CurrentUser; p: PersonProfil
             </ul>
           )}
           <PersonFacts facts={facts} />
+          {p.officers.length + p.offOfficers.length > 0 && <ProfileOfficers officers={p.officers} off={p.offOfficers} owner={me.isOwner} onUnlinked={onUnlinked} onFailed={onFailed} />}
           {p.merges.length > 0 && (
             <section class="profile-merges" aria-labelledby="profile-merges">
               <h3 id="profile-merges">Linked guests</h3>

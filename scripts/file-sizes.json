@@ -30,7 +30,6 @@
   "web/src/ui/views/EventsView.tsx": 471,
   "web/src/ui/views/ProfileForm.tsx": 479,
   "web/src/ui/views/buildspace/Detail.tsx": 444,
-  "web/src/ui/views/buildspace/Forms.tsx": 445,
   "web/src/ui/views/buildspace/Mentors.tsx": 507,
   "web/src/ui/views/buildspace/Programs.tsx": 774,
   "web/src/ui/views/calendar/CalendarView.tsx": 536,
@@ -40,6 +39,6 @@
   "web/src/ui/views/design/DesignView.tsx": 511,
   "web/src/ui/views/events/EventEditor.tsx": 521,
   "web/src/ui/views/finance/RequestDetail.tsx": 727,
-  "web/src/ui/views/members/MemberAdmin.tsx": 760,
+  "web/src/ui/views/members/MemberAdmin.tsx": 721,
   "web/src/ui/widgets/grid/WidgetGrid.tsx": 462
 }

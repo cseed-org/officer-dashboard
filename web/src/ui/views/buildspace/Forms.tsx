@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../../core/constants";
 import type {
   BuildspaceData,
@@ -6,10 +6,10 @@ import type {
   BuildspaceProject,
 } from "../../../lib/contracts";
 import { api, fieldErrors } from "../../../lib/api/client";
-import type { Member } from "../../../lib/contracts";
 import { DrawerBody, DrawerFoot } from "../../components/Drawer";
 import { FootError } from "../../components/FormNote";
 import { describe, Field } from "../../components/kit";
+import { MemberPicker } from "../../components/MemberPicker";
 import { errorMessage } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
@@ -295,151 +295,5 @@ export function PersonForm({
         </button>
       </DrawerFoot>
     </form>
-  );
-}
-
-const memberName = (m: Member) => `${m.preferred_name || m.first_name} ${m.last_name}`.trim();
-
-/**
- * Links a builder to their Members record by searching the mirror (name or email) instead of
- * typing an ID. Builders who onboard through the portal are linked by email automatically.
- * Submits as the `memberId` form field; Clear unlinks.
- */
-export function MemberPicker({ initial }: { initial: string | null }) {
-  const [id, setId] = useState<string | null>(initial);
-  const [label, setLabel] = useState<string>(initial ? "Linked member record" : "");
-  const [q, setQ] = useState("");
-  /** The answer to `q` as it is now; null while there is none. */
-  const [results, setResults] = useState<Member[] | null>(null);
-  const [error, setError] = useState("");
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [active, setActive] = useState(0);
-  /** Escape closed the list; the next words open it again. */
-  const [dismissed, setDismissed] = useState(false);
-  /** The words in the field now, before any render: an answer to other words is dropped. */
-  const words = useRef("");
-  const listId = useRef(`member-picker-${Math.random().toString(36).slice(2)}`).current;
-  useEffect(() => {
-    if (!initial) return;
-    const ctrl = new AbortController();
-    api("memberDetail", { params: { id: initial }, signal: ctrl.signal })
-      .then((r) => setLabel(`${memberName(r.member)}${r.member.uw_email ? ` · ${r.member.uw_email}` : ""}`))
-      .catch(() => setLabel(`Member ${initial}`));
-    return () => ctrl.abort();
-  }, [initial]);
-  const term = q.trim();
-  const shown = dismissed ? null : results;
-  const search = (text: string) => {
-    setQ(text);
-    if (text.trim() === words.current) return;
-    words.current = text.trim();
-    setDismissed(false);
-    setResults(null);
-    setError("");
-    setFailed(false);
-  };
-  useEffect(() => {
-    if (term.length < 2) return;
-    const ctrl = new AbortController();
-    const t = setTimeout(() => {
-      api("membersList", { query: { q: term, limit: 8 }, signal: ctrl.signal })
-        .then((r) => {
-          if (ctrl.signal.aborted || words.current !== term) return;
-          setResults(r.items);
-          setActive(0);
-          setError(r.connected ? "" : "The Members mirror isn't connected, so there is nothing to search yet.");
-        })
-        .catch((e) => {
-          if (ctrl.signal.aborted || words.current !== term) return;
-          setError(errorMessage(e));
-          setFailed(true);
-        });
-    }, 200);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [term, attempt]);
-  const pick = (m: Member) => {
-    setId(m.person_id);
-    setLabel(`${memberName(m)}${m.uw_email ? ` · ${m.uw_email}` : ""}`);
-    search("");
-  };
-  return (
-    <div class="lp-member-picker" data-member-picker>
-      <input type="hidden" name="memberId" value={id ?? ""} />
-      {id ? (
-        <div class="lp-picked">
-          <span>
-            <span class="field-label">Member record</span>
-            <strong>{label}</strong>
-          </span>
-          <button type="button" class="btn btn--small" onClick={() => { setId(null); setLabel(""); }}>
-            Clear
-          </button>
-        </div>
-      ) : (
-        <label class="field">
-          <span class="field-label">
-            Member record
-          </span>
-          <input
-            class="input"
-            type="search"
-            role="combobox"
-            list={undefined}
-            aria-expanded={!!shown?.length}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={shown?.length ? `${listId}-${active}` : undefined}
-            placeholder="Search members by name or email"
-            value={q}
-            onInput={(e) => search(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              // Enter chooses a match. It never saves the form while the search has words in it.
-              if (e.key === "Enter" && term) e.preventDefault();
-              // Only the list closes, not the form around it.
-              if (e.key === "Escape" && shown) { e.preventDefault(); setDismissed(true); }
-              if (!shown?.length || words.current !== term) return;
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, shown.length - 1)); }
-              else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-              else if (e.key === "Enter") { pick(shown[active]!); }
-            }}
-          />
-        </label>
-      )}
-      {!id && shown && (
-        <ul class="lp-picker-list" role="listbox" id={listId}>
-          {shown.length ? (
-            shown.map((m, i) => (
-              <li
-                key={m.person_id}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => { e.preventDefault(); pick(m); }}
-              >
-                <strong>{memberName(m)}</strong>
-                <span class="muted small">{[m.uw_email, m.major, m.grad_year].filter(Boolean).join(" · ")}</span>
-              </li>
-            ))
-          ) : (
-            <li class="muted small" role="option" aria-disabled="true" aria-selected={false}>No members match.</li>
-          )}
-        </ul>
-      )}
-      {!id && term.length >= 2 && !results && !error && <p class="field-hint" role="status">Searching…</p>}
-      {error && (
-        <p class={failed ? "field-error" : "field-hint"} role={failed ? "alert" : "status"}>
-          {error}{" "}
-          {failed && (
-            <button type="button" class="linkish" onClick={() => { setError(""); setFailed(false); setAttempt((n) => n + 1); }}>
-              Try again
-            </button>
-          )}
-        </p>
-      )}
-    </div>
   );
 }

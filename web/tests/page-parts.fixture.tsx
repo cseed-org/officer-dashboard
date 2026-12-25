@@ -7,7 +7,7 @@ import type { ProfileSection } from '../src/ui/views/ProfileForm';
 import { BuilderHome } from '../src/ui/portal/Builder';
 import { JoinPage } from '../src/ui/portal/Join';
 import { MentorHome } from '../src/ui/portal/Mentor';
-import { MemberPicker } from '../src/ui/views/buildspace/Forms';
+import { MemberPicker } from '../src/ui/components/MemberPicker';
 import { Nothing } from '../src/ui/views/buildspace/Nothing';
 import { AgendaView } from '../src/ui/views/calendar/AgendaView';
 import CalendarView from '../src/ui/views/calendar/CalendarView';

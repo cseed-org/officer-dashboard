@@ -6,10 +6,11 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors, type ResponseOf } from '../../../lib/api/client';
-import type { AttendanceKept, CurrentUser, ErasedVisit, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../../lib/contracts';
+import type { AttendanceKept, CurrentUser, ErasedVisit, LinkedAccount, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../../lib/contracts';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/session';
-import { DrawerBody, DrawerFoot, useHeldOpen } from '../../components/Drawer';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DrawerBody, DrawerFoot } from '../../components/Drawer';
 import { Fold, Folds } from '../../components/Fold';
 import { describe, Field } from '../../components/kit';
 import { RowMenu, type MenuItem } from '../../components/people';
@@ -403,10 +404,10 @@ function ErasedVisits({ list: { state, error }, past }: { list: ReturnType<typeo
 
 /** The officer accounts and the removal as they are now. A past removal has neither. */
 const useFresh = (who: Subject) =>
-  useRead<{ accounts: MemberAccount[]; again: string | null }>(who.id, async (signal) => {
-    if (!who.member) return { accounts: [], again: null };
+  useRead<{ accounts: MemberAccount[]; linked: LinkedAccount[]; again: string | null }>(who.id, async (signal) => {
+    if (!who.member) return { accounts: [], linked: [], again: null };
     const d = await api('memberDetail', { params: { id: who.id }, signal });
-    return { accounts: d.accounts, again: d.removal?.registeredAgainOn ?? null };
+    return { accounts: d.accounts, linked: d.linkedAccounts, again: d.removal?.registeredAgainOn ?? null };
   });
 
 /** Which record this is: two members can have the same name. */
@@ -422,7 +423,7 @@ function Who({ who }: { who: Subject }) {
 function AccountLines({ fresh: { state, error } }: { fresh: ReturnType<typeof useFresh> }) {
   if (error) return <li>Couldn’t check for an officer account.</li>;
   if (!state) return <li role="status">Checking for an officer account…</li>;
-  if (!state.accounts.length) return <li>No officer account uses their emails.</li>;
+  if (!state.accounts.length && !state.linked.length) return <li>No officer account uses their emails.</li>;
   return (
     <>
       {state.accounts.map((a) => (
@@ -430,9 +431,18 @@ function AccountLines({ fresh: { state, error } }: { fresh: ReturnType<typeof us
           {accountLine(a)}
         </li>
       ))}
+      <LinkedLines linked={state.linked} then="Its link pauses while they are removed." />
     </>
   );
 }
+
+/** The officer accounts that are only linked to the member: Remove and Delete leave them on. */
+const LinkedLines = ({ linked, then }: { linked: LinkedAccount[]; then: string }) =>
+  linked.map((a) => (
+    <li key={a.id} data-account="linked">
+      <strong>{a.name}’s officer account{a.email && ` (${a.email})`} stays on:</strong> it is only linked, with no email in common. {then}
+    </li>
+  ));
 
 /** A dialog's buttons, always in view under the part that scrolls, with what went wrong above them. */
 function Foot({ error, busy, onClose, children, action }: { error: string; busy: boolean; onClose: () => void; children?: ComponentChildren; action: ComponentChildren }) {
@@ -484,13 +494,13 @@ function RemoveDialog({ who, onClose, onUnsure, onDone }: ActionProps<MemberRemo
     }
   }
   return (
-    <ConfirmDialog label={`Remove ${who.name}`} title={`Remove ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={`Remove ${who.name}`} title={`Remove ${who.name}?`} under={<Who who={who} />} busy={busy} onClose={onClose}>
       <DrawerBody>
         <ul class="members-consequences">
           <li>Their membership record is deleted from Cloudflare D1 now.</li>
           <AccountLines fresh={fresh} />
           <li>Their past events and history are kept, and you find them under Show removed.</li>
-          <li>You can undo this for 30 days. After that the saved copy is erased.</li>
+          <li>You can undo this for 30 days. After that the saved copy is erased{fresh.state?.linked.length ? ', and the link with it' : ''}.</li>
         </ul>
         <ReadFailures reads={[fresh]} busy={busy} />
       </DrawerBody>
@@ -532,7 +542,7 @@ function UndoDialog({ who, again, onClose, onUnsure, onDone }: ActionProps<void>
     }
   }
   return (
-    <ConfirmDialog label={`Undo removing ${who.name}`} title={`Undo removing ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={`Undo removing ${who.name}`} title={`Undo removing ${who.name}?`} under={<Who who={who} />} busy={busy} onClose={onClose}>
       <DrawerBody>
         <p>They registered again on {day(again)}, so Cloudflare already has a newer record for them.</p>
         <ul class="members-consequences">
@@ -575,7 +585,7 @@ function AlumDialog({ who, onClose, onDone }: Omit<ActionProps<void>, 'onUnsure'
     }
   }
   return (
-    <ConfirmDialog label={`Clear potential alum for ${who.name}`} title={`Clear potential alum for ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={`Clear potential alum for ${who.name}`} title={`Clear potential alum for ${who.name}?`} under={<Who who={who} />} busy={busy} onClose={onClose}>
       <DrawerBody>
         <p>Their name is kept only for this mark, so clearing it erases the name for good. Their ID stays on this list.</p>
       </DrawerBody>
@@ -655,7 +665,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
     }
   }
   return (
-    <ConfirmDialog label={`Permanently delete ${name}`} title={`Permanently delete ${name}?`} who={who} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={`Permanently delete ${name}`} title={`Permanently delete ${name}?`} under={<Who who={who} />} busy={busy} onClose={onClose}>
       <form
         ref={form}
         class="drawer-form"
@@ -673,6 +683,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
                 {accountLine(a)}
               </li>
             ))}
+            <LinkedLines linked={fresh.state?.linked ?? []} then="The link is erased." />
           </ul>
           <ReadFailures reads={[visits, fresh]} busy={busy} />
           <ErasedVisits list={visits} past={!who.member} />
@@ -706,55 +717,5 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
         </Foot>
       </form>
     </ConfirmDialog>
-  );
-}
-
-/**
- * This modal stacks above the detail drawer. With
- * `title` it has the record pop-up's header, and the children draw DrawerBody and DrawerFoot.
- */
-export function ConfirmDialog({ label, title, who, children, onClose, busy }: { label: string; title?: string; who?: Subject; busy: boolean; children: ComponentChildren; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const held = useHeldOpen(ref, busy);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    const opener = document.activeElement as HTMLElement | null;
-    d.showModal();
-    d.querySelector<HTMLElement>('h2, h3')?.focus();
-    return () => {
-      d.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      class={title ? 'dialog is-popup member-dialog' : 'dialog'}
-      aria-label={label}
-      onCancel={(event) => {
-        if (busy) event.preventDefault();
-        else onClose();
-      }}
-      onClose={() => {
-        if (!held.reopen()) onClose();
-      }}
-    >
-      <div class="dialog-inner">
-        {title ? (
-          <>
-            <header class="drawer-head">
-              <div class="drawer-heading">
-                <h2 tabIndex={-1}>{title}</h2>
-                {who && <Who who={who} />}
-              </div>
-            </header>
-            {children}
-          </>
-        ) : (
-          <div class="dialog-body">{children}</div>
-        )}
-      </div>
-    </dialog>
   );
 }

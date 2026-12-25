@@ -179,6 +179,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   duplicatesList: { method: 'GET', path: '/api/people/duplicates' },
   duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss' },
   duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo' },
+  officerLinksList: { method: 'GET', path: '/api/people/officer-links' },
   officerLinkCurrent: { method: 'GET', path: '/api/people/officer-links/current' },
   officerLinkPreview: { method: 'GET', path: '/api/people/officer-links/preview' },
   officerLink: { method: 'POST', path: '/api/people/officer-links' },

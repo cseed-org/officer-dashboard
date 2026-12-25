@@ -240,6 +240,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/people/duplicates/undo` | `edit_officers` | `DuplicateUndoRequest` | `OkResponse` | browser only |
 | POST | `/api/people/holds/:id` | officer | `EventHoldDecision` | `CsvImportResponse` |  |
 | POST | `/api/people/merges/:id/undo` | `edit_officers` |  | `MergeUndoneResponse` | agents refused |
+| GET | `/api/people/officer-links` | `edit_officers` |  | `OfficerLinksResponse` | browser only |
 | POST | `/api/people/officer-links` | `edit_officers` | `OfficerLinkRequest` | `OfficerLinkedResponse` | browser only; owner for an owner's account |
 | GET | `/api/people/officer-links/current` | `edit_officers` | query `CurrentOfficerLinkQuery` | `CurrentOfficerLink` | browser only; owner for an owner's account |
 | GET | `/api/people/officer-links/preview` | `edit_officers` | query `OfficerLinkQuery` | `OfficerLinkPreview` | browser only; owner for an owner's account |
@@ -934,7 +935,11 @@ strongest come first:
 - A name or an address on more than ten records makes no pairs; `crowded` says which and how many. A pair that
   something else makes still has its strongest reason, however many records share that.
 - A member whose removal or undo isn't finished is left out.
-- `POST /api/people/duplicates/dismiss` says the two are different people. It needs `edit_officers` and the
+- An officer is listed beside a member (`kind` of each is `officer` or `member`, the officer first) while their account
+  is on, its emails name no member and no link of theirs waits. The reasons are the same, from the name, the name they go
+  by and the emails the caller may see, so two callers can get another reason for one pair, or one of them no pair.
+- `POST /api/people/duplicates/dismiss` says the two are different people. For an officer and a member it takes
+  `kind: "officer_member"`, and an owner when the account is an owner's. It needs `edit_officers` and the
   `fingerprint` the list gave: 409 when the pair is gone or a record changed since.
 - `duplicate_dismissals` keeps both IDs, who, when and the reason, never the name or address. The pair is listed again
   only for a stronger reason. Remove keeps the answers. Delete erases those that name the member, and blanks the audit
@@ -952,6 +957,8 @@ directory, search, the export, profiles, host credit and Analytics. It has no sa
 and turning accounts off go by the exact emails on the member's own record, a link is no confirmed email, and guests,
 Luma hosts and the names of former hosts don't follow it.
 
+- `GET /api/people/officer-links` lists what the emails can't settle: officers whose emails name two members, and paused
+  links. A link paused for a removal isn't there, because the Undo settles it.
 - `GET /api/people/officer-links/current?userId=…` is the link an account has, with the `revision` that ends it, also when
   it is paused, the account is off or no new link would be allowed.
 - `GET /api/people/officer-links/preview?userId=…&memberId=…` shows both, how many events the account hosted and what
@@ -959,7 +966,7 @@ Luma hosts and the names of former hosts don't follow it.
   isn't in the directory or is part of an unfinished merge, or one of the account's emails names a member.
 - `POST /api/people/officer-links` links them, with the preview's `fingerprint`; everything in it is looked at again.
 - `POST /api/people/officer-links/unlink` ends a link, with its `revision`. It waits, as linking does, while a merge of the member isn't settled.
-- All four need `edit_officers`, and an owner when the account is an owner's. Agents are refused.
+- All need `edit_officers`, and all but the first an owner when the account is an owner's. Agents are refused.
 
 A link is **paused** as soon as it is in doubt, and stays paused when the reason goes away:
 
