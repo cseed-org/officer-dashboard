@@ -33,6 +33,8 @@ type memberUndo struct {
 	Versions []cloudflare.Person `json:"versions,omitempty"`
 	// Builders are the Launchpad builders linked to the member. Erased with the copy.
 	Builders []string `json:"builders,omitempty"`
+	// Joined is their join date, once the removal expires and if a record had been merged into theirs.
+	Joined string `json:"joined,omitempty"`
 }
 
 // contactOf is the part of a person's record that finds their accounts and attendance.

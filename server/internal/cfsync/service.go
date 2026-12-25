@@ -26,6 +26,8 @@ type Service struct {
 	mu  sync.Mutex
 	// settleTried is when SettleRestored last pulled the members.
 	settleTried atomic.Int64
+	// settleTurn is the merge that settleMerges looked at last. The lock guards it.
+	settleTurn string
 }
 
 func (s *Service) logger() *slog.Logger {

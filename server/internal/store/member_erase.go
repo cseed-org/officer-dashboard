@@ -32,6 +32,7 @@ type MemberTrace struct {
 	// only rows with their name or none, so the names on those are theirs. No address is theirs
 	// alone any more: it is only known from a row, and somebody else can use it too.
 	Settled bool
+	Merged  MergedRecords // what was merged into them
 }
 
 // EmailHolder is another person with an email. Name is empty when it isn't known.
@@ -370,7 +371,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	}
 	// Visits of theirs went to another member because the address is that member's now. It says
 	// nothing about a guest without a name.
-	moved, err := q.texts(ctx, `SELECT e.value FROM audit_log a, json_each(a.after_json, '$.emails') e WHERE a.action = 'attendance.moved' AND a.entity_type = 'member' AND a.entity_id = ? AND a.after_json IS NOT NULL`, t.PersonID)
+	moved, err := q.texts(ctx, `SELECT e.value FROM audit_log a, json_each(a.after_json, '$.emails') e WHERE a.action = 'attendance.moved' AND a.entity_type = 'member' AND a.after_json IS NOT NULL AND (a.entity_id = ?1 AND a.created_at >= ?2 OR a.entity_id IN (SELECT value FROM json_each(?3)))`, t.PersonID, t.Merged.Since, jsonList(t.Merged.IDs))
 	if err != nil {
 		return nil, err
 	}
@@ -670,17 +671,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	slices.Sort(p.ids)
 	p.ids = slices.Compact(p.ids)
 
-	// Entries about them under somebody else: the visits that went from or to them, and answers
-	// about them or their address.
-	theirs := slices.DeleteFunc(slices.Clone(p.Emails), func(e string) bool { return !p.erasable(e) })
-	if raw, err = json.Marshal(theirs); err != nil {
-		return nil, err
-	}
-	p.audit, err = q.texts(ctx, `SELECT a.id FROM audit_log a WHERE a.action IN ('attendee.merged','attendance.moved','member_email.removed','match_review.confirmed','match_review.rejected')
-	 AND NOT (a.entity_type = 'member' AND a.entity_id IS ?1) AND (a.before_json IS NOT NULL OR a.after_json IS NOT NULL)
-	 AND (json_extract(a.before_json,'$.memberId') IS ?1 OR json_extract(a.after_json,'$.memberId') IS ?1
-	  OR EXISTS (SELECT 1 FROM json_tree(json_array(json(a.before_json), json(a.after_json))) t WHERE t.type = 'text' AND lower(trim(t.value)) IN (SELECT value FROM json_each(?2)))) ORDER BY a.created_at, a.id`, t.PersonID, string(raw))
-	if err != nil {
+	if err := q.planAudit(ctx, p); err != nil {
 		return nil, err
 	}
 	if err := q.planAuditNames(ctx, p, asked); err != nil {
@@ -789,39 +780,6 @@ func (q *Queries) planNames(ctx context.Context, p *ErasePlan, all []namedRow, a
 		k.Rows = max(k.Rows, 1)
 		p.Kept = append(p.Kept, k)
 	}
-	return nil
-}
-
-// planAuditNames does the same for the entries about visits that changed hands, and about
-// attendees: what is theirs by name and address is blanked, and the rest is about somebody else.
-func (q *Queries) planAuditNames(ctx context.Context, p *ErasePlan, asked answers) error {
-	var found []KeptVisits
-	if err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT a.id, json_extract(t.value,'$.email'), json_extract(t.value,'$.name') FROM audit_log a, json_tree(json_array(json(a.before_json), json(a.after_json))) t
-		WHERE a.action IN ('attendee.merged','attendance.moved') AND (a.before_json IS NOT NULL OR a.after_json IS NOT NULL) AND NOT (a.entity_type = 'member' AND a.entity_id IS ?1)
-		 AND t.type = 'object' AND json_extract(t.value,'$.email') IS NOT NULL AND json_extract(t.value,'$.name') IS NOT NULL ORDER BY 2, 1`, p.t.PersonID)).each(func(rows *sql.Rows) error {
-		var id, email, name string
-		if err := rows.Scan(&id, &email, &name); err != nil {
-			return err
-		}
-		switch {
-		case !p.names[MatchKey(name)] || slices.Contains(p.audit, id):
-			return nil
-		case p.known[email] && p.theirs(email, name, false) == "":
-			p.audit = append(p.audit, id)
-			return nil
-		case !p.mayStay(email, name, asked):
-			return nil
-		}
-		i := slices.IndexFunc(found, func(k KeptVisits) bool { return k.Email == email })
-		if i < 0 {
-			i, found = len(found), append(found, KeptVisits{Email: email, Reason: KeptAuditLog})
-		}
-		found[i].add(name, 1)
-		return nil
-	}); err != nil {
-		return err
-	}
-	p.Kept = append(p.Kept, found...)
 	return nil
 }
 

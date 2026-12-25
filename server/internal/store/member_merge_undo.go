@@ -220,8 +220,9 @@ func (b *mergeBack) rows(ctx context.Context) error {
 		return err
 	}
 	if err := b.put(ctx, "dismissals", `UPDATE OR IGNORE duplicate_dismissals SET a_id=json_extract(?2,'$.a'),b_id=json_extract(?2,'$.b') WHERE id=?1`,
-		`INSERT OR IGNORE INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_by,decided_at) VALUES(?1,json_extract(?2,'$.pair'),json_extract(?2,'$.a'),json_extract(?2,'$.b'),
-		 json_extract(?2,'$.reason'),(SELECT id FROM users WHERE id=json_extract(?2,'$.by')),json_extract(?2,'$.at'))`); err != nil {
+		`INSERT OR IGNORE INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_by,decided_at) SELECT ?1,json_extract(?2,'$.pair'),json_extract(?2,'$.a'),json_extract(?2,'$.b'),
+		 json_extract(?2,'$.reason'),(SELECT id FROM users WHERE id=json_extract(?2,'$.by')),json_extract(?2,'$.at')
+		 WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE entity_type='member' AND action='member.deleted' AND entity_id IN (json_extract(?2,'$.a'),json_extract(?2,'$.b')))`); err != nil {
 		return err
 	}
 	return b.restore("merged", func(key, was string) (int, error) {

@@ -51,8 +51,9 @@ type attendance struct {
 // the directory can be a day old. Without an answer, or without a plan, there is no Delete.
 // now is their record as it is, people every version of it. settled means their removal's 30 days
 // are over (store.SettleAttendance).
-func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, now, people []cloudflare.Person, undo memberUndo, settled bool) (attendance, error) {
-	a := attendance{trace: store.MemberTrace{PersonID: id, Record: personEmails(now...), Settled: settled}}
+func (c *Ctx) attendanceOf(d1 *cloudflare.Client, m memberTarget, now, people []cloudflare.Person, undo memberUndo) (attendance, error) {
+	id := m.person.ID
+	a := attendance{trace: store.MemberTrace{PersonID: id, Record: personEmails(now...), Settled: m.gone(), Merged: m.merged}}
 	t := &a.trace
 	ctx, q := c.Context(), c.S.db.Read()
 	attended, err := q.AttendanceEmails(ctx, undo.Attendance)
@@ -60,10 +61,7 @@ func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, now, people []cloud
 		return a, err
 	}
 	t.Own = foldEmails(append(personEmails(people...), attended...)...)
-	if t.Former, err = q.MemberAuditEmails(ctx, id); err != nil {
-		return a, err
-	}
-	if t.Names, err = q.MemberAuditNames(ctx, id); err != nil {
+	if t.Names, t.Former, err = q.AuditTraces(ctx, id, m.merged); err != nil {
 		return a, err
 	}
 	for _, p := range people {
@@ -207,6 +205,7 @@ func (t memberTarget) removalUndo() (undo memberUndo, err error) {
 			}
 		}
 	}
+	undo.Versions = append(undo.Versions, t.merged.People...)
 	return undo, nil
 }
 
@@ -233,7 +232,7 @@ func (c *Ctx) historyOf(d1 *cloudflare.Client, t memberTarget, undo memberUndo, 
 			now, people = append(now, p), append(people, p)
 		}
 	}
-	return c.attendanceOf(d1, t.person.ID, now, people, undo, t.gone())
+	return c.attendanceOf(d1, t, now, people, undo)
 }
 
 // knows says that a version of the person has nothing this wasn't worked out with.
@@ -262,6 +261,9 @@ func (c *Ctx) memberDeletePreview() error {
 		t.person.ID, err = id, nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := c.readMerged(svc.Client, &t, false); err != nil {
 		return err
 	}
 	undo, err := t.removalUndo()

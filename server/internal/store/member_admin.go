@@ -167,14 +167,14 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 				trace.Names = append(trace.Names, *v.PreferredName+" "+v.LastName)
 			}
 		}
-		names, err := q.MemberAuditNames(ctx, m.PersonID)
+		if trace.Merged, err = q.MergedRecords(ctx, m.PersonID, p.JoinDate); err != nil {
+			return n, err
+		}
+		names, former, err := q.AuditTraces(ctx, m.PersonID, trace.Merged)
 		if err != nil {
 			return n, err
 		}
-		trace.Names = append(trace.Names, names...)
-		if trace.Former, err = q.MemberAuditEmails(ctx, m.PersonID); err != nil {
-			return n, err
-		}
+		trace.Names, trace.Former = append(trace.Names, names...), former
 		if trace.Others, err = q.OtherEmailHolders(ctx, m.PersonID); err != nil {
 			return n, err
 		}
@@ -194,6 +194,9 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 			return n, err
 		}
 		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),'$.versions','$.builders'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
+			return n, err
+		}
+		if err := q.expireMerged(ctx, m.PersonID, p.JoinDate); err != nil {
 			return n, err
 		}
 		if err := q.ForgetOfficerLinks(ctx, m.PersonID); err != nil {
@@ -320,23 +323,23 @@ func (q *Queries) AttendanceEmails(ctx context.Context, refs []AttendanceRow) ([
 
 // MemberAuditNames are the full names a member's own audit entries say they had, with the first
 // and with the preferred name. Read them before ScrubMemberAudit.
-func (q *Queries) MemberAuditNames(ctx context.Context, personID string) ([]string, error) {
+func (q *Queries) MemberAuditNames(ctx context.Context, personID string, since int64) ([]string, error) {
 	return q.texts(ctx, `WITH record AS (SELECT t.value AS v FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
- WHERE a.entity_type='member' AND a.entity_id=? AND j.value IS NOT NULL AND t.type='object' AND json_extract(t.value,'$.last_name') IS NOT NULL)
+ WHERE a.entity_type='member' AND a.entity_id=?1 AND a.created_at>=?2 AND j.value IS NOT NULL AND t.type='object' AND json_extract(t.value,'$.last_name') IS NOT NULL)
  SELECT json_extract(v,'$.first_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL
- UNION SELECT json_extract(v,'$.preferred_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL`, personID)
+ UNION SELECT json_extract(v,'$.preferred_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL`, personID, since)
 }
 
 // MemberAuditEmails are the emails the audit log says a member had, so Delete also finds what is
 // kept under an email that was changed since: on their record in an edit, or, for one changed in D1
 // directly, when an attendee or another member's visits became theirs. Read them before
 // ScrubMemberAudit.
-func (q *Queries) MemberAuditEmails(ctx context.Context, personID string) ([]string, error) {
+func (q *Queries) MemberAuditEmails(ctx context.Context, personID string, since int64) ([]string, error) {
 	return q.texts(ctx, `SELECT t.value FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
- WHERE a.entity_type='member' AND a.entity_id=?1 AND j.value IS NOT NULL AND t.key IN ('uw_email','cs_email','personal_email') AND t.type='text' AND t.value<>''
- UNION SELECT json_extract(before_json,'$.email') FROM audit_log WHERE before_json IS NOT NULL
+ WHERE a.entity_type='member' AND a.entity_id=?1 AND a.created_at>=?2 AND j.value IS NOT NULL AND t.key IN ('uw_email','cs_email','personal_email') AND t.type='text' AND t.value<>''
+ UNION SELECT json_extract(before_json,'$.email') FROM audit_log WHERE before_json IS NOT NULL AND created_at>=?2
   AND (action='attendee.merged' AND json_extract(after_json,'$.memberId')=?1 OR action='member_email.removed' AND entity_id=?1)
- UNION SELECT e.value FROM audit_log a, json_each(a.after_json,'$.emails') e WHERE a.action='attendance.moved' AND json_extract(a.after_json,'$.memberId')=?1`, personID)
+ UNION SELECT e.value FROM audit_log a, json_each(a.after_json,'$.emails') e WHERE a.action='attendance.moved' AND json_extract(a.after_json,'$.memberId')=?1 AND a.created_at>=?2`, personID, since)
 }
 
 // texts runs a query for one text column.
@@ -415,10 +418,11 @@ func (q *Queries) DeleteMemberFlag(ctx context.Context, personID string) error {
 // of other people that the deletion's own entry names (alsoBlanked), leaving who did what to which
 // id and when. The schema allows it only once a 'member.deleted' entry for that member is in the
 // log (migration 0059); every other audit update still fails.
-func (q *Queries) ScrubMemberAudit(ctx context.Context, personID string) (int, error) {
+// Entries under their ID from before since are another person's (MergedRecords.Since).
+func (q *Queries) ScrubMemberAudit(ctx context.Context, personID string, since int64) (int, error) {
 	return q.execCount(ctx, `UPDATE audit_log SET before_json=NULL,after_json=NULL
- WHERE action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL) AND (entity_type='member' AND entity_id=?1
-  OR id IN (SELECT j.value FROM audit_log d, json_each(d.after_json,'$.alsoBlanked') j WHERE d.entity_type='member' AND d.entity_id=?1 AND d.action='member.deleted'))`, personID)
+ WHERE action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL) AND (entity_type='member' AND entity_id=?1 AND created_at>=?2
+  OR id IN (SELECT j.value FROM audit_log d, json_each(d.after_json,'$.alsoBlanked') j WHERE d.entity_type='member' AND d.entity_id=?1 AND d.action='member.deleted'))`, personID, since)
 }
 
 // SaveMemberSubmission puts a submission back in the local mirror.

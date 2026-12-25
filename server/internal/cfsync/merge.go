@@ -41,6 +41,9 @@ const (
 	// asked. It counts looks, not time: the officer's own try isn't one, the upkeep makes one every
 	// five minutes, and each sync makes one too. The looks go on after that.
 	mergeTries = 12
+	// settleShare is how long one look at the unsettled merges may begin with another one, so that a
+	// sync, which has four minutes, still gets to the members. The next look goes on from there.
+	settleShare = 90 * time.Second
 )
 
 var (
@@ -695,14 +698,21 @@ func (s *Service) SettleMerges(ctx context.Context) error {
 	return s.settleMerges(ctx)
 }
 
-// settleMerges looks at every unsettled merge. The caller holds the lock.
+// settleMerges looks at the unsettled merges in turn, as many as fit. The caller holds the lock.
 func (s *Service) settleMerges(ctx context.Context) error {
 	merges, err := s.DB.Read().UnsettledMerges(ctx)
 	if err != nil {
 		return err
 	}
+	last := slices.IndexFunc(merges, func(m store.MemberMerge) bool { return m.ID == s.settleTurn })
+	merges = slices.Concat(merges[last+1:], merges[:last+1])
 	var failures []error
+	began := s.nowMs()
 	for _, m := range merges {
+		if s.nowMs()-began >= settleShare.Milliseconds() {
+			break
+		}
+		s.settleTurn = m.ID
 		d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 		err := s.drive(ctx, d1ctx, m, nil, false)
 		cancel()
