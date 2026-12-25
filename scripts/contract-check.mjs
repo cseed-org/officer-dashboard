@@ -950,7 +950,7 @@ const linkThem = {...toLink,fingerprint:bothSides.json.fingerprint};
 await call('officerLink',{who:officer,body:linkThem,expect:403});
 await call('officerLink',{who:directorA,body:{...linkThem,fingerprint:'old'},expect:409});
 const linkedOfficer = await call('officerLink',{who:directorA,body:linkThem});
-must((await call('membersList',{who:officer})).json.officers.find((o) => o.id === 'user-priya')?.memberId === secondAda.person_id, 'a linked officer is on the line of the member');
+must((await call('membersList',{who:officer,query:{q:'Ada'}})).json.officers.find((o) => o.id === 'user-priya')?.memberId === secondAda.person_id, 'a linked officer is on the line of the member');
 await call('officerLinkPreview',{who:directorA,query:toLink,expect:409});
 const unlinkThem = {userId:'user-priya',revision:linkedOfficer.json.revision};
 await call('officerUnlink',{who:officer,body:unlinkThem,expect:403});
