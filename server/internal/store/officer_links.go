@@ -83,9 +83,13 @@ func (q *Queries) DeleteOfficerLink(ctx context.Context, userID, revision string
 }
 
 // ResumeOfficerLinks brings back the links that a member's removal paused, once its Undo put the
-// same registration back. settleOfficerLinks then looks at them before this transaction commits,
-// and pauses those whose account has another member's address by now.
-func (q *Queries) ResumeOfficerLinks(ctx context.Context, memberID string) error {
+// same registration back. newer: the Undo kept a newer registration, so the links stay paused.
+// settleOfficerLinks then looks at them before this transaction commits, and pauses those whose
+// account has another member's address by now.
+func (q *Queries) ResumeOfficerLinks(ctx context.Context, memberID string, newer bool) error {
+	if newer {
+		return q.Exec(ctx, `UPDATE officer_links SET paused=?,paused_at=CAST(unixepoch('subsec')*1000 AS INTEGER),revision=`+newRevision+` WHERE person_id=? AND paused='removed'`, LinkRegisteredAgain, memberID)
+	}
 	return q.Exec(ctx, `UPDATE officer_links SET paused=NULL,paused_at=NULL,revision=`+newRevision+`
  WHERE person_id=? AND paused='removed' AND join_date=(SELECT join_date FROM members_mirror m WHERE m.person_id=officer_links.person_id)`, memberID)
 }
@@ -100,16 +104,16 @@ func (q *Queries) ForgetOfficerLinks(ctx context.Context, memberID string) error
 // written down: the link stays paused when the reason goes away.
 func (q *Queries) settleOfficerLinks(ctx context.Context) error {
 	var due bool
-	if err := q.q.QueryRowContext(ctx, `SELECT due FROM officer_links_check`).Scan(&due); err != nil || !due {
+	if err := q.q.QueryRowContext(ctx, `SELECT coalesce((SELECT due FROM officer_links_check WHERE id=1),1)`).Scan(&due); err != nil || !due {
 		return err
 	}
-	// The addresses are looked up last, and only for links that are left.
+	// The addresses are looked up only for links that count, or that an Undo could bring back.
 	if err := q.Exec(ctx, `WITH now AS (
   SELECT l.user_id, CASE
-   WHEN m.person_id IS NULL THEN coalesce(l.paused,'removed')
    WHEN l.paused='registered_again' OR m.join_date<>l.join_date THEN 'registered_again'
    WHEN l.paused IN ('emails','returned') THEN l.paused
    WHEN l.user_id IN (SELECT a.user_id FROM officer_address_member a JOIN officer_links o ON o.user_id=a.user_id WHERE a.person_id IS NOT o.person_id) THEN 'emails'
+   WHEN m.person_id IS NULL THEN 'removed'
    WHEN l.paused='removed' THEN 'returned'
   END AS paused
   FROM officer_links l LEFT JOIN members_mirror m ON m.person_id=l.person_id)
@@ -117,7 +121,7 @@ func (q *Queries) settleOfficerLinks(ctx context.Context) error {
  FROM now WHERE now.user_id=officer_links.user_id AND now.paused IS NOT officer_links.paused`); err != nil {
 		return err
 	}
-	return q.Exec(ctx, `UPDATE officer_links_check SET due=0`)
+	return q.Exec(ctx, `INSERT INTO officer_links_check(id,due) VALUES(1,0) ON CONFLICT(id) DO UPDATE SET due=0`)
 }
 
 // LinkableMember is a member of the directory whom no removal or undo is still about; ErrNotFound
@@ -155,4 +159,11 @@ func (q *Queries) AddressMember(ctx context.Context, userID string) (OfficerMatc
 		return OfficerMatch{Conflict: true}, nil
 	}
 	return OfficerMatch{MemberID: *id}, nil
+}
+
+// LinkChanges counts what happened to an account's link so far, also after it was ended.
+func (q *Queries) LinkChanges(ctx context.Context, userID string) (int64, error) {
+	var n int64
+	err := q.q.QueryRowContext(ctx, `SELECT coalesce((SELECT changes FROM officer_link_changes WHERE user_id=?),0)`, userID).Scan(&n)
+	return n, err
 }

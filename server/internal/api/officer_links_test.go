@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -241,11 +244,143 @@ func TestALinkThroughRemoveAndUndo(t *testing.T) {
 	}
 }
 
-func TestAgentsDoNotLink(t *testing.T) {
+// Undo with a newer registration kept: the same ID and join date, and somebody else's details.
+func TestAnUndoThatKeepsANewerRegistrationPausesTheLink(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	c := &Ctx{S: e.srv, Agent: "agent", R: &http.Request{}}
-	if err := c.linkAccess(e.db.Read()); err == nil || !strings.Contains(err.Error(), "agent") {
-		t.Errorf("an agent may link: %v", err)
+	d1 := withD1(t, e)
+	e.linkOfficer("user-ava", "m-priya")
+	joined := e.scalar(`SELECT join_date FROM members_mirror WHERE person_id='m-priya'`)
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()))
+	e.wantLinked("removed", "user-ava", "m-priya removed")
+	d1.exec(strings.Replace(priyaElsewhere, "2026-11-01", fmt.Sprint(joined), 1))
+	expectStatus(t, "without accepting it", e.post("/api/members/m-priya/restore", map[string]any{}, e.owner()), 409)
+	e.wantLinked("refused", "user-ava", "m-priya removed")
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{"registeredAgain": true}, e.owner()))
+	if now := e.scalar(`SELECT join_date FROM members_mirror WHERE person_id='m-priya'`); now != joined {
+		t.Fatalf("joined %v, want the same date %v", now, joined)
 	}
+	e.wantLinked("undone", "user-ava", "m-priya registered_again")
+	syncMembers(t, e)
+	e.wantLinked("synced", "user-ava", "m-priya registered_again")
+}
+
+// Two officers look at the same two. One links them and thinks better of it: the other's answer is
+// from before that.
+func TestAConfirmationFromBeforeALinkIsRefused(t *testing.T) {
+	t.Parallel()
+	e, who := matchEnv(t, plainLink)
+	mine, theirs := e.mustOK(e.linkPreview("u-1", "m-1", who)), e.mustOK(e.linkPreview("u-1", "m-1", who))
+	revision := e.mustOK(e.post(linksPath, linkBody("u-1", "m-1", mine), who)).str("revision")
+	e.mustOK(e.post(unlinkPath, map[string]any{"userId": "u-1", "revision": revision}, who))
+	wantRefusal(t, "an old confirmation", e.post(linksPath, linkBody("u-1", "m-1", theirs), who), 409, "changed since")
+	e.wantLinked("refused", "u-1", "none")
+	e.mustOK(e.post(linksPath, linkBody("u-1", "m-1", e.mustOK(e.linkPreview("u-1", "m-1", who))), who))
+}
+
+// While a merge of the linked member isn't settled, their link stays as it is.
+func TestAnUnsettledMergeKeepsTheLink(t *testing.T) {
+	t.Parallel()
+	const merge = `INSERT INTO member_merges(id,kept_id,extra_id,state,started_at,undo_until,plan_json,local_json) VALUES('mg','m-1','m-9','merging',1,2,'{}','{}')`
+	e, who := matchEnv(t, plainLink)
+	revision := e.mustOK(e.post(linksPath, linkBody("u-1", "m-1", e.mustOK(e.linkPreview("u-1", "m-1", who))), who)).str("revision")
+	e.exec(merge)
+	wantRefusal(t, "unlink", e.post(unlinkPath, map[string]any{"userId": "u-1", "revision": revision}, who), 409, "merge")
+	e.exec(`DELETE FROM member_merges`)
+	e.exec(`UPDATE officer_links SET paused='returned',paused_at=1`)
+	seen := e.mustOK(e.linkPreview("u-1", "m-2", who))
+	e.exec(merge)
+	wantRefusal(t, "link to another", e.post(linksPath, linkBody("u-1", "m-2", seen), who), 409, "merge")
+	wantRefusal(t, "preview", e.linkPreview("u-1", "m-2", who), 409, "merge")
+	e.wantLinked("refused", "u-1", "m-1 returned")
+}
+
+// What each pause makes of the officer, and what the preview says about either member then. The
+// link is to m-1; the officer's address is nobody's, m-1's or m-2's.
+func TestWhatAPausedLinkLeaves(t *testing.T) {
+	t.Parallel()
+	const own, oneLine, others, look = "", "one line already", "email of another member", "needs a look"
+	for _, c := range []struct {
+		paused, address string
+		directory       string // whose line the officer is on
+		first, second   string // the refusal for m-1 and for m-2; "" when they can be linked
+	}{
+		{"emails", "x@uw.example", "own", own, own},
+		{"emails", "first@uw.example", "m-1", oneLine, others},
+		{"emails", "second@uw.example", "own", others, look},
+		{"returned", "x@uw.example", "own", own, own},
+		{"returned", "first@uw.example", "m-1", oneLine, others},
+		{"returned", "second@uw.example", "m-2", others, oneLine},
+		{"registered_again", "x@uw.example", "own", own, own},
+		{"registered_again", "second@uw.example", "m-2", others, oneLine},
+	} {
+		t.Run(c.paused+" "+c.address, func(t *testing.T) {
+			t.Parallel()
+			e, who := matchEnv(t, plainLink)
+			e.linkOfficer("u-1", "m-1")
+			e.exec(`UPDATE officer_links SET paused=?,paused_at=1`, c.paused)
+			e.exec(`UPDATE users SET school_email=? WHERE id='u-1'`, c.address)
+			if got := e.matchAnswers(plainLink, who).directory; got != c.directory {
+				t.Errorf("the officer is on %q, want %q", got, c.directory)
+			}
+			for member, says := range map[string]string{"m-1": c.first, "m-2": c.second} {
+				if r := e.linkPreview("u-1", member, who); says == "" {
+					e.mustOK(r)
+				} else {
+					wantRefusal(t, member, r, 409, says)
+				}
+			}
+			e.wantLinked("looking changes nothing", "u-1", "m-1 "+c.paused)
+		})
+	}
+}
+
+// Expiry leaves the entries of a link in the audit log, as it does the member's other ones.
+func TestExpiryLeavesTheAuditLog(t *testing.T) {
+	t.Parallel()
+	e, who := matchEnv(t, plainLink)
+	e.mustOK(e.post(linksPath, linkBody("u-1", "m-1", e.mustOK(e.linkPreview("u-1", "m-1", who))), who))
+	e.mustOK(e.post("/api/members/m-1/remove", map[string]any{}, who))
+	const entries = `SELECT group_concat(action||coalesce(before_json,'')||coalesce(after_json,''), '; ') FROM (SELECT * FROM audit_log WHERE entity_type='member' AND entity_id='m-1' ORDER BY rowid)`
+	before := e.scalar(entries)
+	e.clock = e.clock.Add(31 * 24 * time.Hour)
+	if err := e.srv.expireRemovedMembers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if after := e.scalar(entries); after != before || !strings.Contains(fmt.Sprint(after), `member.officer_linked{"accountId":"u-1"}`) {
+		t.Errorf("after the 30 days: %v, before: %v", after, before)
+	}
+}
+
+func TestAgentsAndServicesDoNotLink(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.member("m-1", "First", "Sample", "first@uw.example")
+	token := bearer(e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "link-test", "scopes": []string{"agent:jobs"}}, e.owner())).str("plaintext"))
+	owner, err := e.db.Read().UserByID(context.Background(), "user-leadership")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := e.mustOK(e.linkPreview("user-priya", "m-1", e.owner()))
+	mux := http.NewServeMux()
+	e.srv.routes(mux)
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", linksPath + "/preview?userId=user-priya&memberId=m-1", nil},
+		{"POST", linksPath, linkBody("user-priya", "m-1", seen)},
+		{"POST", unlinkPath, map[string]any{"userId": "user-priya", "revision": "x"}},
+	} {
+		expectStatus(t, "service token "+call.path, e.do(call.method, call.path, call.body, token), 401)
+		raw, _ := json.Marshal(call.body)
+		req := httptest.NewRequest(call.method, "http://localhost:8090"+call.path, bytes.NewReader(raw))
+		req = req.WithContext(context.WithValue(req.Context(), principalKey{}, principal{user: owner, agentID: "grant-1"}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "agent") {
+			t.Errorf("an agent of an owner, %s: %d %s", call.path, rec.Code, rec.Body)
+		}
+	}
+	e.wantLinked("refused", "user-priya", "none")
 }

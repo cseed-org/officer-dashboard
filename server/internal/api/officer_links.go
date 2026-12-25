@@ -112,9 +112,16 @@ func (c *Ctx) linkPreview(ctx context.Context, q *store.Queries, userID, memberI
 		if link.Paused == nil {
 			return out, conflict("This officer is already linked to a member. Unlink them first.")
 		}
+		if err := c.mergeSettledIn(q, link.MemberID); err != nil {
+			return out, err
+		}
 		if out.Link, err = c.officerLinkDTO(ctx, q, link); err != nil {
 			return out, err
 		}
+	}
+	claims, err := q.LinkClaims(ctx)
+	if err != nil {
+		return out, err
 	}
 	named, err := q.AddressMember(ctx, u.ID)
 	switch {
@@ -122,6 +129,8 @@ func (c *Ctx) linkPreview(ctx context.Context, q *store.Queries, userID, memberI
 		return out, err
 	case named.Conflict:
 		return out, conflict("This officer's emails are on two member records, and a link can't choose between them. Correct the email that is wrong first.")
+	case named.MemberID == memberID && claims[u.ID].MemberID != "" && claims[u.ID].MemberID != memberID:
+		return out, conflict("This officer is linked to another member. That link is paused because they have an email of this one, and needs a look first: end it, and the email decides.")
 	case named.MemberID == memberID:
 		return out, conflict("These two are one line already: this officer has an email of this member.")
 	case named.MemberID != "":
@@ -141,7 +150,11 @@ func (c *Ctx) linkPreview(ctx context.Context, q *store.Queries, userID, memberI
 			out.Remove = "shared"
 		}
 	}
-	raw, err := json.Marshal(out)
+	changes, err := q.LinkChanges(ctx, u.ID)
+	if err != nil {
+		return out, err
+	}
+	raw, err := json.Marshal(map[string]any{"seen": out, "changes": changes})
 	if err != nil {
 		return out, err
 	}
@@ -214,6 +227,9 @@ func (c *Ctx) officerLinkPreview() error {
 	}
 	var out linkPreviewDTO
 	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) (err error) {
+		if err := c.linkAccess(q); err != nil {
+			return err
+		}
 		out, err = c.linkPreview(c.Context(), q, user, member)
 		return err
 	}); err != nil {
@@ -293,6 +309,9 @@ func (c *Ctx) officerUnlink() error {
 		}
 		if link == nil {
 			return store.ErrOutdated
+		}
+		if err := c.mergeSettledIn(w, link.MemberID); err != nil {
+			return err
 		}
 		if err := w.DeleteOfficerLink(ctx, user, revision); err != nil {
 			return err

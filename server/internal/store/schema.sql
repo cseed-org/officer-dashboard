@@ -1328,6 +1328,8 @@ CREATE TRIGGER officer_calendar_delivery AFTER UPDATE OF google_calendar_id ON o
  UPDATE org_cal_invite_state SET generation=generation+1;
 END;
 
+CREATE TABLE officer_link_changes (user_id TEXT PRIMARY KEY REFERENCES users(id), changes INTEGER NOT NULL);
+
 CREATE VIEW officer_link_claim AS
 SELECT l.user_id, l.person_id, l.paused IS NULL AS active
 FROM officer_links l JOIN members_mirror m ON m.person_id = l.person_id AND m.join_date = l.join_date
@@ -1346,6 +1348,12 @@ CREATE TABLE officer_links (
 );
 
 CREATE INDEX officer_links_person ON officer_links(person_id);
+
+CREATE TRIGGER officer_links_deleted AFTER DELETE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(OLD.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+
+CREATE TRIGGER officer_links_inserted AFTER INSERT ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+
+CREATE TRIGGER officer_links_updated AFTER UPDATE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
 
 CREATE TABLE officer_links_check (id INTEGER PRIMARY KEY CHECK(id = 1), due INTEGER NOT NULL);
 
@@ -1671,6 +1679,12 @@ CREATE TRIGGER officer_calendar_roster AFTER UPDATE OF active,email,calendar_ema
 END;
 
 CREATE TRIGGER officer_links_account AFTER UPDATE OF school_email, personal_email, email ON users BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+
+CREATE TRIGGER officer_links_account_moved AFTER UPDATE OF school_email, personal_email, email ON users
+WHEN OLD.school_email IS NOT NEW.school_email OR OLD.personal_email IS NOT NEW.personal_email OR OLD.email IS NOT NEW.email
+BEGIN
+ UPDATE officer_links SET paused = 'emails', paused_at = CAST(unixepoch('subsec') * 1000 AS INTEGER), revision = lower(hex(randomblob(16))) WHERE user_id = NEW.id AND paused = 'removed';
+END;
 
 CREATE TRIGGER org_cal_acl_user_delete AFTER DELETE ON users BEGIN UPDATE org_cal_acl_state SET generation=generation+1; END;
 

@@ -4,7 +4,8 @@
 -- join_date is the registration that was linked: the same ID with another join date is another one.
 -- paused: why the link doesn't count. Only an officer, or the Undo of a removal, brings it back.
 --  emails            the account's addresses name another member, or different ones
---  removed           the member was removed, or is gone from the member list
+--  removed           the member was removed, or is gone from the member list. It becomes emails when
+--                    the account's addresses change meanwhile, whatever they are changed to later
 --  registered_again  the ID belongs to a newer registration
 --  returned          the member was gone and is listed again without an Undo
 -- revision changes with every change of the row, so nobody unlinks what they didn't see.
@@ -23,13 +24,29 @@ CREATE TABLE officer_links (
 --> statement-breakpoint
 CREATE INDEX officer_links_person ON officer_links(person_id);
 --> statement-breakpoint
+-- How often each account's link was made, changed, paused or ended. It outlives the link, so that a
+-- confirmation from before all that is out of date.
+CREATE TABLE officer_link_changes (user_id TEXT PRIMARY KEY REFERENCES users(id), changes INTEGER NOT NULL);
+--> statement-breakpoint
+CREATE TRIGGER officer_links_inserted AFTER INSERT ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+--> statement-breakpoint
+CREATE TRIGGER officer_links_updated AFTER UPDATE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(NEW.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+--> statement-breakpoint
+CREATE TRIGGER officer_links_deleted AFTER DELETE ON officer_links BEGIN INSERT INTO officer_link_changes(user_id, changes) VALUES(OLD.user_id, 1) ON CONFLICT(user_id) DO UPDATE SET changes = changes + 1; END;
+--> statement-breakpoint
 -- due: something that can pause a link changed. Every write transaction looks at the links again
--- before it commits when this is set (store/officer_links.go).
+-- before it commits when this is set, or when the row is missing (store/officer_links.go).
 CREATE TABLE officer_links_check (id INTEGER PRIMARY KEY CHECK(id = 1), due INTEGER NOT NULL);
 --> statement-breakpoint
 INSERT INTO officer_links_check(id, due) VALUES(1, 0);
 --> statement-breakpoint
 CREATE TRIGGER officer_links_account AFTER UPDATE OF school_email, personal_email, email ON users BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
+--> statement-breakpoint
+CREATE TRIGGER officer_links_account_moved AFTER UPDATE OF school_email, personal_email, email ON users
+WHEN OLD.school_email IS NOT NEW.school_email OR OLD.personal_email IS NOT NEW.personal_email OR OLD.email IS NOT NEW.email
+BEGIN
+ UPDATE officer_links SET paused = 'emails', paused_at = CAST(unixepoch('subsec') * 1000 AS INTEGER), revision = lower(hex(randomblob(16))) WHERE user_id = NEW.id AND paused = 'removed';
+END;
 --> statement-breakpoint
 CREATE TRIGGER officer_links_member_insert AFTER INSERT ON members_mirror BEGIN UPDATE officer_links_check SET due = 1 WHERE due = 0; END;
 --> statement-breakpoint

@@ -954,7 +954,7 @@ Luma hosts and the names of former hosts don't follow it.
   Remove would do to the account. 409 when they can't be linked: the account is off or linked already, the member
   isn't in the directory or is part of an unfinished merge, or one of the account's emails names a member.
 - `POST /api/people/officer-links` links them, with the preview's `fingerprint`; everything in it is looked at again.
-- `POST /api/people/officer-links/unlink` ends a link, with its `revision`.
+- `POST /api/people/officer-links/unlink` ends a link, with its `revision`. It waits, as linking does, while a merge of the member isn't settled.
 - All three need `edit_officers`, and an owner when the account is an owner's. Agents are refused.
 
 A link is **paused** as soon as it is in doubt, and stays paused when the reason goes away:
