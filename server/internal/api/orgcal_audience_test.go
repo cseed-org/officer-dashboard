@@ -16,6 +16,7 @@ func (e *testEnv) activeOfficerEmails() int {
 }
 
 func TestOrgAudienceEventsInviteEveryOfficerOncePublished(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.newEvent("Demo night")
 	e.srv.WaitBackground()
@@ -50,6 +51,7 @@ func TestOrgAudienceEventsInviteEveryOfficerOncePublished(t *testing.T) {
 }
 
 func TestOrgAudienceLockedRowsAcceptOnlyInvitees(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.newEvent("Workshop")
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
@@ -72,6 +74,7 @@ func TestOrgAudienceLockedRowsAcceptOnlyInvitees(t *testing.T) {
 }
 
 func TestOrgAudienceProgramsStartEmptyAndTakeTeams(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Lab", "weekday": 2, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
@@ -101,6 +104,7 @@ func TestOrgAudienceProgramsStartEmptyAndTakeTeams(t *testing.T) {
 }
 
 func TestOrgAudienceLockedRSVPDoesNotRepushButEditsRevert(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.newEvent("Social")
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
@@ -137,6 +141,7 @@ func TestOrgAudienceLockedRSVPDoesNotRepushButEditsRevert(t *testing.T) {
 }
 
 func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.newEvent("Cancelled social")
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
@@ -152,6 +157,7 @@ func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
 
 // Changing who a published Event invites emails them, so a token or an agent has to choose that itself.
 func TestOrgAudienceAgentsChangeLockedGuestsOnlyWithSendInvites(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := "event-" + e.newEvent("Workshop")
 	e.mustOK(e.do("PATCH", "/api/events/"+strings.TrimPrefix(id, "event-"), map[string]any{"status": "published"}, e.officer()))
@@ -194,6 +200,7 @@ func TestOrgAudienceAgentsChangeLockedGuestsOnlyWithSendInvites(t *testing.T) {
 
 // The audit entry keeps the old guests and reminders when one is swapped for another.
 func TestOrgAuditKeepsTheGuestsBeforeASwap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Swap", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "old@example.org"}}, "reminders": []any{map[string]any{"method": "popup", "minutes": 10}}})
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "new@example.org"}}, "reminders": []any{map[string]any{"method": "email", "minutes": 60}}}, e.officer()))

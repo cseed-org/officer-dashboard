@@ -151,6 +151,7 @@ func row(t *testing.T, r reply, list, key, value string) string {
 func termRow(t *testing.T, r reply, term string) string { return row(t, r, "terms", "term", term) }
 
 func TestAnalyticsAttendanceByHand(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	// Without a choice, the last three months: August 1 to October 31.
 	r := e.mustOK(e.get("/api/analytics/attendance", plain))
@@ -212,6 +213,7 @@ func TestAnalyticsAttendanceByHand(t *testing.T) {
 }
 
 func TestAnalyticsGrowthByHand(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	r := e.mustOK(e.get("/api/analytics/growth", plain))
 	// View 5: members over time, by the months of the period. hal was removed and is in none of it.
@@ -242,6 +244,7 @@ func TestAnalyticsGrowthByHand(t *testing.T) {
 }
 
 func TestAnalyticsEventsByHand(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	r := e.mustOK(e.get("/api/analytics/events", plain))
 	// View 7: the scorecard, newest first. Not the cancelled event, nor next month's.
@@ -289,6 +292,7 @@ func TestAnalyticsEventsByHand(t *testing.T) {
 // Percentages start at ten people. Ten more guests come to the Mixer and the BBQ and register for
 // Hack Night, and four more members join in October without coming.
 func TestAnalyticsPercentagesByHand(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -325,6 +329,7 @@ func TestAnalyticsPercentagesByHand(t *testing.T) {
 }
 
 func TestAnalyticsLeavesOutOfficers(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	r := e.mustOK(e.get("/api/analytics/attendance?officers=out", plain))
 	wantJSON(t, r, "scope.officersLeftOut", 1)
@@ -348,6 +353,7 @@ func TestAnalyticsLeavesOutOfficers(t *testing.T) {
 // Removing a member turns their account off and keeps its name. Such a host stays unnamed, by the
 // account, by their address on Luma, and as an attendee with that address.
 func TestAnalyticsLeavesAFormerHostUnnamed(t *testing.T) {
+	t.Parallel()
 	e, owner, plain := analyticsClub(t)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -396,6 +402,7 @@ func TestAnalyticsLeavesAFormerHostUnnamed(t *testing.T) {
 // An officer who is a member by one address and an attendee by another is left out as both, and
 // the note counts one officer.
 func TestAnalyticsCountsOfficersNotAddresses(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	if _, err := e.db.W.Exec(`UPDATE users SET personal_email = 'zoe@mail.example' WHERE id = 'u-gus'`); err != nil {
 		t.Fatal(err)
@@ -408,6 +415,7 @@ func TestAnalyticsCountsOfficersNotAddresses(t *testing.T) {
 
 // Every number opens the people behind it, and the list is as long as the number.
 func TestAnalyticsPeopleBehindEachNumber(t *testing.T) {
+	t.Parallel()
 	e, owner, plain := analyticsClub(t)
 	for _, c := range []struct {
 		query string
@@ -473,6 +481,7 @@ func TestAnalyticsPeopleBehindEachNumber(t *testing.T) {
 }
 
 func TestAnalyticsSaysWhatIsNotKnown(t *testing.T) {
+	t.Parallel()
 	e, owner, _ := analyticsClub(t)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -513,6 +522,7 @@ func TestAnalyticsSaysWhatIsNotKnown(t *testing.T) {
 }
 
 func TestAnalyticsAccessAndBadQuestions(t *testing.T) {
+	t.Parallel()
 	e, _, plain := analyticsClub(t)
 	for _, part := range []string{"attendance", "growth", "events", "people?list=lapsed"} {
 		expectStatus(t, part, e.get("/api/analytics/"+part, anon), 401)

@@ -73,6 +73,7 @@ func attendeeEmails(r orgRequest) []string {
 
 // F-3: subteam invitees expand to active members only; sendInvites:false sends sendUpdates=none.
 func TestOrgCalendarPushExpandsSubteamAndHonoursSendInvites(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team, members := subteamWithMembers(t, e, 2)
 	// Deactivate a member that is not the last owner (a trigger protects that one).
@@ -102,6 +103,7 @@ func TestOrgCalendarPushExpandsSubteamAndHonoursSendInvites(t *testing.T) {
 // F-2 and F-6: an RSVP-only change pulled from Google keeps the subteam invitee and the RSVP
 // is sent back on the next push.
 func TestOrgCalendarPullKeepsGroupInviteesAndRSVPs(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team, members := subteamWithMembers(t, e, 1)
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Design review", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
@@ -148,6 +150,7 @@ func TestOrgCalendarPullKeepsGroupInviteesAndRSVPs(t *testing.T) {
 
 // F-2: Google-side attendee edits merge: extras become email rows, a removed member breaks the group.
 func TestOrgCalendarPullMergesAttendeeChanges(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team, members := subteamWithMembers(t, e, 1)
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Merge", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
@@ -187,6 +190,7 @@ func TestOrgCalendarPullMergesAttendeeChanges(t *testing.T) {
 
 // F-6: External events created in Google import without sending invites from the dashboard.
 func TestOrgCalendarImportedExternalDoesNotSendInvites(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.mu.Lock()
 	f.events["external"] = []orgcal.Event{{ID: "g-ext", ETag: "v1", Summary: "Partner call", Status: "confirmed", Start: orgcal.Time{DateTime: "2026-11-24T18:00:00Z"}, End: orgcal.Time{DateTime: "2026-11-24T19:00:00Z"}, Attendees: []orgcal.Attendee{{Email: "partner@example.org"}}}}
@@ -220,6 +224,7 @@ func outboxState(t *testing.T, e *testEnv) string {
 
 // F-3: locked rows refuse every write path; calendar changes and read tokens are refused.
 func TestOrgCalendarLockedRowsRefuseAllWriters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	p := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Locked lab", "weekday": 2, "startTime": "18:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
@@ -277,6 +282,7 @@ func TestOrgCalendarLockedRowsRefuseAllWriters(t *testing.T) {
 
 // F-8: a revoked org refresh token shows as reconnect-needed; disconnect does not wait for a pass.
 func TestOrgGoogleStatusShowsReconnectNeeded(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.mu.Lock()
 	f.revoked = true
@@ -290,6 +296,7 @@ func TestOrgGoogleStatusShowsReconnectNeeded(t *testing.T) {
 }
 
 func TestOrgGoogleDisconnectCancelsRunningPass(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	pause, entered := make(chan struct{}), make(chan struct{})
 	f.mu.Lock()

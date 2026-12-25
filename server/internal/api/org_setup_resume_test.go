@@ -13,6 +13,7 @@ import (
 // again (a new session, another browser or device) lands back in setup at that step, with
 // what they saved intact, and is never sent anywhere they cannot continue from.
 func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
+	t.Parallel()
 	e, ownerID := newBareEnv(t)
 	ctx := context.Background()
 	owner := e.as(ownerID)
@@ -132,6 +133,7 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 
 // An install that was in use before the wizard kept its place (or the seeded one) is done.
 func TestSeededInstallHasLeftOrgSetup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.get("/api/org-setup/progress", e.as("user-leadership")))
 	if r.str("step") != "done" || r.at("completed") != true {
@@ -143,6 +145,7 @@ func TestSeededInstallHasLeftOrgSetup(t *testing.T) {
 // however long they stay away (the invitation long expired), signing in again resumes their
 // setup; they are never shown "invitation unavailable", with or without the old link.
 func TestInviteeResumesOnboardingAfterTheInviteExpires(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	inv := e.mustOK(e.post("/api/invites", inviteBody("link"), e.director()))
 	token := inv.str("token")

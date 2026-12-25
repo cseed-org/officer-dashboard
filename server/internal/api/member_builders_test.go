@@ -23,6 +23,7 @@ func (e *testEnv) wantBuilder(when, id string, member any) {
 }
 
 func TestMemberUndoLinksTheirBuildersAgain(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -42,6 +43,7 @@ func TestMemberUndoLinksTheirBuildersAgain(t *testing.T) {
 }
 
 func TestMemberUndoOfARemovalWithoutBuilders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()
@@ -53,6 +55,7 @@ func TestMemberUndoOfARemovalWithoutBuilders(t *testing.T) {
 }
 
 func TestMemberUndoKeepingNewerDetailsLinksTheirBuilders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -65,6 +68,7 @@ func TestMemberUndoKeepingNewerDetailsLinksTheirBuilders(t *testing.T) {
 
 // A sync can drop the member before the removal, or its Undo, is finished.
 func TestMemberUnfinishedRemovalKeepsTheirBuilders(t *testing.T) {
+	t.Parallel()
 	for _, again := range []bool{false, true} {
 		t.Run(fmt.Sprintf("removed again %v", again), func(t *testing.T) {
 			e := newEnv(t)
@@ -134,6 +138,7 @@ func syncBeforeUndo(t *testing.T, e *testEnv, p *d1Proxy, undo string) {
 
 // A sync that finds them back in D1 finishes the Undo by itself.
 func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
+	t.Parallel()
 	copies := `SELECT count(*) FROM member_status`
 	for _, undone := range []bool{false, true} {
 		t.Run(fmt.Sprintf("undone before %v", undone), func(t *testing.T) {
@@ -213,6 +218,7 @@ func TestMemberSyncFinishingAnUndoLinksTheirBuilders(t *testing.T) {
 }
 
 func TestMemberUndoLinksABuilderAddedDuringTheRemoval(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	p := proxyD1(t, e, withD1(t, e))
 	owner := e.owner()
@@ -230,6 +236,7 @@ func TestMemberUndoLinksABuilderAddedDuringTheRemoval(t *testing.T) {
 }
 
 func TestMemberRemovalForgetsTheirBuilders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	withD1(t, e)
 	owner := e.owner()

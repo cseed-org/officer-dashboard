@@ -7,6 +7,7 @@ import (
 )
 
 func TestInviteAndGrantPermissionsAreIndependent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, tc := range []struct {
 		user         string
@@ -28,6 +29,7 @@ func TestInviteAndGrantPermissionsAreIndependent(t *testing.T) {
 }
 
 func TestV03WidgetPrefsArePrivateValidatedAndAudited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := map[string]any{"widgetLayout": []map[string]any{{"id": "budget", "size": "S"}}}
 	e.mustOK(e.do("PUT", "/api/me/prefs", body, e.officer()))
@@ -49,6 +51,7 @@ func TestV03WidgetPrefsArePrivateValidatedAndAudited(t *testing.T) {
 }
 
 func TestLastOwnerCannotBeStrandedAndEditRemainsAvailable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "last owner removal", e.do("DELETE", "/api/admin/owners/user-leadership", nil, e.as("user-leadership")), 409)
 	expectStatus(t, "last owner deactivation", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.as("user-leadership")), 409)

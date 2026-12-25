@@ -11,6 +11,7 @@ import (
 
 // F-1: an ACL entry Google refuses to change must not stop pushes or pulls.
 func TestOrgCalendarACLFailureDoesNotBlockSync(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.mu.Lock()
 	f.failACLInsert = true
@@ -56,6 +57,7 @@ func programStarts(t *testing.T, r reply) []time.Time {
 
 // Regression: exceptions match the Los Angeles date of evening sessions (02:00Z the next day).
 func TestOrgCalendarEveningProgramSkipAndMove(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Evening lab", "weekday": 2, "startTime": "18:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
@@ -81,6 +83,7 @@ func TestOrgCalendarEveningProgramSkipAndMove(t *testing.T) {
 
 // F-3: an instance already at the right time, reported in another offset form, is not re-patched.
 func TestOrgCalendarProgramInstanceTimesCompareAsInstants(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	original := orgcal.Time{DateTime: "2026-11-03T18:00:00Z", TimeZone: "America/Los_Angeles"}
@@ -108,6 +111,7 @@ func TestOrgCalendarProgramInstanceTimesCompareAsInstants(t *testing.T) {
 
 // F-4: a tentative meeting cannot recur.
 func TestOrgCalendarTentativeMeetingRejectsRRule(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "T", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28", "rrule": "RRULE:FREQ=WEEKLY"}, who)
@@ -127,6 +131,7 @@ func TestOrgCalendarTentativeMeetingRejectsRRule(t *testing.T) {
 
 // D-6: service tokens and MCP agents do not send invites unless they ask to.
 func TestOrgCalendarAgentWritesDefaultInvitesOff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
 	body := map[string]any{"calendarKey": "external", "title": "Agent meeting", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}

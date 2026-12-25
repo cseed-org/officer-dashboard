@@ -51,6 +51,7 @@ func (e *testEnv) syncProblem() bool {
 }
 
 func TestOrgFailingMeetingHoldsBackOnlyItself(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn, func(c *Config) { c.AppURL = "https://dash.example.org" })
 	cal := calendarOfficer(t, e)
 	other := e.meeting(map[string]any{"calendarKey": "internal", "title": "Other", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -99,6 +100,7 @@ func TestOrgFailingMeetingHoldsBackOnlyItself(t *testing.T) {
 
 // The second drain of a pass (what the pull queued) follows the same rule.
 func TestOrgFailingMeetingAfterThePullHoldsBackOnlyItself(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, func(c *Config) { c.AppURL = "https://dash.example.org" })
 	ev := e.newEvent("Demo night")
 	e.mustOK(e.do("PATCH", "/api/events/"+ev, map[string]any{"status": "published"}, e.officer()))
@@ -125,6 +127,7 @@ func TestOrgFailingMeetingAfterThePullHoldsBackOnlyItself(t *testing.T) {
 
 // Token and network failures are about the whole pass: it stops at once and backs off.
 func TestOrgPassStopsOnTokenAndNetworkFailures(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"token", "network"} {
 		t.Run(kind, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -171,6 +174,7 @@ func TestOrgPassStopsOnTokenAndNetworkFailures(t *testing.T) {
 
 // Google's usage limit still holds the failed write back for an hour, while pulls go on.
 func TestOrgQuotaHoldbackKeepsPulling(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	a := e.meeting(map[string]any{"calendarKey": "internal", "title": "A", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
 	b := e.meeting(map[string]any{"calendarKey": "internal", "title": "B", "startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z"})
@@ -191,6 +195,7 @@ func TestOrgQuotaHoldbackKeepsPulling(t *testing.T) {
 // After any of Google's usage limits nothing more is sent for an hour: not the meetings behind
 // the refused one, nor one saved meanwhile. Then all go out.
 func TestOrgQuotaHoldbackHoldsEveryPush(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"quotaExceeded", "rateLimitExceeded"} {
 		t.Run(reason, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -222,6 +227,7 @@ func TestOrgQuotaHoldbackHoldsEveryPush(t *testing.T) {
 }
 
 func TestOrgInviteeEmailsAreChecked(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := func(ref string) map[string]any {
 		return map[string]any{"calendarKey": "internal", "title": "Guests", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": ref}}}

@@ -9,6 +9,7 @@ import (
 )
 
 func TestP2EventPurchaseDraftPrivacyHTTPAndMCP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	event := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Draft boundary", "startsAt": "2026-11-07T18:00:00-08:00"}, e.officer())).str("event", "id")
 	a := e.mustOK(e.post("/api/requests", with(purchase, "eventId", event, "title", "private-draft-alpha"), e.officer())).str("request", "id")
@@ -34,6 +35,7 @@ func TestP2EventPurchaseDraftPrivacyHTTPAndMCP(t *testing.T) {
 }
 
 func TestP2PurchaseLifecycleReloadsAuthority(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"approve", "deny", "transition"} {
 		for _, change := range []string{"demote", "deactivate"} {
 			t.Run(action+"/"+change, func(t *testing.T) {
@@ -70,6 +72,7 @@ func TestP2PurchaseLifecycleReloadsAuthority(t *testing.T) {
 }
 
 func TestP2SettlementUsesLiveOwnerFlag(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
@@ -87,6 +90,7 @@ func TestP2SettlementUsesLiveOwnerFlag(t *testing.T) {
 }
 
 func TestP2OrgCalendarFailureLogsOmitRosterAddresses(t *testing.T) {
+	t.Parallel()
 	e, fake := orgGoogleEnv(t)
 	var out bytes.Buffer
 	e.srv.log = slog.New(slog.NewTextHandler(&out, nil))

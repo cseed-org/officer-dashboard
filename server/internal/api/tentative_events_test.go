@@ -25,6 +25,7 @@ func findByID(r reply, list, id string) map[string]any {
 }
 
 func TestTentativeEventInLookups(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
 	r := e.mustOK(e.get("/api/lookups", e.officer()))
@@ -41,6 +42,7 @@ func TestTentativeEventInLookups(t *testing.T) {
 }
 
 func TestTentativeEventIsSearchable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
 	r := e.mustOK(e.get("/api/search?q=tentative+mixer", e.officer()))
@@ -51,6 +53,7 @@ func TestTentativeEventIsSearchable(t *testing.T) {
 }
 
 func TestTentativeEventInPersonActivity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	before := e.mustOK(e.get("/api/officers/user-priya/activity", e.officer())).num("stats", "eventsHosted")
 	id := tentativeEvent(t, e)
@@ -71,6 +74,7 @@ func TestTentativeEventInPersonActivity(t *testing.T) {
 }
 
 func TestTentativeEventOnContact(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
 	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "both", "eventIds": []string{id}}, e.officer()))
@@ -84,6 +88,7 @@ func TestTentativeEventOnContact(t *testing.T) {
 }
 
 func TestTentativeEventStatsAndFeed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	priya := e.officer()
 	before := e.mustOK(e.get("/api/me/stats", priya))
@@ -101,6 +106,7 @@ func TestTentativeEventStatsAndFeed(t *testing.T) {
 
 // Every GET route must survive a tentative Event in the database.
 func TestTentativeEventSweepAllGetRoutes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
 	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "both", "eventIds": []string{id}}, e.officer()))

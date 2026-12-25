@@ -5,6 +5,7 @@ import "testing"
 // A calendar email that is another active officer's address is refused: their invitations
 // would share one guest, and one of the two would lose their answer.
 func TestCalendarEmailOfAnotherOfficerIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.as("user-priya")
 	put := func(v any) reply {

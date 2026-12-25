@@ -9,6 +9,7 @@ import (
 // testNow is Saturday 2026-10-31 11:00 in the default club zone (America/Los_Angeles),
 // inside the default Monday–Sunday week Oct 26 – Nov 1.
 func TestBuildspaceScheduleMidWeekChange(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	audits := func() int64 {
 		return e.scalar(`SELECT count(*) FROM audit_log WHERE action='buildspace_launchpad.schedule.updated'`).(int64)
@@ -102,6 +103,7 @@ func TestBuildspaceScheduleMidWeekChange(t *testing.T) {
 }
 
 func TestBuildspaceWeekUsesClubTimezone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// 2026-10-31 18:00 UTC is already Sunday Nov 1 03:00 in Tokyo.
 	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "Tokyo campus", "clubTimezone": "Asia/Tokyo"}, e.as("user-leadership")))

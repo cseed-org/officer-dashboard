@@ -10,6 +10,7 @@ import (
 )
 
 func TestOrgCalendarEditDuringSendIsDeliveredAfterOriginal(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	pause, entered := make(chan struct{}), make(chan struct{})
 	f.pauseWrite = pause
@@ -43,6 +44,7 @@ func TestOrgCalendarEditDuringSendIsDeliveredAfterOriginal(t *testing.T) {
 }
 
 func TestOrgCalendarTentativeGoogleRoundTripThenFixed(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Planning", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, who))
@@ -61,6 +63,7 @@ func TestOrgCalendarTentativeGoogleRoundTripThenFixed(t *testing.T) {
 }
 
 func TestOrgCalendarAllDayRecurrenceAcrossFallDST(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "All day", "startsAt": "2026-10-25", "endsAt": "2026-10-26", "allDay": true, "rrule": "RRULE:FREQ=WEEKLY;UNTIL=20261102T235959Z"}, who))
@@ -71,6 +74,7 @@ func TestOrgCalendarAllDayRecurrenceAcrossFallDST(t *testing.T) {
 }
 
 func TestOrgCalendarImportedRecurrenceCanBeEditedWithoutTimezoneDrift(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.events["internal"] = []orgcal.Event{{ID: "london", ETag: "v1", Summary: "London", Status: "confirmed", Start: orgcal.Time{DateTime: "2027-02-02T10:00:00Z", TimeZone: "Europe/London"}, End: orgcal.Time{DateTime: "2027-02-02T11:00:00Z", TimeZone: "Europe/London"}, Recurrence: []string{"RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=10"}}}
 	if err := e.srv.syncOrgCalendar(context.Background()); err != nil {
@@ -96,6 +100,7 @@ func TestOrgCalendarImportedRecurrenceCanBeEditedWithoutTimezoneDrift(t *testing
 	}
 }
 func TestOrgCalendarProgramRepairsOutOfRangeAndContentDrift(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	original := orgcal.Time{DateTime: "2026-11-24T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
 	f.instances = []orgcal.Event{{ID: "moved-outside", Summary: "Unauthorized title", Description: "Unauthorized description", Start: orgcal.Time{DateTime: "2026-12-05T10:00:00-08:00"}, End: orgcal.Time{DateTime: "2026-12-05T11:00:00-08:00"}, OriginalStartTime: &original, Status: "confirmed"}}
@@ -125,6 +130,7 @@ func TestOrgCalendarProgramRepairsOutOfRangeAndContentDrift(t *testing.T) {
 // A series east of Pacific time: its last occurrence before the range end has a later local
 // date there, and still belongs to the range.
 func TestOrgCalendarSeriesEastOfPacificKeepsTheRangeEnd(t *testing.T) {
+	t.Parallel()
 	zone := "Asia/Tokyo"
 	count := func(start, end, rule, from, to string) []string {
 		out := []string{}
@@ -169,6 +175,7 @@ func TestOrgCalendarSeriesEastOfPacificKeepsTheRangeEnd(t *testing.T) {
 // Google allows longer and blank text. It stays as it is while other fields are edited; only new
 // text has to keep the limits, which count characters.
 func TestOrgImportedTextOverTheLimitsStaysEditable(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	when := orgcal.Time{DateTime: "2026-11-24T18:00:00Z"}
 	until := orgcal.Time{DateTime: "2026-11-24T19:00:00Z"}

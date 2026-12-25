@@ -99,6 +99,7 @@ const badgeCounter = "Badge_counter"
 
 // Remove takes the member's rows everywhere, Undo puts each one back, and Delete leaves nothing.
 func TestMemberLinkedRowsThereAndBack(t *testing.T) {
+	t.Parallel()
 	for _, atomic := range []bool{true, false} {
 		e := newEnv(t)
 		d1 := withLinkedD1(t, e)
@@ -150,6 +151,7 @@ func TestMemberLinkedRowsThereAndBack(t *testing.T) {
 
 // Past events, the directory and the list of what Delete erases work as without linked tables.
 func TestMemberLinkedRowsLeaveTheirHistoryAlone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	d1.linkTables()
@@ -194,6 +196,7 @@ func TestMemberLinkedRowsLeaveTheirHistoryAlone(t *testing.T) {
 // Whichever statement D1 refuses, and whether or not it undoes the ones before it, everything is
 // as it was.
 func TestMemberLinkedRemovalRefusedHalfWay(t *testing.T) {
+	t.Parallel()
 	const twin = `INSERT INTO People(person_id,first_name,last_name,join_date,agreed_to_membership_agreement,duplicate_person) VALUES('m-twin','Pat','Twin','2026-03-01',1,'m-priya')`
 	for _, atomic := range []bool{true, false} {
 		for _, refuse := range []string{`DELETE FROM "Alt_contacts"`, `DELETE FROM "Address_changes"`, "DELETE FROM Membership_submissions", deletePeople, "a foreign key"} {
@@ -235,6 +238,7 @@ func TestMemberLinkedRemovalRefusedHalfWay(t *testing.T) {
 
 // A row that arrives between the check and the delete is in the copy, and comes back.
 func TestMemberRemoveKeepsALinkedRowThatArrivedInBetween(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -255,6 +259,7 @@ func TestMemberRemoveKeepsALinkedRowThatArrivedInBetween(t *testing.T) {
 
 // The delete ran, nobody heard, and the sync finds them gone: nothing in the copy is dropped.
 func TestMemberLinkedRemovalUnheard(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -285,6 +290,7 @@ func TestMemberLinkedRemovalUnheard(t *testing.T) {
 
 // One of their linked rows is someone else's by now: Undo says whose, and writes nothing.
 func TestMemberUndoNamesWhoHasALinkedRow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
 	owner := e.owner()
@@ -312,6 +318,7 @@ func TestMemberUndoNamesWhoHasALinkedRow(t *testing.T) {
 
 // The same, but the row is taken after the check, or D1 refuses for a reason of its own.
 func TestMemberUndoOfLinkedRowsRefusedHalfWay(t *testing.T) {
+	t.Parallel()
 	for _, atomic := range []bool{true, false} {
 		for _, how := range []string{"taken", `INSERT INTO "Address_changes"`, `INSERT INTO "Alt_contacts"`} {
 			e := newEnv(t)
@@ -352,6 +359,7 @@ func TestMemberUndoOfLinkedRowsRefusedHalfWay(t *testing.T) {
 
 // Records marked as duplicates of one another.
 func TestMemberRemoveWithDuplicates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
 	owner := e.owner()
@@ -430,6 +438,7 @@ func TestMemberRemoveWithDuplicates(t *testing.T) {
 
 // A column that isn't about duplicates is named as it is.
 func TestMemberRemoveWithOtherRecordsPointingAtThem(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	d1.exec(`ALTER TABLE People ADD COLUMN invited_by TEXT REFERENCES People`)
@@ -442,6 +451,7 @@ func TestMemberRemoveWithOtherRecordsPointingAtThem(t *testing.T) {
 
 // What the dashboard can't take apart and put together again it leaves alone, and says why.
 func TestMemberRemoveRefusesOtherStructures(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		ddl  []string
 		want []string
@@ -498,6 +508,7 @@ func TestMemberRemoveRefusesOtherStructures(t *testing.T) {
 
 // A trigger may count in a table of its own and nothing more.
 func TestMemberRemoveAllowsOnlyCountingTriggers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
 	d1.exec(`CREATE TABLE Tally(n INTEGER, last TEXT)`)

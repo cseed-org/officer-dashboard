@@ -69,6 +69,7 @@ func keyOnly() *calendar.Sealer { return calendar.NewKeyedSealer(connKey, "") }
 // With the token sealing key, replacing or removing the client secret is a file change
 // that leaves every grant usable: no stored token depends on the secret any more.
 func TestRotatingTheClientSecretKeepsEveryGrant(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret})
 	// Grants stored before the sealing key existed: sealed under the old client secret.
 	sealTokens(t, ce, calendar.NewSealer(connOldSecret), strp(connClientID))
@@ -112,6 +113,7 @@ func TestRotatingTheClientSecretKeepsEveryGrant(t *testing.T) {
 }
 
 func TestRemovingTheOnlyClientKeepsGrantsForItsReturn(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
 	sealTokens(t, ce, ce.srv.sealer(), strp(connClientID))
@@ -129,6 +131,7 @@ func TestRemovingTheOnlyClientKeepsGrantsForItsReturn(t *testing.T) {
 // Rows sealed under the client secret move to the sealing key the first time they are
 // read, each in place, and reading them again changes nothing.
 func TestLegacyRowsMoveToTheSealingKeyAsTheyAreRead(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
 	sealTokens(t, ce, calendar.NewSealer(connOldSecret), nil)
@@ -177,6 +180,7 @@ func TestLegacyRowsMoveToTheSealingKeyAsTheyAreRead(t *testing.T) {
 // Without the sealing key, stored tokens depend on the client secret: the dashboard
 // refuses to change or remove the client and names the commands that add the key.
 func TestWithoutTheSealingKeyTheGoogleClientCannotChange(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret}, withoutSealingKey)
 	sealTokens(t, ce, calendar.NewSealer(connOldSecret), nil)
 	before := readTokens(t, ce)
@@ -210,6 +214,7 @@ func TestWithoutTheSealingKeyTheGoogleClientCannotChange(t *testing.T) {
 // a save or by a removal that falls back to the host's client, needs the owner's
 // confirmation, reports who must reconnect, and those grants then say so.
 func TestAnotherClientIDNeedsConfirmationAndMarksGrants(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connOtherClientID, managed.GoogleClientSecret: connOldSecret})
 	ctx := context.Background()
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}, "reconnect", true))
@@ -272,6 +277,7 @@ func TestAnotherClientIDNeedsConfirmationAndMarksGrants(t *testing.T) {
 // A consent that began under the old client and comes back after the client changed is
 // refused before the code is exchanged, and nothing is stored.
 func TestALateCallbackFromTheOldClientIsRefused(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}))
 	officer := ce.owner

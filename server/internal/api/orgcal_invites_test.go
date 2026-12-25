@@ -49,6 +49,7 @@ func lastWrite(t *testing.T, f *orgFake, method, part string) orgRequest {
 }
 
 func TestOrgInvitesAllDayBodies(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	one := e.meeting(map[string]any{"calendarKey": "internal", "title": "Retreat day", "allDay": true, "startsAt": "2026-11-24", "endsAt": "2026-11-25"})
 	three := e.meeting(map[string]any{"calendarKey": "internal", "title": "Hack days", "allDay": true, "startsAt": "2026-11-24", "endsAt": "2026-11-27"})
@@ -77,6 +78,7 @@ func TestOrgInvitesAllDayBodies(t *testing.T) {
 }
 
 func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	in := e.meeting(map[string]any{"calendarKey": "internal", "title": "Weekly sync", "description": "Agenda in the doc.", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
@@ -112,6 +114,7 @@ func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
 }
 
 func TestOrgInvitesStripOnlyOurOwnAdditions(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	cs, err := e.db.Read().OrgCalendars(context.Background())
 	if err != nil {
@@ -137,6 +140,7 @@ func TestOrgInvitesStripOnlyOurOwnAdditions(t *testing.T) {
 }
 
 func TestOrgInvitesSendUpdatesPolicy(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
@@ -186,6 +190,7 @@ func TestOrgInvitesSendUpdatesPolicy(t *testing.T) {
 }
 
 func TestOrgInvitesPeopleDefaultToSendingOnBothCalendars(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	for _, key := range []string{"internal", "external"} {
 		r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": key, "title": "Default", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}, e.officer()))
@@ -196,6 +201,7 @@ func TestOrgInvitesPeopleDefaultToSendingOnBothCalendars(t *testing.T) {
 }
 
 func TestOrgInvitesTeamsCalendarEmailAndRoster(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Team sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z",
@@ -252,6 +258,7 @@ func TestOrgInvitesTeamsCalendarEmailAndRoster(t *testing.T) {
 }
 
 func TestOrgInvitesPastEventsAreNotRepushedOnRosterChange(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Old", "startsAt": "2026-10-01T18:00:00Z", "endsAt": "2026-10-01T19:00:00Z",
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
@@ -264,6 +271,7 @@ func TestOrgInvitesPastEventsAreNotRepushedOnRosterChange(t *testing.T) {
 }
 
 func TestOrgInvitesGuestCap(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	invitees := []any{}
 	for i := 0; i < 201; i++ {
@@ -293,6 +301,7 @@ func TestOrgInvitesGuestCap(t *testing.T) {
 // Turning invitations on for a meeting Google already has announces it once: to guests added
 // while they were off, and to the guests of a meeting imported from Google.
 func TestOrgInvitesTurnedOnLaterAnnounceOnce(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	query := func(id string, body map[string]any) string {
@@ -332,6 +341,7 @@ func TestOrgInvitesTurnedOnLaterAnnounceOnce(t *testing.T) {
 
 // An answer or a delivery change waiting with a real edit doesn't silence the edit.
 func TestOrgInvitesPendingAnswerKeepsTheAnnouncement(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	priya := e.as("user-priya")
 	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}
@@ -395,6 +405,7 @@ func TestOrgInvitesPendingAnswerKeepsTheAnnouncement(t *testing.T) {
 // Switching delivery is no news to the guests, also for an officer invited twice: by name and
 // by address.
 func TestOrgInvitesDeliverySwitchOfADoubleInvite(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,
 		"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "Priya@example.org"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
@@ -419,6 +430,7 @@ func TestOrgInvitesDeliverySwitchOfADoubleInvite(t *testing.T) {
 // A meeting from before invites were tracked stays silent, except for a new guest, also when an
 // answer waits with it.
 func TestOrgInvitesBeforeTrackingAnnounceANewGuest(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	guests := []any{map[string]any{"kind": "user", "ref": "user-priya"}}
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": guests})
@@ -444,6 +456,7 @@ func TestOrgInvitesBeforeTrackingAnnounceANewGuest(t *testing.T) {
 // An edit made in Google is Google's news: an answer or a delivery switch after it emails nobody.
 // What was changed here and not told yet still is.
 func TestOrgInvitesAfterAnEditMadeInGoogle(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (e *testEnv, f *orgFake, id string, rename func()) {
 		e, f = orgGoogleEnv(t, personalOn)
 		id = e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true,

@@ -97,6 +97,7 @@ func undoTwice(t *testing.T, start func(e *testEnv, p *d1Proxy, owner actor) (la
 
 // Undo doesn't make the officer wait, but the copy stays while an unanswered delete can still run.
 func TestMemberUndoKeepsTheCopyWhileADeleteCanRunLate(t *testing.T) {
+	t.Parallel()
 	retried := func(e *testEnv, p *d1Proxy, owner actor) string {
 		late := p.dropDeletes(false)
 		expectStatus(e.t.(*testing.T), "unanswered", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
@@ -132,6 +133,7 @@ func TestMemberUndoKeepsTheCopyWhileADeleteCanRunLate(t *testing.T) {
 
 // A member whose copy is still kept after an Undo can be removed or deleted like any other.
 func TestMemberActionsWhileTheCopyIsKept(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"remove", "delete"} {
 		e := newEnv(t)
 		d1 := withD1(t, e)
@@ -162,6 +164,7 @@ func TestMemberActionsWhileTheCopyIsKept(t *testing.T) {
 
 // Delete erases names and emails for good, so it has to be sure whose they are.
 func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
+	t.Parallel()
 	guest := func(e *testEnv, id, email string, name any) {
 		e.exec(`INSERT INTO event_guests(id,event_id,email,name) SELECT ?,id,?,? FROM events LIMIT 1 OFFSET ?`, id, email, name, e.scalar(`SELECT count(*) FROM event_guests WHERE email=?`, email))
 	}
@@ -251,6 +254,7 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 
 // D1 made the first delete, nobody heard, and they registered again before it was finished.
 func TestMemberRegisteredAgainWhileUnconfirmed(t *testing.T) {
+	t.Parallel()
 	start := func(t *testing.T) (*testEnv, *fakeD1, actor) {
 		e := newEnv(t)
 		d1 := withD1(t, e)
@@ -308,6 +312,7 @@ func TestMemberRegisteredAgainWhileUnconfirmed(t *testing.T) {
 
 // "Nothing was changed" has to be true: a refusal puts back what D1 had, not what the copy has.
 func TestMemberRefusedDeleteWritesNothingOldBack(t *testing.T) {
+	t.Parallel()
 	for _, refuse := range []string{"DELETE FROM Membership_submissions", deletePeople} {
 		e := newEnv(t)
 		d1 := withD1(t, e)
@@ -333,6 +338,7 @@ func TestMemberRefusedDeleteWritesNothingOldBack(t *testing.T) {
 
 // After an Undo that didn't finish, D1 has them and the dashboard says removed. The sync says so.
 func TestMemberSyncFlagsAnUnfinishedUndo(t *testing.T) {
+	t.Parallel()
 	for name, breakUndo := range map[string]func(e *testEnv, d1 *fakeD1, p *d1Proxy, undo func() reply){
 		"late": func(e *testEnv, d1 *fakeD1, p *d1Proxy, undo func() reply) {
 			late := ""
@@ -390,6 +396,7 @@ func TestMemberSyncFlagsAnUnfinishedUndo(t *testing.T) {
 
 // A trigger can change rows nobody has a copy of, or stop a delete without an error.
 func TestMemberRemoveRefusesTriggers(t *testing.T) {
+	t.Parallel()
 	for name, ddl := range map[string]string{
 		"wipe":     `CREATE TRIGGER wipe AFTER DELETE ON People BEGIN DELETE FROM Site_rsvps WHERE person_id=OLD.person_id; END`,
 		"keep all": `CREATE TRIGGER "keep all" BEFORE DELETE ON people BEGIN SELECT RAISE(IGNORE); END`,
@@ -417,6 +424,7 @@ func TestMemberRemoveRefusesTriggers(t *testing.T) {
 
 // Added after the check: D1 says OK and still has them, so it isn't "removed".
 func TestMemberRemoveChecksTheyAreGone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -434,6 +442,7 @@ func TestMemberRemoveChecksTheyAreGone(t *testing.T) {
 
 // Their email is on another record now, so D1 can't take the old one back.
 func TestMemberUndoNamesTheRecordInTheWay(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -448,6 +457,7 @@ func TestMemberUndoNamesTheRecordInTheWay(t *testing.T) {
 
 // D1 says OK but didn't write every row: Undo has to look, not trust it.
 func TestMemberUndoDoesNotTrustAnOK(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)
@@ -476,6 +486,7 @@ func TestMemberUndoDoesNotTrustAnOK(t *testing.T) {
 
 // A lost answer can hide a row that arrived just before the delete, so the log says it was lost.
 func TestMemberAuditSaysTheAnswerWasLost(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()

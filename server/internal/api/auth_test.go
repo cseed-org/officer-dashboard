@@ -82,6 +82,7 @@ func startLogin(t *testing.T, e *testEnv, next string) ([]*http.Cookie, string) 
 }
 
 func TestDiscordSignInForAnAllowlistedUser(t *testing.T) {
+	t.Parallel()
 	var verifier string
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya","global_name":"Priya S.","avatar":"abc123"}`, &verifier)
 	cs, state := startLogin(t, e, "/requests/new?event=e1")
@@ -121,6 +122,7 @@ func TestDiscordSignInForAnAllowlistedUser(t *testing.T) {
 }
 
 func TestDiscordSignInRefusals(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"999999999999999999","username":"stranger"}`, nil)
 	cs, state := startLogin(t, e, "/")
 	cb := e.get("/auth/callback?code=good-code&state="+state, actor{cookies: cs})
@@ -156,6 +158,7 @@ func TestDiscordSignInRefusals(t *testing.T) {
 }
 
 func TestProvisionedOwnerCanSignInWithoutLoginTimeBootstrap(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"123456789012345678","username":"boss","global_name":null}`, nil)
 	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
 		if err := q.InsertUser(context.Background(), store.User{ID: "provisioned", DiscordID: "123456789012345678", Name: "Configured owner", Role: "leadership", Active: true, IsOwner: true}); err != nil {
@@ -178,6 +181,7 @@ func TestProvisionedOwnerCanSignInWithoutLoginTimeBootstrap(t *testing.T) {
 }
 
 func TestLoginWithoutDiscordConfiguredIs503(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "login", e.get("/auth/login", anon), 503)
 	cb := e.get("/auth/callback?code=x&state=y", anon)
@@ -187,6 +191,7 @@ func TestLoginWithoutDiscordConfiguredIs503(t *testing.T) {
 }
 
 func TestSecureCookiesAndHostPrefixOverHTTPS(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AppURL = "https://officers.example" })
 	if e.srv.sessionCookieName() != "__Host-cseed_session" {
 		t.Errorf("cookie name %s", e.srv.sessionCookieName())
@@ -205,6 +210,7 @@ func TestSecureCookiesAndHostPrefixOverHTTPS(t *testing.T) {
 }
 
 func TestCrossOriginWritesWithASessionAreRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	evil := who
@@ -228,6 +234,7 @@ func TestCrossOriginWritesWithASessionAreRefused(t *testing.T) {
 // The Astro proxy's proxyReq callback rewrites Origin to its API_ORIGIN.
 // astro-config.test.mjs also verifies that callback and its agreement with compose.
 func TestDevelopmentProxyRewrittenOriginCanWrite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AppURL = "http://localhost:8090" })
 	who := e.officer()
 	who.headers = map[string]string{"Origin": "http://localhost:8090", "Sec-Fetch-Site": "same-origin"}
@@ -240,6 +247,7 @@ func TestDevelopmentProxyRewrittenOriginCanWrite(t *testing.T) {
 }
 
 func TestSessionsSlideWhenHalfExpired(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := auth.RandomToken(32)
 	soon := e.clock.Add(10 * 24 * time.Hour).UnixMilli()
@@ -289,6 +297,7 @@ func TestSessionsSlideWhenHalfExpired(t *testing.T) {
 
 // A session that cannot be read is a server fault, not a sign-out; what needs no officer session goes on.
 func TestSessionLookupFailureIsAServerError(t *testing.T) {
+	t.Parallel()
 	e := discordEnv(t, `{"id":"100000000000000002","username":"priya"}`, nil)
 	e.cfg.Static = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	e.srv = New(e.cfg)
@@ -316,6 +325,7 @@ func TestSessionLookupFailureIsAServerError(t *testing.T) {
 }
 
 func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ fail, mend string }{
 		"delete fails":           {`CREATE TRIGGER keep BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'kept'); END`, `DROP TRIGGER keep`},
 		"lookup and delete fail": {`ALTER TABLE sessions RENAME TO sessions_away`, `ALTER TABLE sessions_away RENAME TO sessions`},
@@ -347,6 +357,7 @@ func TestLogoutReportsASessionItCouldNotDelete(t *testing.T) {
 
 // An invite sign-in is completed only with the token from the link.
 func TestInviteSignInNeedsTheLinkToken(t *testing.T) {
+	t.Parallel()
 	signIn := func(e *testEnv, query, cookie, value string) string {
 		r := e.get("/auth/login?"+query, anon)
 		loc, _ := url.Parse(r.Header.Get("Location"))

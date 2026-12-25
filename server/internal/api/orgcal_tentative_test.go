@@ -31,6 +31,7 @@ func tentativeSeries(t *testing.T) (*testEnv, *orgFake, string) {
 }
 
 func TestOrgPulledSeriesIsNeverTentative(t *testing.T) {
+	t.Parallel()
 	e, _, id := tentativeSeries(t)
 	if e.scalar(`SELECT starts_at FROM org_cal_events WHERE id=?`, id) != "2026-11-03" {
 		t.Error("the series lost its start")
@@ -52,6 +53,7 @@ func TestOrgPulledSeriesIsNeverTentative(t *testing.T) {
 
 // A row an older version stored without a start lists as its date range.
 func TestOrgListSurvivesASeriesWithoutAStart(t *testing.T) {
+	t.Parallel()
 	e, f, id := tentativeSeries(t)
 	e.exec(`UPDATE org_cal_events SET title='Retreat',starts_at=NULL,ends_at=NULL,tentative_from='2026-11-03',tentative_to='2026-11-03' WHERE id=?`, id)
 	e.meeting(map[string]any{"calendarKey": "internal", "title": "Other", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
@@ -68,6 +70,7 @@ func TestOrgListSurvivesASeriesWithoutAStart(t *testing.T) {
 }
 
 func TestOrgTentativeTitlePrefixIsReserved(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := map[string]any{"calendarKey": "internal", "title": "Plan", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}
 	id := e.mustOK(e.post("/api/orgcal/events", body, e.officer())).str("event", "id")

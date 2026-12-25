@@ -25,6 +25,7 @@ func orgCalendarFlags(t *testing.T, e *testEnv) (connected, problem any, r reply
 }
 
 func TestOrgCalendarsGoogleNeverConnected(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if c, p, r := orgCalendarFlags(t, e); c != false || p != false {
 		t.Fatal(string(r.Raw))
@@ -32,6 +33,7 @@ func TestOrgCalendarsGoogleNeverConnected(t *testing.T) {
 }
 
 func TestOrgCalendarsGoogleConnected(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	if err := e.srv.syncOrgCalendar(context.Background()); err != nil {
 		t.Fatal(err)
@@ -50,6 +52,7 @@ func TestOrgCalendarsGoogleConnected(t *testing.T) {
 }
 
 func TestOrgCalendarsGoogleDisconnectedAfterConnecting(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	if err := e.srv.syncOrgCalendar(context.Background()); err != nil {
 		t.Fatal(err)
@@ -68,6 +71,7 @@ func TestOrgCalendarsGoogleDisconnectedAfterConnecting(t *testing.T) {
 }
 
 func TestOrgCalendarsGoogleRevoked(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.mu.Lock()
 	f.revoked = true
@@ -106,6 +110,7 @@ func reconnectOrg(t *testing.T, e *testEnv) {
 // A calendar deleted in Google is reported while the others go on. Only a person's Reconnect
 // makes it again: a 404 may be temporary.
 func TestOrgCalendarDeletedInGoogle(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	inside := e.meeting(map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
 	outside := e.meeting(map[string]any{"calendarKey": "external", "title": "Sponsor call", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"})
@@ -148,6 +153,7 @@ func TestOrgCalendarDeletedInGoogle(t *testing.T) {
 
 // The report stays while the calendar is gone, whatever ends a pass, and costs one read a minute.
 func TestOrgCalendarMissingStaysReported(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.srv.orgHookDebounce = time.Millisecond
 	e.syncOrg(0)
@@ -173,6 +179,7 @@ func TestOrgCalendarMissingStaysReported(t *testing.T) {
 
 // Of two people reconnecting at once, the second finds the calendar already created again.
 func TestOrgCalendarRecreatedOnlyOnce(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.syncOrg(0)
 	f.setMissing("internal")
@@ -186,6 +193,7 @@ func TestOrgCalendarRecreatedOnlyOnce(t *testing.T) {
 
 // Recreating a calendar invites guests again, but not to meetings that are over.
 func TestOrgCalendarRecreatedInvitesOnlyToMeetingsToCome(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	want := map[string]string{"Over": "none", "Series over": "none", "No start": "all", "Series on": "all", "To come": "all"}
 	for title, v := range map[string][2]string{"Over": {"2026-09-01", ""}, "Series over": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "No start": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=3"}, "Series on": {"2026-09-01", "RRULE:FREQ=WEEKLY;COUNT=20"}, "To come": {"2026-11-24", ""}} {
@@ -219,6 +227,7 @@ func TestOrgCalendarRecreatedInvitesOnlyToMeetingsToCome(t *testing.T) {
 
 // Dates Google added to a series (RDATE) count too when it decides whether the series is over.
 func TestOrgOverCountsAddedDates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct {
 		allDay     bool
@@ -250,6 +259,7 @@ func TestOrgOverCountsAddedDates(t *testing.T) {
 }
 
 func TestOrgCalendarPastSessionMoveEmailsNobody(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	original := orgcal.Time{DateTime: "2026-09-08T10:00:00-07:00", TimeZone: "America/Los_Angeles"}
 	f.instances = []orgcal.Event{{ID: "instance-8", Start: original, End: orgcal.Time{DateTime: "2026-09-08T11:00:00-07:00"}, OriginalStartTime: &original, Status: "confirmed"}}

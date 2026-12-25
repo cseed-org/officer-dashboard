@@ -12,6 +12,7 @@ import (
 
 // Luma Plus sends the club's time zone with each event.
 func TestLumaPlusSendsTheClubZone(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	owner, officer := e.owner(), e.officer()
 	e.exec(`UPDATE club_settings SET club_timezone = 'America/New_York' WHERE id = 1`)
@@ -27,6 +28,7 @@ func TestLumaPlusSendsTheClubZone(t *testing.T) {
 
 // A refresh whose figures could not be saved fails instead of showing the old ones as new.
 func TestLumaRefreshFailsWhenTheFiguresAreNotSaved(t *testing.T) {
+	t.Parallel()
 	fake := &lumaFake{}
 	e, _, _ := lumaEnv(t, func(c *Config) {
 		c.LumaProvider = func(string) lumasync.Provider { return fake }
@@ -45,6 +47,7 @@ func TestLumaRefreshFailsWhenTheFiguresAreNotSaved(t *testing.T) {
 
 // Only an owner pastes or removes the Luma key, as in Settings → Connections.
 func TestLumaKeyIsOwnerOnly(t *testing.T) {
+	t.Parallel()
 	e, _, dir := lumaEnv(t)
 	director := connectionsDirector(e)
 	e.mustOK(e.get(lumaSettingsPath, director))

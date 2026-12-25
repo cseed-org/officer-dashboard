@@ -18,6 +18,7 @@ func readBuildspace(t *testing.T, e *testEnv) store.Buildspace {
 	return b
 }
 func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	expectStatus(t, "anonymous", e.get("/api/buildspace-launchpad", anon), 401)
@@ -107,6 +108,7 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 
 // 05-finance-021: a draft the caller can't open links to an activity no more than a missing request does.
 func TestActivityLinksOnlyPurchasesTheCallerCanOpen(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	draft := e.mustOK(e.post("/api/requests", purchase, e.officer())).str("request", "id")
 	project := e.scalar(`SELECT project_id FROM buildspace_launchpad_people WHERE id = 'bs-person-01'`)
@@ -132,6 +134,7 @@ func TestActivityLinksOnlyPurchasesTheCallerCanOpen(t *testing.T) {
 	expectStatus(t, "another officer links a submitted request", link(other, draft), 200)
 }
 func TestBuildspaceDiscordScopedReplayAndIdentity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Buildspace + Launchpad bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))
 	token := issued.at("plaintext").(string)
@@ -171,6 +174,7 @@ func TestBuildspaceDiscordScopedReplayAndIdentity(t *testing.T) {
 // The addresses from before the rename are gone: they answer like any unknown route, also to
 // the token and the permissions that open the current ones.
 func TestBuildspaceOldAddressesAreGone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Old bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, e.director()))
 	bot, owner := bearer(issued.str("plaintext")), e.owner()
@@ -193,6 +197,7 @@ func TestBuildspaceOldAddressesAreGone(t *testing.T) {
 // A returning builder's old record in an archived cohort gives up its Discord ID when an
 // officer adds them again; a builder in an active cohort keeps theirs.
 func TestBuildspaceOfficerReusesDiscordFromArchivedCohort(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	const discord = "300000000000000006"
@@ -209,6 +214,7 @@ func TestBuildspaceOfficerReusesDiscordFromArchivedCohort(t *testing.T) {
 }
 
 func TestBuildspaceRenameReachesPortalAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/people/bs-person-01", map[string]any{"name": "Alex Rivera", "projectId": "bs-moss", "joinedOn": "2026-10-05", "discordId": "100000000000000001"}, e.officer()))
 	if me := e.mustOK(e.get("/api/portal/me", e.portalLogin("lp-account-alex"))); me.str("account", "name") != "Alex Rivera" {
@@ -222,6 +228,7 @@ func TestBuildspaceRenameReachesPortalAccount(t *testing.T) {
 }
 
 func TestBuildspaceActivityKindAndStatusMatch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer := e.officer()
 	portal := e.portalLogin("lp-account-alex")
@@ -252,6 +259,7 @@ func TestBuildspaceActivityKindAndStatusMatch(t *testing.T) {
 
 // Register writes must not read the activity history: a row that cannot be read stands in for it.
 func TestBuildspaceWritesDoNotReadTheHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer, director := e.officer(), e.director()
 	issued := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Bot", "scopes": []string{"ingest:buildspace"}, "expiresInDays": 30}, director))
@@ -294,6 +302,7 @@ func TestBuildspaceWritesDoNotReadTheHistory(t *testing.T) {
 
 // The register says beforehand which deletes the server refuses, archived builders and old entries included.
 func TestBuildspaceRegisterKnowsWhatCanBeDeleted(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	officer, director := e.officer(), e.director()
 	const root = "/api/buildspace-launchpad"
@@ -325,6 +334,7 @@ func TestBuildspaceRegisterKnowsWhatCanBeDeleted(t *testing.T) {
 
 // 08-programs-032: only a wrong mentor is a 400; a database error stays a 500.
 func TestBuildspaceProjectSaveKeepsDatabaseErrors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	project := map[string]any{"name": "New", "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{"bs-mentor-maya"}}
 	save := func() reply { return e.do("PUT", "/api/buildspace-launchpad/projects/new", project, e.officer()) }

@@ -17,6 +17,7 @@ import (
 // routes.go are called automatically; the exact count below is changed by hand with each
 // added or removed one, so a route that goes missing here is noticed.
 func TestP2AnonymousRouteMatrix(t *testing.T) {
+	t.Parallel()
 	src, err := parser.ParseFile(token.NewFileSet(), "routes.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +85,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 }
 
 func TestP2CookieWritesRequireExactOrigin(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.AppURL = "https://officers.example.org" })
 	officer := e.officer()
 	for _, origin := range []string{"http://officers.example.org", "https://localhost:8090", "https://officers.example.org.evil.example", "null"} {
@@ -107,6 +109,7 @@ func TestP2CookieWritesRequireExactOrigin(t *testing.T) {
 }
 
 func TestP2OAuthRedirectDoesNotChangeMoreThanLoopbackPort(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	client := registerClient(t, e, "Redirect test")
 	_, challenge := pkcePair()

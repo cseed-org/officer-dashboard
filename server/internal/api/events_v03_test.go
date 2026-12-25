@@ -15,6 +15,7 @@ var draftEvent = map[string]any{
 }
 
 func TestEventDraftCRUDIsAuditedForOfficers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	created := e.mustOK(e.post("/api/events", draftEvent, e.officer()))
 	id := created.str("event", "id")
@@ -58,6 +59,7 @@ func TestEventDraftCRUDIsAuditedForOfficers(t *testing.T) {
 }
 
 func TestEventDeleteRefusesWhenRequestsPointAtIt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.post("/api/requests", with(purchase, "eventId", "event-hack-night"), e.officer()))
 	r := e.do("DELETE", "/api/events/event-hack-night", nil, e.officer())
@@ -68,6 +70,7 @@ func TestEventDeleteRefusesWhenRequestsPointAtIt(t *testing.T) {
 }
 
 func TestEventDeleteCascadesGuests(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE event_id = 'event-resume'`); n == int64(0) {
 		t.Fatal("event-resume has no guests to delete")
@@ -79,6 +82,7 @@ func TestEventDeleteCascadesGuests(t *testing.T) {
 }
 
 func TestEventLumaURLIsValidatedNormalizedAndUnique(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
 	for _, bad := range []string{"http://lu.ma/founder-stories", "https://lu.ma/create", "https://lu.ma/", "https://lu.ma/discover", "https://evil.example/founder",
@@ -103,6 +107,7 @@ func TestEventLumaURLIsValidatedNormalizedAndUnique(t *testing.T) {
 }
 
 func TestEventCoverUploadServeAndRemove(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
 	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 64)
@@ -136,6 +141,7 @@ func TestEventCoverUploadServeAndRemove(t *testing.T) {
 }
 
 func TestEventLookupsListSubteamsAndHosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	look := e.mustOK(e.get("/api/lookups", e.officer()))
 	if teams := e.scalar(`SELECT count(*) FROM subteams`); int64(len(look.list("subteams"))) != teams || len(look.list("hosts")) == 0 {
@@ -144,6 +150,7 @@ func TestEventLookupsListSubteamsAndHosts(t *testing.T) {
 }
 
 func TestImportedEventsArePublished(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if got := e.mustOK(e.get("/api/events/event-kickoff", e.officer())).str("event", "status"); got != "published" {
 		t.Fatalf("seeded event status %q", got)
@@ -151,6 +158,7 @@ func TestImportedEventsArePublished(t *testing.T) {
 }
 
 func TestLumaGuestImportPublishesADraft(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	status := func(id string) string { return e.mustOK(e.get("/api/events/"+id, e.officer())).str("event", "status") }
 	importCSV := func(id, kind, csv string, dry bool) {
@@ -200,6 +208,7 @@ func TestLumaGuestImportPublishesADraft(t *testing.T) {
 // The detail names every design request of the event, also one delivered long before the six the
 // Design board opens with.
 func TestEventDetailListsItsDesignRequests(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
 	if got, ok := e.mustOK(e.get("/api/events/"+id, e.officer())).at("designRequests").([]any); !ok || len(got) != 0 {

@@ -33,6 +33,7 @@ func expectCode(t *testing.T, label string, r reply, status int, code string) {
 // A new production install: the bootstrap owner has no invite, no profile and no team to
 // choose from. Organization setup is what lets them through.
 func TestOrgSetupOnANewInstall(t *testing.T) {
+	t.Parallel()
 	e, ownerID := newBareEnv(t)
 	owner := e.as(ownerID)
 	invite := map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "schoolEmail": "sam.lee@signin.example", "subteamIds": []string{"team-none"}}
@@ -289,6 +290,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 
 // Before organization setup is complete even the only team can be removed.
 func TestOnlyTeamCanBeRemovedBeforeSetupCompletes(t *testing.T) {
+	t.Parallel()
 	e, ownerID := newBareEnv(t)
 	owner := e.as(ownerID)
 	made := e.post("/api/subteams", map[string]any{"name": "Typo"}, owner)
@@ -304,6 +306,7 @@ func TestOnlyTeamCanBeRemovedBeforeSetupCompletes(t *testing.T) {
 
 // An install that was already in use (the seeded one) is never sent through setup.
 func TestSeededInstallNeedsNoOrgSetup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	me := e.mustOK(e.get("/api/me", lead))
@@ -324,6 +327,7 @@ func TestSeededInstallNeedsNoOrgSetup(t *testing.T) {
 
 // After sign-in, the owner of a new install lands on organization setup; nobody else does.
 func TestSignInLandsLeadershipOnOrgSetup(t *testing.T) {
+	t.Parallel()
 	e, ownerID := newBareEnv(t)
 	ctx := context.Background()
 	if got := e.srv.landing(ctx, ownerID, "/events"); got != "/org-setup" {
@@ -361,6 +365,7 @@ var _ notify.DirectMessenger = (*dmLog)(nil)
 
 // The invite DM names the organization, or just "the officer team" when it has no name.
 func TestInviteDMNamesTheOrganization(t *testing.T) {
+	t.Parallel()
 	dms := &dmLog{}
 	e := newEnv(t, func(c *Config) { c.DM = dms })
 	d := e.director()

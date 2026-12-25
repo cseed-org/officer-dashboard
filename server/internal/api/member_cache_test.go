@@ -8,6 +8,7 @@ import (
 )
 
 func TestMemberEmailCacheTracksCorrectionsReplacementsAndRollback(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	c := &Ctx{S: e.srv}

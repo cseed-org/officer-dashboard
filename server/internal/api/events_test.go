@@ -24,6 +24,7 @@ func plusEvent(t *testing.T, e *testEnv) string {
 
 // 03-events-013: Plus keeps the Luma event it is linked to, so a new link is refused.
 func TestPlusRefusesANewLumaLink(t *testing.T) {
+	t.Parallel()
 	e, _, _ := lumaEnv(t)
 	id := plusEvent(t, e)
 	path := "/api/events/" + id
@@ -41,6 +42,7 @@ func TestPlusRefusesANewLumaLink(t *testing.T) {
 
 // 03-events-008: a cover saved after publishing goes to Luma Plus.
 func TestCoverAfterPublishingGoesToLuma(t *testing.T) {
+	t.Parallel()
 	e, mock, _ := lumaEnv(t)
 	id := plusEvent(t, e)
 	for n := 1; n <= 2; n++ { // added, then replaced
@@ -59,6 +61,7 @@ func TestCoverAfterPublishingGoesToLuma(t *testing.T) {
 
 // 03-events-017: only a missing event is a 404.
 func TestEventReadFailureIsNotNotFound(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	calls := []struct {
 		method, path string
@@ -83,6 +86,7 @@ func TestEventReadFailureIsNotNotFound(t *testing.T) {
 
 // 03-events-018: an event without a date has no start to cut its registrations off at.
 func TestTentativeEventRegistrationsChart(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
 	e.exec(`INSERT INTO event_guests (id, event_id, email, approval_status, registered_at) VALUES ('g-tentative', ?, 'pat@example.org', 'approved', ?)`, id, testNow.UnixMilli())
@@ -94,6 +98,7 @@ func TestTentativeEventRegistrationsChart(t *testing.T) {
 
 // 03-events-019: the audit entry of a deleted event names its host teams and officers.
 func TestDeletedEventAuditNamesItsHosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", with(draftEvent, "hostTeamIds", []string{"team-events", "team-coordination"}, "hostOfficerIds", []string{"user-priya", "user-director"}), e.officer())).str("event", "id")
 	e.mustOK(e.do("DELETE", "/api/events/"+id, nil, e.officer()))
@@ -105,6 +110,7 @@ func TestDeletedEventAuditNamesItsHosts(t *testing.T) {
 
 // 14-store-027: an event that is not an object gets that message, as a guest does.
 func TestIngestRefusesAnEventThatIsNoObject(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "import", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	for _, event := range []string{"null", "5"} {
@@ -118,6 +124,7 @@ func TestIngestRefusesAnEventThatIsNoObject(t *testing.T) {
 
 // 17c-security-deep-005: an officer deactivated while their request is under way changes nothing.
 func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
 	contact := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "speaker"}, e.officer())).str("contact", "id")

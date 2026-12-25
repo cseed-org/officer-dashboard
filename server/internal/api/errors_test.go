@@ -49,6 +49,7 @@ func constraintErr(t *testing.T, setup, stmt string) error {
 // M-109: only SQLite constraint failures are 409s;
 // an error that merely mentions "closed" or "constraint" is a server fault.
 func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
+	t.Parallel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cases := []struct {
 		name   string
@@ -83,6 +84,7 @@ func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
 // bugs (input is validated before writing), so they answer 500; uniqueness and foreign-key
 // failures stay 409 conflicts.
 func TestReviewRealSQLiteProgrammingConstraintsAreServerErrors(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open("sqlite3", ":memory:?_foreign_keys=1")
 	if err != nil {
 		t.Fatal(err)

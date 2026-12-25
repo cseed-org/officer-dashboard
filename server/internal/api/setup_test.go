@@ -21,6 +21,7 @@ import (
 )
 
 func TestSetupStatusOwnerOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "officer", e.get("/api/setup/status", e.officer()), 403)
 	expectStatus(t, "director", e.get("/api/setup/status", e.director()), 403)
@@ -28,6 +29,7 @@ func TestSetupStatusOwnerOnly(t *testing.T) {
 }
 
 func TestSetupStatusSafeConfiguredAndConnectedMetadata(t *testing.T) {
+	t.Parallel()
 	e, _, _ := driveEnv(t)
 	owner := connectDrive(t, e)
 	r := e.get("/api/setup/status", owner)
@@ -65,6 +67,7 @@ func TestSetupStatusSafeConfiguredAndConnectedMetadata(t *testing.T) {
 }
 
 func TestSetupStatusConfigurationAndExportHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) {
 		c.Setup = SetupConfig{BootstrapOwner: true, DiscordWebhook: true}
 		c.Notifier = notify.NewDiscord("https://example.invalid/synthetic-webhook")
@@ -109,6 +112,7 @@ func TestSetupStatusConfigurationAndExportHistory(t *testing.T) {
 }
 
 func TestSetupStatusBackupOutbox(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"absent", "empty", "pending", "unreadable"} {
 		t.Run(state, func(t *testing.T) {
 			e := newEnv(t)
@@ -168,12 +172,14 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 }
 
 func TestSetupIsAnAllowedLoginDestination(t *testing.T) {
+	t.Parallel()
 	if got := auth.SafeNext("/setup"); got != "/setup" {
 		t.Fatalf("setup login destination: %s", got)
 	}
 }
 
 func TestSetupOrgCalendarStatePrecedence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                             string
 		connected, configured, syncError bool
@@ -217,6 +223,7 @@ func TestSetupOrgCalendarStatePrecedence(t *testing.T) {
 }
 
 func TestSetupConnectedAccountsWithoutEmailHaveReadableLabels(t *testing.T) {
+	t.Parallel()
 	e, _, _ := driveEnv(t)
 	owner := connectDrive(t, e)
 	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
@@ -239,6 +246,7 @@ func TestSetupConnectedAccountsWithoutEmailHaveReadableLabels(t *testing.T) {
 }
 
 func TestSetupDriveCardReportsServiceAccountStorage(t *testing.T) {
+	t.Parallel()
 	e, fake, _ := driveEnv(t)
 	_, acct := newServiceAccount(t)
 	sa, err := files.NewDrive(acct, driveRootID, fake)
@@ -269,6 +277,7 @@ func TestSetupDriveCardReportsServiceAccountStorage(t *testing.T) {
 }
 
 func TestSetupDocsURLCanBeConfigured(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.Setup.DocsURL = "https://club.example.org/docs/configuration" })
 	r := e.mustOK(e.get("/api/setup/status", e.as("user-leadership")))
 	var body struct{ Integrations []struct{ Docs string } }
@@ -285,6 +294,7 @@ func TestSetupDocsURLCanBeConfigured(t *testing.T) {
 // The setup page's install steps come from what the dashboard knows by itself: its
 // settings, its owners and the backup service's note in the data volume (PR 9).
 func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	dir := filepath.Dir(e.db.Path)
 	e.exec(`INSERT INTO backup_settings VALUES (1, 'hourly', 3, 'monthly')`)

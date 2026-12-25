@@ -30,6 +30,7 @@ func unheardRemoval(t *testing.T, registered string) (*testEnv, *fakeD1, *d1Prox
 
 // An edit of the new record mustn't replace the only copy of the earlier one.
 func TestMemberEditLeavesTheCopyOfAnotherRecord(t *testing.T) {
+	t.Parallel()
 	for _, synced := range []bool{false, true} {
 		e, _, _, owner := unheardRemoval(t, priyaAgain)
 		if synced {
@@ -49,6 +50,7 @@ func TestMemberEditLeavesTheCopyOfAnotherRecord(t *testing.T) {
 // The registration an action takes along has emails of its own. They have to survive a try that
 // stops after D1 deleted it, or the account stays on and their name stays on past events.
 func TestMemberRetryRemembersTheNewRegistration(t *testing.T) {
+	t.Parallel()
 	own := func(t *testing.T, e *testEnv) {
 		e.exec(`UPDATE users SET school_email='pri.new@uw.example' WHERE id='user-priya'`)
 		e.exec(`INSERT INTO event_guests(id,event_id,email,name) SELECT 'g-n',id,'pri.new@uw.example','Priya Newname' FROM events LIMIT 1`)
@@ -145,6 +147,7 @@ func TestMemberRetryRemembersTheNewRegistration(t *testing.T) {
 // Remove, Undo and Delete only send DELETE and INSERT, so a trigger that can't run for those, or
 // that only checks a new row, is harmless.
 func TestMemberRemoveAllowsHarmlessTriggers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	d1.exec(`CREATE TABLE Other(person_id TEXT)`)
@@ -205,6 +208,7 @@ func undoneEarly(t *testing.T) (*testEnv, *fakeD1, *d1Proxy, actor) {
 
 // Once an Undo is done, a member who edits their own details on the site hasn't registered again.
 func TestMemberSiteEditAfterUndoIsNotARegistration(t *testing.T) {
+	t.Parallel()
 	e, d1, _, owner := undoneEarly(t)
 	d1.exec(`UPDATE People SET major='Physics' WHERE person_id='m-priya'`)
 	syncMembers(t, e)
@@ -250,6 +254,7 @@ func TestMemberSiteEditAfterUndoIsNotARegistration(t *testing.T) {
 
 // One person, two IDs: the first was removed before, so its email isn't "someone else's".
 func TestMemberDeleteNamesAnEarlierRemoval(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	owner := e.owner()
@@ -271,6 +276,7 @@ func TestMemberDeleteNamesAnEarlierRemoval(t *testing.T) {
 
 // The daily sync alone could take a day to notice a late delete or to drop the copy.
 func TestMemberUpkeepSyncsOnceAfterAnUndoThatKeptItsCopy(t *testing.T) {
+	t.Parallel()
 	e, _, p, owner := undoneEarly(t)
 	var pulls atomic.Int32
 	count := func(answer bool) {
@@ -317,6 +323,7 @@ func TestMemberUpkeepSyncsOnceAfterAnUndoThatKeptItsCopy(t *testing.T) {
 
 // An Undo that was never answered can still put them back, so Delete waits until it can't.
 func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
 	p := proxyD1(t, e, d1)

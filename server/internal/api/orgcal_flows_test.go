@@ -6,6 +6,7 @@ import (
 )
 
 func TestOrgCalendarTentativeProjectionAndFixedTransition(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Unscheduled", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, who))
@@ -44,6 +45,7 @@ func TestOrgCalendarTentativeProjectionAndFixedTransition(t *testing.T) {
 	}
 }
 func TestOrgCalendarProgramsExceptionsAndDST(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Weekly", "weekday": 0, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-10-25", "endsOn": "2026-11-08"}, who))
@@ -73,6 +75,7 @@ func TestOrgCalendarProgramsExceptionsAndDST(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/programs/"+id, nil, who))
 }
 func TestOrgCalendarServiceTokenScopesAndAudit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:write"}}, e.director())).str("plaintext")
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "external", "title": "Agent meeting", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, bearer(token)))

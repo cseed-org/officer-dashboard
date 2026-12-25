@@ -9,6 +9,7 @@ import (
 
 // Someone with Edit officers moves an invitee to another subteam mid-setup; the invitee's next setup save keeps it.
 func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
+	t.Parallel()
 	e, alex, _ := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	id := e.mustOK(e.get("/api/me", alex)).str("user", "id")
@@ -21,6 +22,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 
 // An expired invite no longer blocks adding the same Discord account from Access.
 func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := map[string]any{"name": "Kim", "discordId": "100000000000000888", "schoolEmail": "kim@signin.example", "subteamIds": []string{"team-events"}}
 	e.mustOK(e.post("/api/invites", body, e.director()))
@@ -37,6 +39,7 @@ func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 // Only the host or Organization settings hands an event to another host, so the "host may rule out
 // design" rule can't be bypassed by an officer naming themselves host.
 func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ava, marcus := e.as("user-ava"), e.as("user-marcus")
 	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
@@ -51,6 +54,7 @@ func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
 
 // The design brief and due date use the club's time zone, whoever drafts it.
 func TestDesignDraftUsesClubZone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	traveller := e.as("user-marcus")
 	e.mustOK(e.do("PUT", "/api/me/prefs", map[string]any{"timezoneMode": "manual", "timezone": "Pacific/Kiritimati"}, traveller))
@@ -66,6 +70,7 @@ func TestDesignDraftUsesClubZone(t *testing.T) {
 
 // A settlement amount past what the ledger can safely sum is refused, even for an owner.
 func TestSettlementAmountIsBounded(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
@@ -79,6 +84,7 @@ func TestSettlementAmountIsBounded(t *testing.T) {
 // allowedTransitions offers it and the API accepts it, and whatever job it had (queued or
 // claimed) is cancelled, so the agent cannot buy what an approver then buys by hand.
 func TestBuyingRequestGoesBackToApproved(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "agent", "scopes": []string{"agent:jobs"}}, e.director())).str("plaintext")
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
@@ -120,6 +126,7 @@ func TestBuyingRequestGoesBackToApproved(t *testing.T) {
 // When a host is deactivated, others can still edit their event (the editor re-sends the
 // stored host), but nobody can newly pick an inactive host.
 func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Orphan", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, e.director()))
@@ -130,6 +137,7 @@ func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
 
 // Designers see that a linked event was cancelled, and its deadline leaves the calendar.
 func TestCancelledEventShowsOnDesignCardAndLeavesCalendar(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Soon", "startsAt": "2026-11-20T02:00:00Z"}, e.officer())).str("event", "id")
 	req := e.mustOK(e.post("/api/events/"+id+"/design-requests", map[string]any{"dueDate": "2026-11-12"}, e.officer())).str("request", "id")
@@ -148,6 +156,7 @@ func TestCancelledEventShowsOnDesignCardAndLeavesCalendar(t *testing.T) {
 
 // Deleting a contact who mentors in Buildspace says why it can't, instead of a generic conflict.
 func TestDeletingAnAssignedMentorExplainsWhy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.do("DELETE", "/api/contacts/bs-mentor-maya", nil, e.officer())
 	expectStatus(t, "assigned mentor", r, 409)

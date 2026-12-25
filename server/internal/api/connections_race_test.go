@@ -28,6 +28,7 @@ func saveOrgAccount(t *testing.T, ce *connEnv, secret string) {
 // Google while the client secret is replaced must not write the old sealed refresh token
 // back over the stored one. A server started afterwards knows only the new secret.
 func TestOrgRefreshDuringRotationKeepsTheResealedRefreshToken(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
@@ -64,6 +65,7 @@ func TestOrgRefreshDuringRotationKeepsTheResealedRefreshToken(t *testing.T) {
 // and writes after the change. Tokens are sealed with the sealing key, which the change
 // does not touch, so the row is readable by a server that knows only the new secret.
 func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
@@ -97,6 +99,7 @@ func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
 // Review finding 4: removing the OAuth client while background refreshes run must never
 // crash the server. The workers read the client once per operation.
 func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connOldSecret}))
@@ -160,6 +163,7 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 // The same, in a forced order: orgAccess asks the time after it has read the client and before
 // it uses it, and the client is removed right then.
 func TestARefreshKeepsTheGoogleClientItRead(t *testing.T) {
+	t.Parallel()
 	var atClock func()
 	ce := newConnEnv(t, nil, func(c *Config) {
 		now := c.Now

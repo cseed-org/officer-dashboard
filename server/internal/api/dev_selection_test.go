@@ -15,6 +15,7 @@ import (
 // CI runs the dev build of this package only for the tests that -run selects: the others
 // already ran in the normal build.
 func TestCIRunsEveryDevBuildTest(t *testing.T) {
+	t.Parallel()
 	ci, err := os.ReadFile("../../../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)

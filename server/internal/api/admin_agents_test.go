@@ -8,6 +8,7 @@ import (
 )
 
 func TestAdminAgentConnections(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cid, tok := connectAgent(t, e, "user-priya", "Claude Code")
 	id := e.mustOK(e.get("/api/me/agents", e.officer())).str("agents", 0, "id")
@@ -80,6 +81,7 @@ func TestAdminAgentRevokeReloadsPermissionAtCommit(t *testing.T) {
 }
 
 func TestAdminAgentsExcludeExpiredAndRevoked(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.do("PUT", "/api/subteams/team-coordination/permissions/manage_connections", nil, e.owner()))
 	connectAgent(t, e, "user-priya", "Expired")

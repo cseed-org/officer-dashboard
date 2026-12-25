@@ -108,6 +108,7 @@ func withHeaders(who actor, h map[string]string) actor {
 // through the services application, and an agent through the bypass application (no
 // assertion at all). Each must work, and each refusal must log one sanitized reason.
 func TestCloudflareShapedAssertionsFromTheThreeApplications(t *testing.T) {
+	t.Parallel()
 	cf := newCloudflareAccess(t)
 	var logs bytes.Buffer
 	e := newEnv(t, func(c *Config) {
@@ -240,6 +241,7 @@ func TestCloudflareShapedAssertionsFromTheThreeApplications(t *testing.T) {
 
 // The refusal log never carries the token, its signature, or a claim other than iss and aud.
 func TestAccessRefusalLogCarriesNoTokenOrPersonalClaims(t *testing.T) {
+	t.Parallel()
 	cf := newCloudflareAccess(t)
 	var logs bytes.Buffer
 	e := newEnv(t, func(c *Config) {

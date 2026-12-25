@@ -26,6 +26,7 @@ func validGoogleID(id string) bool {
 }
 
 func TestGoogleEventIDRules(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"abcde", "v0123", strings.Repeat("0", 1024)} {
 		if !validGoogleID(id) {
 			t.Errorf("rejected valid ID of length %d", len(id))
@@ -599,6 +600,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestOrgCalendarGoogleProgramSkipMoveAndRestore(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	original := orgcal.Time{DateTime: "2026-11-03T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
 	f.instances = []orgcal.Event{{ID: "instance-3", Start: original, End: orgcal.Time{DateTime: "2026-11-03T11:00:00-08:00"}, OriginalStartTime: &original, Status: "confirmed"}}
@@ -652,6 +654,7 @@ func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	return e, f
 }
 func TestOrgCalendarGoogleBootstrapDeliveryACLAndDelete(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	r := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "external", "title": "Meeting", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28", "invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}, "reminders": []any{map[string]any{"method": "popup", "minutes": 15}}}, e.officer()))
 	id := r.str("event", "id")
@@ -707,6 +710,7 @@ func TestOrgCalendarGoogleBootstrapDeliveryACLAndDelete(t *testing.T) {
 	}
 }
 func TestOrgCalendarGooglePullAnd410(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.events["internal"] = []orgcal.Event{{ID: "remote", ETag: "remote-v1", Summary: "From Google", Start: orgcal.Time{DateTime: "2026-11-24T18:00:00Z"}, End: orgcal.Time{DateTime: "2026-11-24T19:00:00Z"}}}
 	if err := e.srv.syncOrgCalendar(context.Background()); err != nil {
@@ -730,6 +734,7 @@ func TestOrgCalendarGooglePullAnd410(t *testing.T) {
 	}
 }
 func TestOrgCalendarGoogleFailedSendRetriedAfterRestart(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	f.failWrites = true
 	e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Retry", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}, e.officer()))
@@ -748,6 +753,7 @@ func TestOrgCalendarGoogleFailedSendRetriedAfterRestart(t *testing.T) {
 	}
 }
 func TestOrgCalendarOAuthOwnerAndPKCE(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	r := e.get("/api/settings/org-google/connect", e.officer())
 	if r.Status != 403 {
@@ -776,6 +782,7 @@ func TestOrgCalendarOAuthOwnerAndPKCE(t *testing.T) {
 }
 
 func TestOrgGoogleSignInRequiresOwnerIncludingNonOwnerLeadership(t *testing.T) {
+	t.Parallel()
 	e, _ := orgGoogleEnv(t)
 	for _, role := range []string{"officer", "director", "leadership"} {
 		t.Run(role, func(t *testing.T) {
@@ -797,6 +804,7 @@ func TestOrgGoogleSignInRequiresOwnerIncludingNonOwnerLeadership(t *testing.T) {
 }
 
 func TestOrgGoogleCallbackRechecksOwnershipAfterTokenExchange(t *testing.T) {
+	t.Parallel()
 	e, fake := orgGoogleEnv(t)
 	// Keep a co-owner so the database's last-owner guard permits this revocation.
 	if err := e.db.Write(context.Background(), func(q *store.Queries) error {

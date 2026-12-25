@@ -18,6 +18,7 @@ func and(first []string, more ...string) []string {
 }
 
 func TestImportIntoThatEventCanBeTakenBack(t *testing.T) {
+	t.Parallel()
 	for _, known := range []bool{true, false} { // whether Hack Night has a Luma id of its own
 		e := newEnv(t)
 		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
@@ -76,6 +77,7 @@ func TestImportIntoThatEventCanBeTakenBack(t *testing.T) {
 // An event linked to the Luma event gets its imports with or without an answer, so taking the
 // answer back would change nothing: it is refused, and says what to do first.
 func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
+	t.Parallel()
 	const (
 		plus, paste   = `INSERT INTO luma_links(event_id, luma_event_id) VALUES(?, 'evt-robot')`, `UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`
 		noLuma, unset = `INSERT INTO luma_links(event_id, no_luma) VALUES(?, 1) ON CONFLICT(event_id) DO UPDATE SET no_luma = 1`, `UPDATE events SET luma_url = NULL WHERE id = ?`
@@ -122,6 +124,7 @@ func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
 // On Luma Plus, Unlink alone makes a published event publish a new Luma event. The refusal says to
 // choose No Luma first, and following it publishes none.
 func TestTakingAChoiceBackPublishesNothingOnLumaPlus(t *testing.T) {
+	t.Parallel()
 	for _, follow := range []bool{true, false} {
 		e, mock, _ := lumaEnv(t)
 		owner, officer := e.owner(), e.officer()
@@ -162,6 +165,7 @@ func TestTakingAChoiceBackPublishesNothingOnLumaPlus(t *testing.T) {
 
 // The files that waited come in with the answer, so it says how many guests they brought.
 func TestAChoiceCountsTheGuestsThatWaited(t *testing.T) {
+	t.Parallel()
 	waits := []string{"lumaEventId", "evt-copy", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
 	old, newer := "name,email\nOne,one@mail.example\nTwo,two@mail.example\n", "name,email\nTwo,two@mail.example\nThree,three@mail.example\n"
 	survey := "Email,Timestamp\none@mail.example,2026-10-24T09:00:00Z\n"
@@ -200,6 +204,7 @@ func TestAChoiceCountsTheGuestsThatWaited(t *testing.T) {
 
 // Someone twice in a file, checked in under one row only, has come.
 func TestAnAddressTwiceInAFileKeepsItsCheckIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.importCSV("name,email,approval_status,checked_in_at\nSam,sam@mail.example,approved,2026-10-24T01:00:00Z\nSam Lee,sam@mail.example,approved,\n", robotNight...)).str("eventId")
 	if got := e.scalar(`SELECT name || '|' || (checked_in_at IS NOT NULL) FROM event_guests WHERE event_id = ?`, id); got != "Sam Lee|1" {
@@ -209,6 +214,7 @@ func TestAnAddressTwiceInAFileKeepsItsCheckIn(t *testing.T) {
 
 // An officer's "same event" about a held file can be taken back as well.
 func TestASameEventAnswerCanBeTakenBack(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	made := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hack Night", "startsAt": "2026-10-23T18:00:00-07:00"}, e.officer())).str("event", "id")
 	hold := e.importCSV(robotCSV, hackNight...).str("hold", "id")
@@ -226,6 +232,7 @@ func TestASameEventAnswerCanBeTakenBack(t *testing.T) {
 
 // A file for that Luma event already waits when the officer imports into another event.
 func TestAChoiceAnswersTheQuestionThatWaits(t *testing.T) {
+	t.Parallel()
 	renamed := []string{"lumaEventId", "evt-copy", "eventName", "Autumn Hack", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
 	waits := []string{"lumaEventId", "evt-copy", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
 	for what, upload := range map[string]string{"the same file": robotCSV, "a newer file": "name,email\nLena T.,lena.torres@mail.example\nNew,new@mail.example\n"} {
@@ -265,6 +272,7 @@ func TestAChoiceAnswersTheQuestionThatWaits(t *testing.T) {
 
 // Plus linked the event to evt-a. A file or an answer for evt-b must not give it that id too.
 func TestAnEventHasOneLumaID(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T) (*testEnv, string) {
 		e := newEnv(t)
 		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
@@ -301,6 +309,7 @@ func TestAnEventHasOneLumaID(t *testing.T) {
 // An officer types a guest's address into a member's record, then takes it out again. The
 // events stay with the member, and the answer says so.
 func TestRemovingAWrongEmailSaysWhatStays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.mustOK(e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...))
 	d1 := newFakeD1(t)
@@ -325,6 +334,7 @@ func TestRemovingAWrongEmailSaysWhatStays(t *testing.T) {
 // on its waitlist, and one more guest who came. Maya's check-in and Sam's registration stay,
 // however the file gets there.
 func TestASecondListingKeepsTheCheckIns(t *testing.T) {
+	t.Parallel()
 	const late = "api_id,name,email,approval_status,checked_in_at\n" +
 		"gst-late-01,Maya Osei,maya.osei@uw.example,approved,\ngst-late-02,Nia Cole,nia.cole@mail.example,approved,2026-10-24T02:00:00Z\n" +
 		"gst-late-03,Sam Kim,sam.kim@mail.example,waitlist,\n"
@@ -381,6 +391,7 @@ func TestASecondListingKeepsTheCheckIns(t *testing.T) {
 
 // "Nothing changed" for a file the event has must not hide that the choice was saved.
 func TestAFileThatIsThereAlreadyStillSaysTheChoiceWasSaved(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	hack := e.mustOK(e.importCSV(robotCSV, hackNight...)).str("eventId")
 	into := e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", hack)...))
@@ -399,6 +410,7 @@ func TestAFileThatIsThereAlreadyStillSaysTheChoiceWasSaved(t *testing.T) {
 
 // An officer corrects Ann's email to one that Bob's record still has.
 func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := newFakeD1(t)
 	d1.exec(`INSERT INTO People(person_id,first_name,last_name,uw_email,personal_email,join_date,agreed_to_membership_agreement) VALUES('m-ann','Ann','Lee','ann@uw.example','old@mail.example','2026-01-01',1)`)

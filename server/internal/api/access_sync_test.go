@@ -128,6 +128,7 @@ func (s *syncEnv) pass() {
 }
 
 func TestAccessSyncThroughTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	d, owner, officer := s.director(), s.as("user-leadership"), s.officer()
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
@@ -286,6 +287,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 // Add account grants access at once; turning off an owner (by another owner) removes theirs
 // and ends the session, because they stop being an owner in the same transaction.
 func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	d, owner := s.director(), s.as("user-leadership")
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))
@@ -326,6 +328,7 @@ func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 // N-4: the chip uses the worker's rule for a live invite. An old invite with no expiry lapses
 // seven days after it was created, so it isn't shown as being added forever.
 func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	d := s.director()
 	created := s.clock.Add(-8 * 24 * time.Hour).UnixMilli()
@@ -340,6 +343,7 @@ func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
 
 // "I have checked it": for Approve sign-in changes only, and only for the group that person saw.
 func TestAccessSyncDriftCheckedThroughTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newSyncEnv(t)
 	d, owner := s.director(), s.as("user-leadership")
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "owner@example.org"}, owner))

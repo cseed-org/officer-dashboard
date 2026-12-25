@@ -45,6 +45,7 @@ func (e *testEnv) inboundRow(gid string) string {
 }
 
 func TestOrgInboundImportsAnInvitationAsExternal(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	// Priya is known by her school address too: she is matched as an officer.
 	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
@@ -100,6 +101,7 @@ func TestOrgInboundImportsAnInvitationAsExternal(t *testing.T) {
 }
 
 func TestOrgInboundCancelledAndOwnEvents(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	gid := f.invite("partner@acme.com")
 	own := f.invite("org@example.org")
@@ -117,6 +119,7 @@ func TestOrgInboundCancelledAndOwnEvents(t *testing.T) {
 }
 
 func TestOrgInboundOnlyFilingAndAddingPeople(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	gid := f.invite("partner@acme.com", "bob@gmail.com")
 	e.syncOrg(0)
@@ -153,6 +156,7 @@ func TestOrgInboundOnlyFilingAndAddingPeople(t *testing.T) {
 }
 
 func TestOrgInboundOrganizerRefusesGuests(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	gid := f.invite("partner@acme.com")
 	e.syncOrg(0)
@@ -176,6 +180,7 @@ func TestOrgInboundOrganizerRefusesGuests(t *testing.T) {
 }
 
 func TestOrgInboundWatchesTheOrgCalendarToo(t *testing.T) {
+	t.Parallel()
 	e, f := pushEnv(t)
 	id, w := e.channel(f, "inbox")
 	if w.Cal != "primary" {
@@ -191,6 +196,7 @@ func TestOrgInboundWatchesTheOrgCalendarToo(t *testing.T) {
 
 // Google's usage limits also answer 403: the added officer waits for the retry.
 func TestOrgInboundUsageLimitKeepsTheAddedGuest(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded"} {
 		t.Run(reason, func(t *testing.T) {
 			e, f := orgGoogleEnv(t)
@@ -216,6 +222,7 @@ func TestOrgInboundUsageLimitKeepsTheAddedGuest(t *testing.T) {
 // Officers invited at another of their addresses, or who use a CSEED calendar, see the answer
 // Google has for them; the address the organizer used is not shown.
 func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t, personalOn)
 	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
 	alternate := f.invite("partner@acme.com", "priya@uw.edu")
@@ -255,6 +262,7 @@ func TestOrgInboundAnswersFollowTheOfficer(t *testing.T) {
 // Adding a person sends that person only: officers the organizer already invited, at any of
 // their addresses, are not added again, nor is a guest the organizer removed since.
 func TestOrgInboundAddSendsOnlyTheNewPerson(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
 	gid := f.invite("partner@acme.com", "priya@uw.edu", "bob@gmail.com")
@@ -277,6 +285,7 @@ func TestOrgInboundAddSendsOnlyTheNewPerson(t *testing.T) {
 
 // Adding everyone skips the officers already invited, and writes nothing when nobody is new.
 func TestOrgInboundAddTeamSkipsInvitedOfficers(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	e.exec(`UPDATE users SET personal_email='priya.home@gmail.com' WHERE id='user-priya'`)
 	e.exec(`UPDATE users SET active=0 WHERE id NOT IN ('user-priya','user-leadership')`)
@@ -293,6 +302,7 @@ func TestOrgInboundAddTeamSkipsInvitedOfficers(t *testing.T) {
 
 // A guest the organizer removed isn't invited again by a guest add that waited meanwhile.
 func TestOrgInboundWaitingAddLeavesRemovedGuestsOut(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	gid := f.invite("partner@acme.com", "bob@gmail.com")
 	e.syncOrg(0)
@@ -315,6 +325,7 @@ func TestOrgInboundWaitingAddLeavesRemovedGuestsOut(t *testing.T) {
 
 // An invitation missing from a full reload is gone, also while a guest add waits for it.
 func TestOrgInboundFullReloadRemovesAWaitingInvitation(t *testing.T) {
+	t.Parallel()
 	e, f, _, id := waitingGuestAdd(t)
 	e.exec(`UPDATE org_cal_outbox SET next_attempt_at=?`, e.clock.Add(time.Hour).UnixMilli()) // the pull comes first
 	f.mu.Lock()
@@ -333,6 +344,7 @@ func TestOrgInboundFullReloadRemovesAWaitingInvitation(t *testing.T) {
 
 // Adding people emails them, so a token or an agent has to ask for that with sendInvites.
 func TestOrgInboundAgentsAddPeopleOnlyWithSendInvites(t *testing.T) {
+	t.Parallel()
 	e, f := orgGoogleEnv(t)
 	gid := f.invite("partner@acme.com")
 	e.syncOrg(0)

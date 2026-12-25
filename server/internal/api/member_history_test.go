@@ -84,6 +84,7 @@ func deleteZelda(e *testEnv) reply {
 }
 
 func TestMemberDeleteErasesEveryTable(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"a member", "removed first", "after 30 days"} {
 		t.Run(how, func(t *testing.T) {
 			e, mock, _ := lumaEnv(t)
@@ -238,6 +239,7 @@ func TestMemberDeleteErasesEveryTable(t *testing.T) {
 
 // Another member with one of her addresses loses nothing: what is theirs goes back to them.
 func TestMemberDeleteGivesSharedAddressesBack(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	// Her CS address beats his personal one, so her record has taken his visits.
@@ -276,6 +278,7 @@ func TestMemberDeleteGivesSharedAddressesBack(t *testing.T) {
 
 // A guest who gave her address up to Ben on Luma stays Ben's: only her address goes from his row.
 func TestMemberDeleteLeavesAnotherMembersRow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	event := e.lumaEvent(10, "gst-1,Ben Ferrow,zelda@uw.example,approved,2026-10-11T02:00:00Z\n")
@@ -298,6 +301,7 @@ func TestMemberDeleteLeavesAnotherMembersRow(t *testing.T) {
 }
 
 func TestMemberUndoBringsTheWholeHistoryBack(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	owner := e.owner()
@@ -340,6 +344,7 @@ func TestMemberUndoBringsTheWholeHistoryBack(t *testing.T) {
 
 // An officer sees what Delete will erase, with the name and email on each row, before doing it.
 func TestMemberDeletePreview(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	p := proxyD1(t, e, d1)
@@ -382,6 +387,7 @@ func TestMemberDeletePreview(t *testing.T) {
 
 // An address that only turns up on a row to erase can be a member's the directory doesn't have yet.
 func TestMemberDeleteAsksAboutEveryAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	owner := e.owner()
@@ -405,6 +411,7 @@ func TestMemberDeleteAsksAboutEveryAddress(t *testing.T) {
 
 // And one that an import brings while D1 is deleting: nothing is erased here until D1 was asked.
 func TestMemberDeleteStopsAtAnAddressItDidNotAskAbout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d1 := zeldaEnv(t, e)
 	p := proxyD1(t, e, d1)
@@ -437,6 +444,7 @@ func TestMemberDeleteStopsAtAnAddressItDidNotAskAbout(t *testing.T) {
 
 // After 30 days only the rows say whose they are, so they have to be right by then.
 func TestMemberDeleteAfterThirtyDaysFindsWhatMoved(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	zeldaEnv(t, e)
 	owner := e.owner()
@@ -473,6 +481,7 @@ func TestMemberDeleteAfterThirtyDaysFindsWhatMoved(t *testing.T) {
 
 // The exception to the append-only log covers the entries a deletion names, and only those kinds.
 func TestMemberDeleteBlanksOnlyEntriesItNames(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, q := range []string{
 		`INSERT INTO audit_log(id,action,entity_type,entity_id,after_json) VALUES('x-named','attendance.moved','member','m-ben','{"memberId":"m-gone"}'),('x-other','attendance.moved','member','m-ben','{"memberId":"m-cara"}'),('x-kind','event.updated','event','ev','{"memberId":"m-gone"}')`,

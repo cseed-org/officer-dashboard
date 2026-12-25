@@ -190,6 +190,7 @@ func serviceAccountJSON(t *testing.T) string {
 }
 
 func TestConnectionsAreOwnerOnlyAndClosedToAgentsAndServices(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.do("PUT", "/api/subteams/team-build/permissions/manage_connections", nil, ce.owner))
 	service := bearer(ce.mustOK(ce.post("/api/admin/tokens", map[string]any{"name": "conn-test", "scopes": []string{"agent:jobs"}}, ce.owner)).str("plaintext"))
@@ -251,6 +252,7 @@ func TestConnectionsAreOwnerOnlyAndClosedToAgentsAndServices(t *testing.T) {
 }
 
 func TestDiscordMessageSettingsRequireBrowserManageConnections(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.do("PUT", "/api/subteams/team-build/permissions/manage_connections", nil, ce.owner))
 	delegate := ce.as("user-ava")
@@ -288,6 +290,7 @@ func TestDiscordMessageSettingsRequireBrowserManageConnections(t *testing.T) {
 // A saved secret is in no response, no log line, no audit row and no error message; the
 // only place it exists is its 0400 file.
 func TestConnectionSecretsNeverLeave(t *testing.T) {
+	t.Parallel()
 	sa := serviceAccountJSON(t)
 	ce := newConnEnv(t, nil)
 	var seen bytes.Buffer
@@ -366,6 +369,7 @@ func TestConnectionSecretsNeverLeave(t *testing.T) {
 }
 
 func TestConnectionPrecedenceFallbackAndReload(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, map[string]string{managed.DiscordBotToken: connBotOther, managed.DiscordWebhookURL: "https://discord.com" + connHostPath})
 	ce.srv.applyConnection(connDiscordWebhook, map[string]string{managed.DiscordWebhookURL: "https://discord.com" + connHostPath}) // as built at startup
 	notifyOnce := func() string {
@@ -448,6 +452,7 @@ func TestConnectionPrecedenceFallbackAndReload(t *testing.T) {
 }
 
 func TestConnectionTestsAndSaveAnyway(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	test := func(name string, values map[string]any) reply {
 		var body any
@@ -537,6 +542,7 @@ func TestConnectionTestsAndSaveAnyway(t *testing.T) {
 }
 
 func TestConnectionTestsAreRateLimited(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	body := map[string]any{"values": map[string]any{"token": connBot}}
 	for i := 0; i < connectionTestsPerMinute; i++ {
@@ -558,6 +564,7 @@ func TestConnectionTestsAreRateLimited(t *testing.T) {
 // An install without the writable directory (made before it existed, or not started with
 // compose.cloudflare.yml): the server runs, the page is read-only and names the commands.
 func TestConnectionsWithoutAWritableDirectory(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "not-mounted")
 	cases := map[string]*Connections{
 		"no connections config": nil,
@@ -612,6 +619,7 @@ func TestConnectionsWithoutAWritableDirectory(t *testing.T) {
 }
 
 func TestServiceAccountConnectionSwitchesTheFileStore(t *testing.T) {
+	t.Parallel()
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
 	if _, err := ce.srv.Drive(ctx); err == nil {

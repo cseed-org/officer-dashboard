@@ -76,3 +76,24 @@ Why Astro and Preact were picked over other frameworks is not recorded.
   ([capacity](deploy/backups.md#capacity)).
 
 **Reopen when** (proposed) a snapshot nears that size, or losing an hour of changes is too much.
+
+## Calendar sync engine inside the API package
+
+**Chosen:** the engine that keeps the club calendar in step with Google stays in `server/internal/api` (`orgcal_*.go`),
+instead of moving to a package of its own.
+
+- It is already apart. Other API handlers request sync through `kickOrgCalendar`. Startup and hourly recovery use
+  `resumeOrgCalendar`.
+- Moving it means passing on its locks, its state and the transactions it shares with the handlers, and changes nothing
+  for officers.
+
+**Reopen when** other code uses its state directly, or its tests still take most of the package's test time.
+
+## People matching and erasing inside the store
+
+**Chosen:** the rules that match people and that erase a member stay in `server/internal/store` (`people.go`,
+`member_erase.go`), beside the SQL they use.
+
+- These rules rarely change, and mistaken erasure can permanently destroy records.
+
+**Reopen when** these rules next need a real change.

@@ -17,6 +17,7 @@ func teamIDs(r reply, path ...any) string {
 // An invite carries several teams; they are the invitee's through sign-in, the profile
 // save and the end of onboarding, and the invitee cannot change them.
 func TestInviteWithTwoTeamsLandsBothOnTheProfile(t *testing.T) {
+	t.Parallel()
 	dm := &fakeDM{}
 	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
 	e.cfg.DM = dm
@@ -71,6 +72,7 @@ func TestInviteWithTwoTeamsLandsBothOnTheProfile(t *testing.T) {
 
 // An inviter's fix to an unfinished invite's teams reaches the saved profile too.
 func TestEditingAnInvitesTeamsMovesTheSavedProfile(t *testing.T) {
+	t.Parallel()
 	e, alex, id := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
 	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-design", "team-build"}}, e.as("user-leadership")))
@@ -90,6 +92,7 @@ func TestEditingAnInvitesTeamsMovesTheSavedProfile(t *testing.T) {
 // Edit officers sets anyone's teams; owners also set their own, design teams
 // included; an officer never adds themselves to a team.
 func TestWhoSetsTeams(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d, lead, priya := e.director(), e.as("user-leadership"), e.officer()
 	base := func(extra map[string]any) map[string]any {
@@ -177,6 +180,7 @@ func TestWhoSetsTeams(t *testing.T) {
 // officer drawer refuses it like their own profile does. Someone else with Edit officers may
 // add them.
 func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d, lead := e.director(), e.as("user-leadership")
 	expectStatus(t, "director adds a design team to themself", e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, d), 403)
@@ -196,6 +200,7 @@ func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
 // The permission version follows memberships and every team's design switch, so an open
 // page refetches what it may do.
 func TestMembershipAndSwitchChangesBumpThePermissionVersion(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d, lead := e.director(), e.as("user-leadership")
 	priya, marcus := e.officer(), e.as("user-marcus")
@@ -246,6 +251,7 @@ func TestMembershipAndSwitchChangesBumpThePermissionVersion(t *testing.T) {
 
 // The Design team of an install that had one is an ordinary team now.
 func TestFormerDesignTeamIsAnOrdinaryTeam(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	renamed := e.mustOK(e.do("PATCH", "/api/subteams/team-design", map[string]any{"name": "Creative"}, lead))
@@ -276,6 +282,7 @@ func TestFormerDesignTeamIsAnOrdinaryTeam(t *testing.T) {
 
 // Teams grant permissions and an agent never manages access, so no tool changes teams. Titles and start terms stay editable.
 func TestAgentsDoNotChangeTeams(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	lead := e.as("user-leadership")
 	_, tokens := connectAgent(t, e, "user-leadership", "Agent")

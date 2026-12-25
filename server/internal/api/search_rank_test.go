@@ -12,6 +12,7 @@ import (
 // M-019: each kind ranks in SQL before its LIMIT, so an older (or later-named) exact or
 // prefix match survives more weak secondary-field matches than the limit.
 func TestSearchKeepsBestMatchPastWeakMatches(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	const weak = 25 // more than the default limit of 20

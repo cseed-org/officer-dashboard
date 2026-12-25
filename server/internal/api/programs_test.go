@@ -6,6 +6,7 @@ import (
 )
 
 func TestProgramWeekdayMustBeSent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	p := map[string]any{"trackId": "buildspace", "name": "Weekly", "startTime": "10:00", "durationMin": 60, "startsOn": "2026-10-25", "endsOn": "2026-11-08"}
@@ -19,6 +20,7 @@ func TestProgramWeekdayMustBeSent(t *testing.T) {
 var weeklyProgram = map[string]any{"trackId": "buildspace", "name": "Weekly", "weekday": 0, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-10-25", "endsOn": "2026-11-08"}
 
 func TestProgramExceptionLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	id := e.mustOK(e.post("/api/programs", weeklyProgram, who)).str("program", "id")
@@ -39,6 +41,7 @@ func TestProgramExceptionLimits(t *testing.T) {
 }
 
 func TestProgramStartTimeNeedsTwoDigitHour(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	expectStatus(t, "one-digit hour", e.post("/api/programs", with(weeklyProgram, "startTime", "9:05"), who), 400)
@@ -52,6 +55,7 @@ func TestProgramStartTimeNeedsTwoDigitHour(t *testing.T) {
 }
 
 func TestProgramTrackIsChecked(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.director()
 	track := map[string]any{"key": "design-lab", "name": "Design lab", "hue": "teal"}
@@ -74,6 +78,7 @@ func TestProgramTrackIsChecked(t *testing.T) {
 
 // 08-programs-017: a track's name and colour can be corrected, its key cannot.
 func TestProgramTrackEdit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.director()
 	id := e.mustOK(e.post("/api/program-tracks", map[string]any{"key": "design-lab", "name": "Desing lab", "hue": "teal"}, who)).str("track", "id")
@@ -112,6 +117,7 @@ func TestProgramTrackEdit(t *testing.T) {
 }
 
 func TestProgramCreateAuditHasNoBefore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	who := e.officer()
 	id := e.mustOK(e.post("/api/programs", weeklyProgram, who)).str("program", "id")

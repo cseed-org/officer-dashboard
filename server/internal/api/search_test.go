@@ -17,6 +17,7 @@ func kinds(r reply) map[string]int {
 }
 
 func TestSearchFindsEventsAndRequestsForOfficers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := e.mustOK(e.get("/api/search?q=demo", e.officer()))
 	k := kinds(r)
@@ -46,6 +47,7 @@ func TestSearchFindsEventsAndRequestsForOfficers(t *testing.T) {
 }
 
 func TestSearchMatchesNumbersVendorsAndIgnoresCase(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if r := e.mustOK(e.get("/api/search?q=2027-0003", e.officer())); kinds(r)["request"] != 1 || r.str("results", 0, "id") != "req-0003" {
 		t.Errorf("by number: %s", r.Raw)
@@ -69,6 +71,7 @@ func TestSearchMatchesNumbersVendorsAndIgnoresCase(t *testing.T) {
 }
 
 func TestSearchShowsUsersAndAccountsOnlyToPermissionHolders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if r := e.mustOK(e.get("/api/search?q=priya", e.officer())); kinds(r)["user"] != 0 {
 		t.Errorf("officer saw users: %s", r.Raw)
@@ -103,6 +106,7 @@ func TestSearchShowsUsersAndAccountsOnlyToPermissionHolders(t *testing.T) {
 }
 
 func TestSearchRanksPrefixMatchesFirstAndHonoursLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// "hack": the event "Hack Night" starts with it; the request "Hack Night prizes" starts with it too,
 	// while a request merely mentioning it in the vendor would rank lower. That request is
@@ -120,6 +124,7 @@ func TestSearchRanksPrefixMatchesFirstAndHonoursLimit(t *testing.T) {
 }
 
 func TestSearchValidatesAndRequiresSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "anonymous", e.get("/api/search?q=demo", anon), 401)
 	expectStatus(t, "missing q", e.get("/api/search", e.officer()), 400)
@@ -134,6 +139,7 @@ func TestSearchValidatesAndRequiresSignIn(t *testing.T) {
 // route), people need Edit officers or Deactivate accounts (as GET /api/admin/users).
 // Holding one never reveals the other's records.
 func TestSearchFollowsThePermissionOfEachKind(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	grant := func(permission auth.Permission, on bool) {

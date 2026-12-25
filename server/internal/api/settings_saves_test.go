@@ -7,6 +7,7 @@ import (
 )
 
 func TestClubSettingsKeepWhatASaveLeavesOut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	e.mustOK(e.do("PUT", "/api/club/settings", map[string]any{"location": "Austin, TX", "clubTimezone": "America/Chicago", "notionUrl": "https://notion.example/club"}, owner))
@@ -24,6 +25,7 @@ func TestClubSettingsKeepWhatASaveLeavesOut(t *testing.T) {
 }
 
 func TestAdminChangesSayADatabaseFaultIsNotAMissingRecord(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	director := e.director()
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "unreadable", "scopes": []string{"ingest:luma"}}, director)).str("token", "id")
@@ -37,6 +39,7 @@ func TestAdminChangesSayADatabaseFaultIsNotAMissingRecord(t *testing.T) {
 }
 
 func TestTokenAuditSaysWhenItExpires(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, days := range []any{30, nil} {
 		made := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "audited", "scopes": []string{"ingest:luma"}, "expiresInDays": days}, e.director()))
@@ -52,6 +55,7 @@ func TestTokenAuditSaysWhenItExpires(t *testing.T) {
 }
 
 func TestAuditListsSeveralEntityTypes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, kind := range []string{"member", "members", "invite"} {
 		e.exec(`INSERT INTO audit_log(id,action,entity_type) VALUES(?,'x.y',?)`, "kinds-"+kind, kind)
