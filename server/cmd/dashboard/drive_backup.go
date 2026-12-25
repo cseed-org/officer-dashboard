@@ -26,8 +26,22 @@ import (
 //	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup list
 //	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restore --latest --output /data/restore.db.gz.age
 //
-// It writes ciphertext only; decryption happens offline (backup.py restore --input).
+// It writes ciphertext only; decryption happens offline (backup.py restore --input). In the
+// database it saves only a refreshed or refused Drive sign-in and the sealing key's check value.
 func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer) error {
+	err := driveBackup(args, getenv, stdout, nil)
+	if store.IsSchemaMismatch(err) {
+		return fmt.Errorf("this image does not fit the dashboard database, which has the structure of another version (%w). The database was not migrated. "+
+			"Run the command with the image the dashboard last ran, or %s", err, driveWebRestore)
+	}
+	return err
+}
+
+// driveWebRestore is the way to a copy in Drive without the dashboard's database.
+const driveWebRestore = "download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>"
+
+// driveBackup is driveBackupCmd; client is nil in production (default HTTP).
+func driveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
 	cmd := "restore"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
@@ -56,11 +70,11 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	// is missing, and creating an empty one would defeat the entrypoint's missing-DB boot
 	// guard. The total-loss path is the Drive web UI plus backup.py restore --input.
 	if _, err := os.Stat(s.DBPath); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>", s.DBPath)
+		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Instead, %s", s.DBPath, driveWebRestore)
 	} else if err != nil {
 		return err
 	}
-	db, err := openDB(s.DBPath)
+	db, err := store.OpenUnmigrated(s.DBPath)
 	if err != nil {
 		return err
 	}
@@ -77,7 +91,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 			*kind = string(backupcadence.DriveMonthly)
 		}
 	}
-	drive, err := connectDrive(ctx, s, db, nil)
+	drive, err := connectDrive(ctx, s, db, client)
 	if err != nil {
 		return err
 	}

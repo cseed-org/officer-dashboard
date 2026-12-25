@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -273,5 +277,143 @@ func TestDriveBackupRefusesMissingDB(t *testing.T) {
 	}
 	if _, statErr := os.Stat(missing); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("the command created a database: %v", statErr)
+	}
+}
+
+// databaseAt makes a database with the first n migrations only, as an older version left it.
+func databaseAt(t *testing.T, n int) string {
+	t.Helper()
+	dir := filepath.Join("..", "..", "internal", "store", "migrations")
+	entries, err := os.ReadDir(dir) // sorted by name
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "dashboard.db")
+	db, err := sql.Open("sqlite3_fold", path) // the store's driver, whose functions the migrations use
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(stmt, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`)
+	for _, e := range entries[:n] {
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range strings.Split(string(raw), "--> statement-breakpoint") {
+			if strings.TrimSpace(stmt) != "" {
+				exec(stmt)
+			}
+		}
+		exec(`INSERT INTO schema_migrations VALUES(?,0)`, e.Name())
+	}
+	return path
+}
+
+// schemaOf is everything a migration changes: the tables and the record of what ran.
+func schemaOf(t *testing.T, path string) string {
+	t.Helper()
+	db, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.CloseReadOnly()
+	var schema, ran string
+	// PRAGMA optimize, at every close, may add SQLite's own sqlite_stat tables.
+	if err := db.R.QueryRow(`SELECT group_concat(name || coalesce(sql,''), char(10)) FROM (SELECT * FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY name)`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.R.QueryRow(`SELECT group_concat(name, char(10)) FROM (SELECT * FROM schema_migrations ORDER BY name)`).Scan(&ran); err != nil {
+		t.Fatal(err)
+	}
+	return schema + "\n" + ran
+}
+
+// connectAccount is insertDriveAccount for a database that must not be migrated.
+func connectAccount(t *testing.T, path string, also ...string) {
+	t.Helper()
+	db, err := store.OpenUnmigrated(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	insertDriveAccount(t, db)
+	for _, stmt := range also {
+		if _, err := db.W.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func driveBackupEnv(path, root string) func(string) string {
+	env := map[string]string{"DB_PATH": path, "DRIVE_ROOT_FOLDER_ID": root, "GOOGLE_OAUTH_CLIENT_ID": "synthetic-client-id", "GOOGLE_OAUTH_CLIENT_SECRET": testClientSecret}
+	return func(key string) string { return env[key] }
+}
+
+func TestDriveBackupNeverMigrates(t *testing.T) {
+	for name, test := range map[string]struct {
+		migrations int
+		also       []string
+	}{
+		"older database": {store.MigrationCount() - 1, nil},
+		"newer database": {store.MigrationCount(), []string{`INSERT INTO schema_migrations VALUES('9999_later.sql',0)`, `ALTER TABLE drive_google_account ADD COLUMN later TEXT`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := databaseAt(t, test.migrations)
+			connectAccount(t, path, test.also...)
+			before := schemaOf(t, path)
+			fake := drivefake.New()
+			body := []byte("synthetic ciphertext")
+			sum := sha256.Sum256(body)
+			backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME, Parent: fake.RootID})
+			monthly := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+			fake.Add(drivefake.File{Name: "dashboard-2026-11.db.gz.age", Parent: monthly, Body: body, AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:])}})
+			getenv := driveBackupEnv(path, fake.RootID)
+
+			var out bytes.Buffer
+			if err := driveBackup([]string{"list"}, getenv, &out, fakeHTTP(fake)); err != nil || !strings.Contains(out.String(), "dashboard-2026-11.db.gz.age") {
+				t.Fatalf("list: %v\n%s", err, out.String())
+			}
+			target := filepath.Join(t.TempDir(), "copy.age")
+			if err := driveBackup([]string{"restore", "--latest", "--output", target}, getenv, io.Discard, fakeHTTP(fake)); err != nil {
+				t.Fatalf("restore: %v", err)
+			}
+			if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, body) {
+				t.Fatalf("restored %q, %v", got, err)
+			}
+			if after := schemaOf(t, path); after != before {
+				t.Errorf("the database changed from\n%s\nto\n%s", before, after)
+			}
+			// The first command refreshed the sign-in and saved it.
+			db, err := store.OpenReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.CloseReadOnly()
+			if a, err := db.Read().DriveGoogleAccount(context.Background()); err != nil || a.ExpiresAt == 0 {
+				t.Errorf("the refreshed sign-in was not saved: %+v, %v", a, err)
+			}
+		})
+	}
+}
+
+func TestDriveBackupRefusesADatabaseItDoesNotFit(t *testing.T) {
+	path := databaseAt(t, 1) // before Drive sign-ins and the backup settings
+	before := schemaOf(t, path)
+	for _, args := range [][]string{{"list"}, {"list", "--kind", "monthly"}, {"restore", "--latest", "--output", filepath.Join(t.TempDir(), "copy.age")}} {
+		err := driveBackupCmd(args, driveBackupEnv(path, "root"), io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "does not fit the dashboard database") || !strings.Contains(err.Error(), "Drive web UI") {
+			t.Errorf("%v: %v, want a refusal that names the browser way", args, err)
+		}
+	}
+	if after := schemaOf(t, path); after != before {
+		t.Errorf("the database changed from\n%s\nto\n%s", before, after)
 	}
 }

@@ -107,7 +107,16 @@ func dsn(path string, params url.Values) string {
 
 // Open opens (creating if needed) the database in WAL mode, applies pending migrations and
 // returns the writer and reader handles.
-func Open(path string) (*DB, error) {
+func Open(path string) (*DB, error) { return open(path, "rwc", migrate) }
+
+// OpenUnmigrated is Open for a command that must leave the schema as it finds it: it never
+// migrates, and never creates the database. Another version may have made that schema, so a
+// query can fail with an error that IsSchemaMismatch recognises.
+func OpenUnmigrated(path string) (*DB, error) {
+	return open(path, "rw", func(context.Context, *sql.DB) error { return nil })
+}
+
+func open(path, mode string, prepare func(context.Context, *sql.DB) error) (*DB, error) {
 	common := func(p url.Values) url.Values {
 		p.Set("_busy_timeout", "5000")
 		p.Set("_foreign_keys", "on")
@@ -117,6 +126,7 @@ func Open(path string) (*DB, error) {
 	wp.Set("_journal_mode", "WAL")
 	wp.Set("_synchronous", "NORMAL")
 	wp.Set("_txlock", "immediate")
+	wp.Set("mode", mode)
 	w, err := sql.Open(driverName, dsn(path, wp))
 	if err != nil {
 		return nil, err
@@ -127,7 +137,7 @@ func Open(path string) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	if err := migrate(context.Background(), w); err != nil {
+	if err := prepare(context.Background(), w); err != nil {
 		w.Close()
 		return nil, err
 	}
@@ -390,6 +400,14 @@ func IsConflict(err error) bool {
 		return false
 	}
 	return true
+}
+
+// IsSchemaMismatch reports whether err is SQLite missing a table or column that a query names:
+// the database has the schema of another version. SQLite has no code of its own for it.
+func IsSchemaMismatch(err error) bool {
+	var se sqlite3.Error
+	return errors.As(err, &se) && se.Code == sqlite3.ErrError &&
+		(strings.Contains(se.Error(), "no such table") || strings.Contains(se.Error(), "no such column"))
 }
 
 // ErrNotFound is returned for a missing row.
