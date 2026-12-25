@@ -27,6 +27,7 @@ type matchCase struct {
 	confirmed map[string]string // address → member
 	attendee  string            // the address of a-1
 	removed   bool              // m-1 is removed before anybody asks
+	both      bool              // and m-2 too
 	onAgain   bool              // and the accounts are turned on again
 	want      matchAnswers
 }
@@ -119,7 +120,7 @@ var matchCases = []matchCase{
 	},
 	{
 		what: "the account is off, two members", one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome, off: true}},
-		want: matchAnswers{"-", "nobody", "a-former-officer", "nobody", "none", "nobody", "former"},
+		want: matchAnswers{"-", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
 	},
 	{
 		what: "removed", one: [3]string{matchSchool}, accounts: []matchAccount{{school: matchSchool}}, removed: true,
@@ -136,6 +137,26 @@ var matchCases = []matchCase{
 	{
 		what: "removed, and another member has the other email", one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}, removed: true,
 		want: matchAnswers{"m-2", "m-2", "m-2", "m-2", "m-2:u-1", "m-2", "named"},
+	},
+	{
+		what: "removed, an attendee has the confirmed address", accounts: []matchAccount{{personal: matchHome}}, confirmed: map[string]string{matchHome: "m-1"}, attendee: matchHome, removed: true,
+		want: matchAnswers{"own", "a-1", "a-1", "a-1", "a-1:u-1 m-1:u-1", "a-1 m-1", "named"},
+	},
+	{
+		what: "removed, an attendee has the record's email", one: [3]string{matchSchool}, accounts: []matchAccount{{school: matchSchool}}, attendee: matchSchool, removed: true, onAgain: true,
+		want: matchAnswers{"own", "a-1", "a-1", "a-1", "a-1:u-1 m-1:u-1", "a-1 m-1", "named"},
+	},
+	{
+		what: "two removed members", one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}, removed: true, both: true, onAgain: true,
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
+	},
+	{
+		what: "two removed members, one by a confirmed address", one: [3]string{matchSchool}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}, confirmed: map[string]string{matchHome: "m-2"}, removed: true, both: true, onAgain: true,
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
+	},
+	{
+		what: "two removed members, the account is off", one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}, removed: true, both: true,
+		want: matchAnswers{"-", "nobody", "a-former-officer", "nobody", "none", "nobody", "former"},
 	},
 }
 
@@ -183,6 +204,9 @@ func matchEnv(t *testing.T, c matchCase) (*testEnv, actor) {
 	}
 	if c.removed {
 		e.mustOK(e.post("/api/members/m-1/remove", map[string]any{}, who))
+		if c.both {
+			e.mustOK(e.post("/api/members/m-2/remove", map[string]any{}, who))
+		}
 		if c.onAgain {
 			e.exec(`UPDATE users SET active=1 WHERE id LIKE 'u-%'`)
 		}
@@ -239,8 +263,8 @@ func (e *testEnv) matchAnswers(c matchCase, who actor) matchAnswers {
 		id := r.str("items", i, "id")
 		out = slices.DeleteFunc(out, func(o string) bool { return o == id })
 	}
-	if r.num("removed") > 0 { // counted, never named
-		out = slices.DeleteFunc(out, func(o string) bool { return o == "m-1" })
+	for i := range int(r.num("removed")) { // counted, never named
+		out = slices.DeleteFunc(out, func(o string) bool { return o == fmt.Sprint("m-", i+1) })
 	}
 	a.leftOut = or(out, "nobody")
 

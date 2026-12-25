@@ -26,21 +26,45 @@ type OfficerMatch struct {
 // None: none of the account's addresses is a member's.
 func (m OfficerMatch) None() bool { return m.MemberID == "" && !m.Conflict }
 
-// OfficerEmails are an account's addresses, folded, the school email first.
+// asciiLower is SQLite's lower(), which leaves other letters than A to Z alone.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// MatchKeyEmail writes an address as the member_email and officer_address views do.
+func MatchKeyEmail(e string) string { return asciiLower(strings.Trim(e, "\t\n\r ")) }
+
+// OfficerEmails are an account's addresses as the views write them, the school email first.
 func OfficerEmails(u User) []string {
 	out := []string{}
 	for _, e := range []*string{u.SchoolEmail, u.PersonalEmail, u.Email} {
 		if e == nil {
 			continue
 		}
-		if v := Fold(strings.TrimSpace(*e)); v != "" && !slices.Contains(out, v) {
+		if v := MatchKeyEmail(*e); v != "" && !slices.Contains(out, v) {
 			out = append(out, v)
 		}
 	}
 	return out
 }
 
-// MatchOfficer applies the rule. member is the member_email view: whose a folded address is, or "".
+// MemberOf is the member_email view as a function: whose record has an address (MemberIDsByEmail),
+// or else for whom it is confirmed (ConfirmedMembers).
+func MemberOf(onRecord, confirmed map[string]string) func(email string) string {
+	return func(e string) string {
+		if id, ok := onRecord[e]; ok {
+			return id
+		}
+		return confirmed[e]
+	}
+}
+
+// MatchOfficer applies the rule. member says whose an address is, or "" (MemberOf).
 func MatchOfficer(u User, member func(email string) string) OfficerMatch {
 	var m OfficerMatch
 	for _, e := range OfficerEmails(u) {
@@ -59,4 +83,9 @@ func MatchOfficer(u User, member func(email string) string) OfficerMatch {
 // the member is one. An address on a member's own record beats it (see member_email).
 func (q *Queries) ConfirmedMembers(ctx context.Context, emails []string) (map[string]string, error) {
 	return q.textMap(ctx, `SELECT email, person_id FROM member_emails WHERE email IN (SELECT value FROM json_each(?)) AND person_id IN (SELECT person_id FROM members_mirror)`, emails)
+}
+
+// RemovedClaims maps addresses to the people who are no members now and had them confirmed.
+func (q *Queries) RemovedClaims(ctx context.Context) (map[string]string, error) {
+	return q.textPairs(ctx, `SELECT email, person_id FROM member_emails WHERE person_id NOT IN (SELECT person_id FROM members_mirror)`)
 }

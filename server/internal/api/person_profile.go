@@ -185,26 +185,22 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 	if err != nil {
 		return nil, err
 	}
-	confirmed := []string{}
 	for _, o := range others {
 		d := PersonEmailDTO{Email: o.Email, Source: "luma"}
 		if o.ConfirmedAt != nil {
 			at := isoMs(*o.ConfirmedAt)
 			d.Source, d.ConfirmedAt = "confirmed", &at
-			confirmed = append(confirmed, store.Fold(o.Email))
 			if d.ConfirmedBy, err = userName(ctx, q, o.ConfirmedBy); err != nil {
 				return nil, err
 			}
 		}
 		out.Emails = append(out.Emails, d)
 	}
-	var theirs []string // while they are a member, the match alone says
-	if kept != nil {
-		theirs = slices.Concat(kept, confirmed)
-	}
-	if out.Officers, err = c.personOfficers(ctx, q, p.ID, theirs); err != nil {
+	accounts, err := c.memberOfficerAccounts(ctx, q, p.ID, kept != nil)
+	if err != nil {
 		return nil, err
 	}
+	out.Officers = activeOfficers(accounts)
 	merges, err := q.PersonMerges(ctx, p.ID)
 	if err != nil {
 		return nil, err
@@ -219,7 +215,13 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		}
 		out.Merges = append(out.Merges, d)
 	}
-	return out, c.personHistory(ctx, q, out, personMember, p.JoinDate, kept)
+	hosted := []string{}
+	if kept != nil {
+		for _, u := range accounts {
+			hosted = append(hosted, u.ID)
+		}
+	}
+	return out, c.personHistory(ctx, q, out, personMember, p.JoinDate, kept, hosted)
 }
 
 // pastProfile is a member whose 30 days are over: their name is left only with a potential alum
@@ -241,7 +243,7 @@ func (c *Ctx) pastProfile(ctx context.Context, q *store.Queries, st store.Member
 	if out.PotentialAlum, err = alumDTO(ctx, q, f); err != nil {
 		return nil, err
 	}
-	return out, c.personHistory(ctx, q, out, personMember, "", nil)
+	return out, c.personHistory(ctx, q, out, personMember, "", nil, nil)
 }
 
 func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) (*PersonProfileDTO, error) {
@@ -255,10 +257,12 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 	if out.Name == "" {
 		out.Name = a.Email
 	}
-	if out.Officers, err = c.personOfficers(ctx, q, "", []string{store.Fold(a.Email)}); err != nil {
+	accounts, err := c.guestOfficerAccounts(ctx, q, a.Email)
+	if err != nil {
 		return nil, err
 	}
-	if err := c.personHistory(ctx, q, out, personAttendee, "", nil); err != nil || len(out.Events) == 0 {
+	out.Officers = activeOfficers(accounts)
+	if err := c.personHistory(ctx, q, out, personAttendee, "", nil, nil); err != nil || len(out.Events) == 0 {
 		return out, err
 	}
 	// Without a registration time on the list, first seen is when it was imported.
@@ -269,8 +273,8 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 }
 
 // personHistory fills in the timeline and the figures.
-func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonProfileDTO, kind, joined string, kept []string) error {
-	events, err := q.PersonEvents(ctx, kind, out.ID, kept)
+func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonProfileDTO, kind, joined string, kept, accounts []string) error {
+	events, err := q.PersonEvents(ctx, kind, out.ID, kept, accounts)
 	if err != nil {
 		return err
 	}

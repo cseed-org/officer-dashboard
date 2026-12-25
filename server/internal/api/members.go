@@ -141,6 +141,8 @@ type MemberOfficerDTO struct {
 	Subteams []string `json:"subteams"`
 	Email    string   `json:"email"`
 	MemberID *string  `json:"memberId"`
+	// find is what a search looks in: the name, and the emails every officer may see.
+	find string
 }
 
 // officerOnlyRows are active officers with no member row, narrowed by the same filters the
@@ -154,7 +156,7 @@ func officerOnlyRows(all []MemberOfficerDTO, f store.MemberFilter) []MemberOffic
 		if o.MemberID != nil {
 			continue
 		}
-		if f.Search != "" && !strings.Contains(store.Fold(o.Name+" "+o.Email), store.Fold(f.Search)) {
+		if f.Search != "" && !o.found(f.Search) {
 			continue
 		}
 		out = append(out, o)
@@ -162,8 +164,13 @@ func officerOnlyRows(all []MemberOfficerDTO, f store.MemberFilter) []MemberOffic
 	return out
 }
 
+func (o MemberOfficerDTO) found(search string) bool {
+	return strings.Contains(o.find, store.Fold(search))
+}
+
 // withCurrentOfficers lists the active officers and adds the member rows they match to
-// f.CurrentOfficerIDs, so the officer=yes|no filter means the same in the list and export.
+// f.CurrentOfficerIDs, so the officer=yes|no filter means the same in the list and export. Those a
+// search finds by the officer's own name or email go in f.FoundOfficerIDs.
 func (c *Ctx) withCurrentOfficers(ctx context.Context, q *store.Queries, f *store.MemberFilter) ([]MemberOfficerDTO, error) {
 	officers, err := c.memberOfficers(ctx, q)
 	if err != nil {
@@ -172,6 +179,9 @@ func (c *Ctx) withCurrentOfficers(ctx context.Context, q *store.Queries, f *stor
 	for _, o := range officers {
 		if o.MemberID != nil {
 			f.CurrentOfficerIDs = append(f.CurrentOfficerIDs, *o.MemberID)
+			if f.Search != "" && o.found(f.Search) {
+				f.FoundOfficerIDs = append(f.FoundOfficerIDs, *o.MemberID)
+			}
 		}
 	}
 	return officers, nil
@@ -220,6 +230,7 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 				o.Email = e
 			}
 		}
+		o.find = store.Fold(o.Name + " " + strings.Join(emails, " "))
 		if m := matches[u.ID]; m.MemberID != "" {
 			o.MemberID = &m.MemberID
 		}

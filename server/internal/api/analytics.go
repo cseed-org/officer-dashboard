@@ -164,17 +164,17 @@ func (v *analyticsView) officerPeople(ctx context.Context) (map[string]analytics
 	for i := range v.users {
 		all = append(all, store.OfficerEmails(v.users[i])...)
 	}
-	return v.peopleByEmail(ctx, all)
+	return v.peopleByEmail(ctx, all, v.q.ConfirmedMembers)
 }
 
 // peopleByEmail finds whose addresses these are: a member's, or else the attendee's who has it
-// (the person_events rule).
-func (v *analyticsView) peopleByEmail(ctx context.Context, emails []string) (map[string]analytics.PersonID, error) {
+// (the person_events rule). confirmed reads which of them an officer confirmed for a member.
+func (v *analyticsView) peopleByEmail(ctx context.Context, emails []string, confirmed func(context.Context, []string) (map[string]string, error)) (map[string]analytics.PersonID, error) {
 	members, err := v.c.cachedMemberEmails(ctx, v.q)
 	if err != nil {
 		return nil, err
 	}
-	aliases, err := v.q.MemberAliases(ctx, emails)
+	aliases, err := confirmed(ctx, emails)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +403,7 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 	for _, h := range luma {
 		emails = append(emails, h.Email)
 	}
-	byEmail, err := v.peopleByEmail(ctx, emails)
+	byEmail, err := v.peopleByEmail(ctx, emails, v.q.MemberAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -438,11 +438,15 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		out[event] = append(out[event], d)
 	}
 	users := map[string]*store.User{}
+	unnamedUsers, err := v.q.FormerOfficers(ctx, v.users)
+	if err != nil {
+		return nil, err
+	}
 	former := map[string]string{} // the addresses of former officers, by account
 	for i := range v.users {
 		u := &v.users[i]
 		users[u.ID] = u
-		if !u.Active && !v.personOfUser(u).Member {
+		if unnamedUsers[u.ID] {
 			for _, e := range store.OfficerEmails(*u) {
 				former[e] = u.ID
 			}
@@ -459,10 +463,10 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		if h := officers[id]; h != nil {
 			for _, u := range h.Officers {
 				if user := users[u]; user != nil {
-					if p := v.personOfUser(user); user.Active || p.Member {
-						add(id, user.Name, p)
-					} else {
+					if unnamedUsers[u] {
 						addFormer(id, user.ID)
+					} else {
+						add(id, user.Name, v.personOfUser(user))
 					}
 				}
 			}

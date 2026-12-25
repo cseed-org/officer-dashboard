@@ -68,12 +68,17 @@ func personID(member, attendee *string) analytics.PersonID {
 
 // textMap runs a query for two text columns, by the first, for these keys (a JSON array).
 func (q *Queries) textMap(ctx context.Context, query string, keys []string) (map[string]string, error) {
-	out := map[string]string{}
 	raw, err := json.Marshal(keys)
 	if err != nil {
 		return nil, err
 	}
-	return out, iter(q.q.QueryContext(ctx, query, string(raw))).each(func(rows *sql.Rows) error {
+	return q.textPairs(ctx, query, string(raw))
+}
+
+// textPairs runs a query for two text columns, by the first.
+func (q *Queries) textPairs(ctx context.Context, query string, args ...any) (map[string]string, error) {
+	out := map[string]string{}
+	return out, iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		var key, value string
 		err := rows.Scan(&key, &value)
 		out[key] = value

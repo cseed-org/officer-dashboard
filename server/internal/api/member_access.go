@@ -130,7 +130,7 @@ const (
 
 // accountEmails are an officer account's emails, folded.
 func accountEmails(u store.User) []string {
-	return store.OfficerEmails(u)
+	return foldEmails(deref(u.SchoolEmail), deref(u.PersonalEmail), deref(u.Email))
 }
 
 // linkedAccount is an active officer account that shares an email with a member.
