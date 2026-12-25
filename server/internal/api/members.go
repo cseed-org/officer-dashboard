@@ -141,7 +141,7 @@ type MemberOfficerDTO struct {
 	Subteams []string `json:"subteams"`
 	Email    string   `json:"email"`
 	MemberID *string  `json:"memberId"`
-	// find is what a search looks in: the name, and the emails every officer may see.
+	// find is what a search looks in: the name, the email shown, and those the viewer sees in Officers.
 	find string
 }
 
@@ -230,7 +230,11 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 				o.Email = e
 			}
 		}
-		o.find = store.Fold(o.Name + " " + strings.Join(emails, " "))
+		o.find = o.Name + " " + o.Email
+		if _, ok := profiles[u.ID]; ok || c.has(auth.EditOfficers) { // as officerDTO
+			o.find += " " + deref(u.SchoolEmail) + " " + deref(u.PersonalEmail)
+		}
+		o.find = store.Fold(o.find)
 		if m := matches[u.ID]; m.MemberID != "" {
 			o.MemberID = &m.MemberID
 		}

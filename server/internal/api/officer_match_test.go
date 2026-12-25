@@ -45,6 +45,8 @@ type matchAnswers struct {
 
 const matchHome, matchSchool, matchOld = "one@home.example", "one@uw.example", "one@old.example"
 
+const matchOdd = "\u00a0one@home.example\u00a0" // non-breaking spaces, which SQLite doesn't trim
+
 var matchCases = []matchCase{
 	{
 		what: "the school email is on the record", one: [3]string{matchSchool}, accounts: []matchAccount{{school: matchSchool}},
@@ -157,6 +159,14 @@ var matchCases = []matchCase{
 	{
 		what: "two removed members, the account is off", one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}, removed: true, both: true,
 		want: matchAnswers{"-", "nobody", "a-former-officer", "nobody", "none", "nobody", "former"},
+	},
+	{
+		what: "removed, the record and the account have the same odd spaces", one: [3]string{"", "", matchOdd}, accounts: []matchAccount{{legacy: matchOdd}}, removed: true, onAgain: true,
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "m-1:u-1", "m-1", "named"},
+	},
+	{
+		what: "removed, only the record has odd spaces", one: [3]string{"", "", matchOdd}, accounts: []matchAccount{{personal: matchHome}}, removed: true, onAgain: true,
+		want: matchAnswers{"own", "nobody", "officer-1", "nobody", "none", "nobody", "named"},
 	},
 }
 

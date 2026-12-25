@@ -56,7 +56,7 @@ func (e *testEnv) plainOfficer() actor {
 // an address of the account that they couldn't see before.
 func TestAPlainOfficerSeesTheMatchAndNotTheAddress(t *testing.T) {
 	t.Parallel()
-	e, _ := matchEnv(t, onlyConfirmed)
+	e, owner := matchEnv(t, onlyConfirmed)
 	who := e.plainOfficer()
 	answers := map[string]reply{}
 	for _, path := range []string{"/api/members", "/api/members?q=officer+1", "/api/members?officer=yes", "/api/members/m-1", "/api/people/m-1", "/api/officers", "/api/officers/u-1/activity", "/api/events/ev", "/api/analytics/events"} {
@@ -88,11 +88,26 @@ func TestAPlainOfficerSeesTheMatchAndNotTheAddress(t *testing.T) {
 		e.wantText("by an email they may not see, "+q, e.foundMembers("q="+q, who), " of 0")
 	}
 	expectStatus(t, "export", e.get("/api/members/export", who), 403)
-	// With a profile, the emails are every officer's to see.
-	e.exec(`INSERT INTO officer_profiles(user_id,phone,birthday) VALUES('u-1','+1 206 555 0100','01-02')`)
+	// Officers shows Edit officers the school and personal email of an account without a profile.
 	for _, q := range []string{"hidden%40uw", "one%40home", "shown%40old"} {
-		e.wantText("with a profile, "+q, e.foundMembers("q="+q, who), "m-1 of 1")
+		e.wantText("Edit officers, "+q, e.foundMembers("q="+q, owner), "m-1 of 1")
 	}
+	e.wantText("Edit officers, CSV", e.exportedMembers("q=hidden%40uw", owner), "m-1")
+	// With a profile, those are every officer's to see, and the old sign-in email is shown nowhere.
+	e.exec(`INSERT INTO officer_profiles(user_id,phone,birthday) VALUES('u-1','+1 206 555 0100','01-02')`)
+	check := func(what, line string) {
+		for _, viewer := range []actor{who, owner} {
+			e.wantText(what+", school", e.foundMembers("q=hidden%40uw", viewer), line+" of 1")
+			e.wantText(what+", personal", e.foundMembers("q=one%40home", viewer), line+" of 1")
+			e.wantText(what+", old sign-in", e.foundMembers("q=shown%40old", viewer), " of 0")
+		}
+	}
+	check("on a member's line", "m-1")
+	e.exec(`DELETE FROM member_emails`)
+	check("on a line of their own", "u-1")
+	e.exec(`DELETE FROM officer_profiles WHERE user_id='u-1'`)
+	e.wantText("own line, no profile, shown", e.foundMembers("q=shown%40old", who), "u-1 of 1")
+	e.wantText("own line, no profile, hidden", e.foundMembers("q=hidden%40uw", who), " of 0")
 }
 
 // An officer on a member's line is found by the officer's name and email too, on every page and in the CSV.
@@ -156,6 +171,25 @@ func TestTheOfficerFilterFollowsTheMatch(t *testing.T) {
 	}
 }
 
+// analyticsHosts are the names and links of the event's hosts.
+func (e *testEnv) analyticsHosts(who actor) string {
+	r, out := e.mustOK(e.get("/api/analytics/events", who)), []string{}
+	for i := range r.list("events", 0, "hosts") {
+		out = append(out, r.str("events", 0, "hosts", i, "name")+":"+r.str("events", 0, "hosts", i, "id"))
+	}
+	return strings.Join(out, " ")
+}
+
+// A former officer who hosts through Luma isn't named either, however their old address was typed.
+func TestAFormerLumaHostStaysUnnamed(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{matchOld, "\u00a0ONE@old.example\u00a0"} {
+		e, who := matchEnv(t, matchCase{attendee: matchOld, accounts: []matchAccount{{legacy: raw, off: true}}})
+		e.exec(`INSERT INTO event_luma_hosts(event_id,host_id,email) VALUES('ev','lh',?)`, matchOld)
+		e.wantText(raw, e.analyticsHosts(who), "A former officer:")
+	}
+}
+
 // An account that is off keeps its name on past events while any of its emails is a member's, also
 // when they are two members' and nobody gets the credit.
 func TestAnAmbiguousPastHostKeepsTheirName(t *testing.T) {
@@ -172,23 +206,16 @@ func TestAnAmbiguousPastHostKeepsTheirName(t *testing.T) {
 		r := e.mustOK(e.get("/api/events/ev", who))
 		return strings.Join([]string{r.str("event", "host", "name"), r.str("event", "host", "avatarUrl"), r.str("event", "hostProfiles", 0, "name"), r.str("event", "hostProfiles", 0, "title"), r.str("event", "hostProfiles", 0, "teams", 0)}, "|")
 	}
-	hosts := func() string {
-		r, out := e.mustOK(e.get("/api/analytics/events", who)), []string{}
-		for i := range r.list("events", 0, "hosts") {
-			out = append(out, r.str("events", 0, "hosts", i, "name")+":"+r.str("events", 0, "hosts", i, "id"))
-		}
-		return strings.Join(out, " ")
-	}
 	const named = "Officer 1|https://cdn.example/one.png|Officer 1|Robot lead|Robots"
 	e.wantText("event", event(), named)
-	e.wantText("Analytics", hosts(), "Officer 1:")
+	e.wantText("Analytics", e.analyticsHosts(who), "Officer 1:")
 	e.exec(`INSERT INTO event_luma_hosts(event_id,host_id,email) VALUES('ev','lh',?)`, third)
 	e.wantText("event, with a Luma host", event(), named)
-	e.wantText("Analytics, with a Luma host", hosts(), "Officer 1: Guest One:a-1")
+	e.wantText("Analytics, with a Luma host", e.analyticsHosts(who), "Officer 1: Guest One:a-1")
 	// Once neither is a member, the protection of removed members applies as before.
 	e.mustOK(e.post("/api/members/m-1/remove", map[string]any{}, who))
 	e.wantText("one removed", event(), named)
 	e.mustOK(e.post("/api/members/m-2/remove", map[string]any{}, who))
 	e.wantText("both removed", event(), "A former officer||A former officer||")
-	e.wantText("Analytics, both removed", hosts(), "A former officer:")
+	e.wantText("Analytics, both removed", e.analyticsHosts(who), "A former officer:")
 }

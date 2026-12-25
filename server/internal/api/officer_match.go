@@ -92,8 +92,8 @@ func (c *Ctx) removedClaims(ctx context.Context, q *store.Queries) (map[string][
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range p.Emails() {
-			if e = store.MatchKeyEmail(e); e != "" {
+		for _, raw := range []*string{p.UWEmail, p.CSEmail, p.PersonalEmail} {
+			if e := store.MatchKeyEmail(deref(raw)); e != "" {
 				out[e] = append(out[e], st.PersonID)
 			}
 		}

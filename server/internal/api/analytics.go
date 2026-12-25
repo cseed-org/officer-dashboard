@@ -447,7 +447,7 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		u := &v.users[i]
 		users[u.ID] = u
 		if unnamedUsers[u.ID] {
-			for _, e := range store.OfficerEmails(*u) {
+			for _, e := range accountEmails(*u) {
 				former[e] = u.ID
 			}
 		}
