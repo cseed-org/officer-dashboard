@@ -2106,6 +2106,29 @@ export const MembersResponse = z.object({removals:z.array(MemberRemoval).default
 export const MemberResponse = z.object({member:Member});
 /** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([])});
+const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
+/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: every merge route answers 409. */
+export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array(z.enum(MERGE_COLUMNS)).max(MERGE_COLUMNS.length)});
+/** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
+export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
+export const MemberMergeUndoRequest = z.object({fingerprint:z.string().min(1).max(64)});
+/** What the other record has. `eventsJoined`: of `events`, those that both were at. `guests`: guests whose email was on both records, so it was nobody's. */
+export const MergeMoves = z.object({forms:z.number().int(),events:z.number().int(),eventsJoined:z.number().int(),guests:z.number().int(),builders:z.number().int(),officerLinks:z.number().int(),questions:z.number().int()});
+export type MergeMoves = z.infer<typeof MergeMoves>;
+const MergeAccount = z.object({id:Id,name:z.string(),email:z.string()});
+/** What the officer lacks to confirm it, null for nothing. */
+const MergeNeeds = z.enum(['deactivate_accounts','owner']).nullable();
+/** POST /api/members/:id/merge/preview. Demographics are always null, whatever they are. `addresses`: emails that become confirmed for the kept member. `accounts`: active officer accounts with an email of either; a merge changes none. `invites`: null without Invite officers. `alum`: only for Admin, null when neither has a mark; `note` is the merged one. `undoEndsWith`: what makes the undo impossible for good when it is edited later (`chosen`: a detail the merge changed; `alum_mark` only for Admin). */
+export const MemberMergePreview = z.object({kept:Member,extra:Member,result:Member,moves:MergeMoves,addresses:z.array(z.string()),accounts:z.array(MergeAccount),invites:z.array(MergeAccount).nullable(),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable(),note:z.string().nullable()}).nullable(),undoEndsWith:z.array(z.enum(['name','join_date','chosen','alum_mark'])),fingerprint:z.string()});
+export type MemberMergePreview = z.infer<typeof MemberMergePreview>;
+export const MemberMergedResponse = z.object({member:Member,undoUntil:IsoDateTime});
+/** Something an undo can't put back as it was, and which member has it then. `unclear`: a visit that can't be shown to be one member's; otherwise somebody changed it since. `name` is empty when it is gone. */
+export const MergeStay = z.object({kind:z.enum(['confirmed','builders','links','dismissals','merged','reviews','attendees','guests']),name:z.string(),event:z.string().nullable(),goes:z.enum(['kept','extra']),unclear:z.boolean()});
+export type MergeStay = z.infer<typeof MergeStay>;
+/** GET /api/members/:id/merge/undo. `kept` and `extra` as they will be; `back` counts what the merge moved. */
+export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,stays:z.array(MergeStay),needs:MergeNeeds,fingerprint:z.string()});
+export type MemberMergeUndoPreview = z.infer<typeof MemberMergeUndoPreview>;
+export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
 /** POST /api/members/:id/remove. `registeredAgain`: only for a removal Cloudflare never confirmed, when they registered again since; that registration is removed too, and Undo brings back the earlier details. */
 export const MemberRemoveRequest = z.object({registeredAgain:z.boolean().optional()});
 export const MemberRemovedResponse = z.object({removal:MemberRemoval});
@@ -2603,6 +2626,10 @@ export const ENDPOINTS = {
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberUpdateResponse},
   memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',body:MemberRemoveRequest,response:MemberRemovedResponse},
   memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberResponse},
+  memberMergePreview: {method:'POST',path:'/api/members/:id/merge/preview',auth: 'edit_officers',body:MemberMergePreviewRequest,response:MemberMergePreview},
+  memberMerge: {method:'POST',path:'/api/members/:id/merge',auth: 'edit_officers',body:MemberMergeRequest,response:MemberMergedResponse},
+  memberMergeUndoPreview: {method:'GET',path:'/api/members/:id/merge/undo',auth: 'edit_officers',response:MemberMergeUndoPreview},
+  memberMergeUndo: {method:'POST',path:'/api/members/:id/merge/undo',auth: 'edit_officers',body:MemberMergeUndoRequest,response:MemberMergeUndoneResponse},
   memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},

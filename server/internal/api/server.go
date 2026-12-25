@@ -149,6 +149,8 @@ type Server struct {
 	removalReminder time.Time
 	// mergeReminder is the same for a merge that waits for a person.
 	mergeReminder time.Time
+	// mergesInTests lets the tests of this package merge members. Nothing else sets it (mergingMembers).
+	mergesInTests bool
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.
