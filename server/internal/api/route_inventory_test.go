@@ -18,8 +18,9 @@ import (
 	"testing"
 )
 
-// registeredRoutes reads the pattern of every h, Handle and HandleFunc call, whatever the file's
-// build tag. A pattern it cannot read is an error.
+// registeredRoutes reads the pattern of every h, handle, Handle and HandleFunc call, whatever the file's
+// build tag. A pattern it cannot read is an error, and so is a Handle or HandleFunc that is not
+// called on the spot: a saved one could register routes unseen.
 func registeredRoutes(files *token.FileSet, parsed []*ast.File) (routes []string, err error) {
 	names := map[string][]string{} // what a constant or loop variable stands for
 	for _, f := range parsed {
@@ -34,25 +35,33 @@ func registeredRoutes(files *token.FileSet, parsed []*ast.File) (routes []string
 			}
 		}
 	}
-	forwarded := false
+	// The one call inside h and the one inside handle: their calls are the registrations.
+	forwards := map[string]bool{"handle(pattern, s.wrap(fn), n)": true, "mux.Handle(pattern, fn)": true}
+	called := map[ast.Node]bool{}
 	var walk func(ast.Node) bool
 	walk = func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.RangeStmt:
 			if v, ok := n.Value.(*ast.Ident); ok {
+				ast.Inspect(n.X, walk)
 				names[v.Name] = stringValues(n.X, names)
 				ast.Inspect(n.Body, walk)
 				delete(names, v.Name)
 				return false
 			}
+		case *ast.SelectorExpr:
+			if (n.Sel.Name == "Handle" || n.Sel.Name == "HandleFunc") && !called[n] {
+				err = errors.Join(err, fmt.Errorf("%s: call %s here, so that its route is seen", files.Position(n.Pos()), types.ExprString(n)))
+			}
 		case *ast.CallExpr:
 			fn := types.ExprString(n.Fun)
-			if len(n.Args) != 2 || fn != "h" && !strings.HasSuffix(fn, ".Handle") && !strings.HasSuffix(fn, ".HandleFunc") {
+			method := strings.HasSuffix(fn, ".Handle") || strings.HasSuffix(fn, ".HandleFunc")
+			if !method && (len(n.Args) < 2 || fn != "h" && fn != "handle") || len(n.Args) == 0 {
 				return true
 			}
-			// The one call inside h: the calls of h are the registrations.
-			if !forwarded && types.ExprString(n) == "mux.HandleFunc(pattern, s.wrap(fn))" {
-				forwarded = true
+			called[n.Fun] = true
+			if call := types.ExprString(n); forwards[call] {
+				delete(forwards, call)
 				return true
 			}
 			patterns := stringValues(n.Args[0], names)
@@ -96,10 +105,9 @@ func stringValues(e ast.Expr, names map[string][]string) (out []string) {
 	return out
 }
 
-// TestRouteAuthorizationMatrixListsEveryRoute: each registered route has one row in the matrix and
-// answers its own path, and each row has a route. A row for every method is written `* /path`.
-func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
-	t.Parallel()
+// sourceRoutes are the patterns of every route registered under server/, in either build.
+func sourceRoutes(t *testing.T) []string {
+	t.Helper()
 	files := token.NewFileSet()
 	var parsed []*ast.File
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -117,6 +125,14 @@ func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return routes
+}
+
+// TestRouteAuthorizationMatrixListsEveryRoute: each registered route has one row in the matrix and
+// answers its own path, and each row has a route. A row for every method is written `* /path`.
+func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
+	t.Parallel()
+	routes := sourceRoutes(t)
 	doc, err := os.ReadFile("../../../docs/security/route-authorization.md")
 	if err != nil {
 		t.Fatal(err)
@@ -156,13 +172,24 @@ func TestRouteAuthorizationMatrixListsEveryRoute(t *testing.T) {
 
 func TestRouteScanner(t *testing.T) {
 	t.Parallel()
-	for body, want := range map[string]string{
-		`mux.HandleFunc("GET /api/direct", s.wrap(list))`:                        "GET /api/direct",
-		`for _, p := range []string{"/a", path()} { h("OPTIONS "+p, cors) }`:     "",
-		`for _, p := range []string{"/a", other.Path} { h("OPTIONS "+p, cors) }`: "",
+	tests := map[string]string{}
+	tests[`mux.HandleFunc("GET /api/direct", s.wrap(list))`] = "GET /api/direct"
+	tests[`h("GET /api/one", list, officer); handle("GET /two", page, public)`] = "GET /api/one, GET /two"
+	for _, unreadable := range []string{
+		`reg := mux.HandleFunc; reg("GET /saved", page)`,
+		`regs := []func(string, http.Handler){mux.Handle}; regs[0]("GET /b", page)`,
+		`for _, reg := range list(mux.Handle) { reg("GET /c", page) }`,
+		`(mux.Handle)("GET /d", page)`,
+		`(*http.ServeMux).Handle(mux, "GET /e", page)`,
+		`mux.Handle(route())`,
+		`for _, p := range []string{"/a", path()} { h("OPTIONS "+p, cors, public) }`,
+		`for _, p := range []string{"/a", other.Path} { h("OPTIONS "+p, cors, public) }`,
 	} {
+		tests[unreadable] = ""
+	}
+	for body, want := range tests {
 		files := token.NewFileSet()
-		f, err := parser.ParseFile(files, "fixture.go", "package api\nfunc routes() {\nh := func(pattern string, fn handlerFunc) { mux.HandleFunc(pattern, s.wrap(fn)) }\n"+body+"\n}", parser.SkipObjectResolution)
+		f, err := parser.ParseFile(files, "fixture.go", "package api\nfunc routes() {\nhandle := func(pattern string, fn http.Handler, n need) { needs[pattern] = n; mux.Handle(pattern, fn) }\nh := func(pattern string, fn handlerFunc, n need) { handle(pattern, s.wrap(fn), n) }\n"+body+"\n}", parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
