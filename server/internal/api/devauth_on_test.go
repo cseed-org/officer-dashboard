@@ -5,6 +5,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -298,28 +299,43 @@ func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
 // With the developer sign-in on, each of its routes answers by the key, and its need says so.
 func TestRouteAuthorizationMatrixNeedsOfTheDevSignIn(t *testing.T) {
 	t.Parallel()
-	const key = "route-need-key-0123456789"
-	e := newEnv(t, func(c *Config) { c.DevAuth, c.DevAuthKey = true, key })
+	e := newEnv(t, keyed)
+	for key, right := range map[string]bool{testDevKey: true, "wrong": false} {
+		page := e.get("/auth/dev?as=officer&key="+key, anon)
+		signIn := e.devPost(url.Values{"as": {"officer"}, "next": {"/events"}, "key": {key}}, anon)
+		if right {
+			expectStatus(t, "the page with the key", page, 200)
+			if !strings.Contains(string(page.Raw), `<form method="post" action="/auth/dev">`) {
+				t.Errorf("the page with the key has no form: %s", page.Raw)
+			}
+			expectStatus(t, "signing in with the key", signIn, 303)
+			if to := signIn.Header.Get("Location"); to != "/events" || len(setCookies(signIn)) == 0 {
+				t.Errorf("signing in with the key goes to %q with %d cookies", to, len(setCookies(signIn)))
+			}
+		} else {
+			expectStatus(t, "the page with a wrong key", page, 404)
+			expectStatus(t, "signing in with a wrong key", signIn, 404)
+			if len(setCookies(signIn)) != 0 {
+				t.Error("signing in with a wrong key sets a cookie")
+			}
+		}
+		info := e.get("/auth/dev/info?key="+key, anon)
+		expectStatus(t, "the info", info, 200)
+		if info.at("authorized") != right {
+			t.Errorf("the right key %t: info says authorized %v", right, info.at("authorized"))
+		}
+	}
+
 	needs := e.srv.routes(http.NewServeMux())
-	answer := func(pattern, key string) string {
-		method, path, _ := strings.Cut(pattern, " ")
-		form := url.Values{"as": {"officer"}, "key": {key}}
-		if method == "GET" {
-			return string(e.get(path+"?"+form.Encode(), anon).Raw)
-		}
-		return e.devPost(form, anon).Header.Get("Location")
-	}
-	n := 0
-	for pattern, need := range needs {
-		if !devRoute(pattern) {
-			continue
-		}
-		n++
-		if byKey := answer(pattern, key) != answer(pattern, "wrong"); byKey != need.varies || need.auth != "public" {
-			t.Errorf("%s: answers by the key %t, recorded %+v", pattern, byKey, need)
+	tried := []string{"GET /auth/dev", "GET /auth/dev/info", "POST /auth/dev"}
+	for pattern := range needs {
+		if devRoute(pattern) && !slices.Contains(tried, pattern) {
+			t.Errorf("%s is not tried here", pattern)
 		}
 	}
-	if n != 3 {
-		t.Errorf("%d developer routes, want 3", n)
+	for _, pattern := range tried {
+		if n := needs[pattern]; n.auth != "public" || n.by != byNothing || !n.varies {
+			t.Errorf("%s is recorded as %+v", pattern, n)
+		}
 	}
 }

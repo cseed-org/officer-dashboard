@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -178,35 +179,42 @@ type caller struct {
 	kind  string
 }
 
-// expected is the refusal n promises c: 401, 403, or 0 for none. sure is false when n leaves it open.
-func (n need) expected(c caller) (status int, sure bool) {
+// expected is the refusal n promises c: 401, 403, or 0 for none. What a further condition changes
+// about that is in otherwise.
+func (n need) expected(c caller) int {
 	switch {
 	case n.by == byNothing:
-		return 0, !n.varies
+		return 0
 	case n.by == bySession && c.by == byToken && len(n.scopes) > 0, n.by == byToken && c.by == byToken:
 		if !slices.Contains(n.scopes, c.scope) {
-			return 403, true
+			return 403
 		}
-		return 0, !n.varies
 	case n.by != c.by:
-		if n.signedOut {
-			return 0, true
+		if !n.signedOut {
+			return 401
 		}
-		return 401, true
 	case n.by == byPortal:
 		if _, kind, one := strings.Cut(n.auth, ":"); one && kind != c.kind {
-			return 403, true
+			return 403
 		}
 	case n.by == bySession:
-		if n.auth != "officer" && !c.owner && !slices.Contains(c.holds, auth.Permission(n.auth)) {
-			// Another permission may do as well where the rule varies.
-			return 403, !n.varies || len(c.holds) == 0
-		}
-		if n.browser && c.agent != nil {
-			return 403, true
+		if n.auth != "officer" && !c.owner && !slices.Contains(c.holds, auth.Permission(n.auth)) || n.browser && c.agent != nil {
+			return 403
 		}
 	}
-	return 0, !n.varies
+	return 0
+}
+
+// otherwise has every probe that a further condition answers differently from the rest of the need,
+// by route and caller. Only a route with andMore may be here.
+var otherwise = map[string]map[string]int{
+	"GET /api/admin/users":                  {"all but edit_officers": 0}, // deactivate_accounts does too
+	"POST /api/admin/tokens":                {"only audit_log_and_tokens": 403},
+	"GET /api/finance/reports/{report}":     {"an officer": 403},
+	"POST /api/ingest/buildspace-launchpad": {"a limited creator's token for ingest:buildspace": 403},
+	"GET /api/agent/jobs":                   {"a limited creator's token for agent:jobs": 403},
+	"POST /api/agent/jobs/{id}/claim":       {"a limited creator's token for agent:jobs": 403},
+	"POST /api/agent/jobs/{id}/complete":    {"a limited creator's token for agent:jobs": 403},
 }
 
 // prober sends requests to routes as different callers.
@@ -291,9 +299,22 @@ var probeSecret, wrongSecret = hookSecret("probe"), hookSecret("wrong")
 
 func hookSecret(s string) string { return "whsec_" + base64.StdEncoding.EncodeToString([]byte(s)) }
 
-// elsewhere has more paths of a route that answers some of its paths differently.
-var elsewhere = map[string][]string{
-	"/api/": {"/api/portal/missing", "/api/ingest/missing", "/api/agent/missing", "/api/orgcal/missing"},
+// fallbackPaths are paths without a route, and whether withAuth asks for a session there.
+var fallbackPaths = map[string]bool{
+	"/api/missing": true, "/api/hooks/missing": true,
+	"/api/health/missing": false, "/api/hooks/luma/missing": false, "/api/hooks/google-calendar/missing": false,
+	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
+}
+
+// firstFlush is a response whose reader leaves once the first part of it arrives.
+type firstFlush struct {
+	*httptest.ResponseRecorder
+	leave func()
+}
+
+func (w firstFlush) Flush() {
+	w.ResponseRecorder.Flush()
+	w.leave()
 }
 
 // delivered sends a webhook with the credential by, right or wrong, and reports whether the message
@@ -321,20 +342,14 @@ func (p *prober) delivered(pattern string, by credential, secret string) bool {
 
 var probeValues = strings.NewReplacer("{$}", "", "{report}", "trial-balance", "{name}", "discord-bot", "{permission}", "admin", "{link}", "notion")
 
-// status calls a path of a route as c, or the usual one for "". IDs are of nothing and bodies hold next to nothing, so that a caller who is let
-// in is stopped by the request itself.
-func (p *prober) status(pattern, at string, c caller) int {
+// status calls a route as c. IDs are of nothing and bodies hold next to nothing, so that a caller
+// who is let in is stopped by the request itself.
+func (p *prober) status(pattern string, c caller) int {
 	method, path, ok := strings.Cut(pattern, " ")
 	if !ok {
 		method, path = http.MethodPost, pattern
 	}
 	path = regexp.MustCompile(`\{\w+\}`).ReplaceAllString(probeValues.Replace(path), "missing")
-	if path == "/api/" {
-		path += "missing"
-	}
-	if at != "" {
-		path = at
-	}
 	var body io.Reader
 	ctype := ""
 	switch {
@@ -349,10 +364,13 @@ func (p *prober) status(pattern, at string, c caller) int {
 		body, ctype = strings.NewReader(`{"calendarKey":"internal"}`), "application/json"
 	}
 	ctx := context.Background()
+	rec := httptest.NewRecorder()
+	var w http.ResponseWriter = rec
 	if path == "/api/live" && method == http.MethodGet { // a stream lasts until its reader leaves
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+		ctx, cancel = context.WithTimeout(ctx, time.Minute) // only for a stream that never starts
 		defer cancel()
+		w = firstFlush{rec, cancel}
 	}
 	if c.agent != nil {
 		ctx = context.WithValue(ctx, agentPrincipalKey{}, principal{user: c.agent, agentID: "grant-1"})
@@ -368,8 +386,10 @@ func (p *prober) status(pattern, at string, c caller) int {
 	if who.token != "" {
 		req.Header.Set("Authorization", "Bearer "+who.token)
 	}
-	rec := httptest.NewRecorder()
-	p.h.ServeHTTP(rec, req)
+	p.h.ServeHTTP(w, req)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return http.StatusGatewayTimeout
+	}
 	return rec.Code
 }
 
@@ -386,44 +406,60 @@ func (p *prober) problems(pattern string, n need) (problems []string) {
 		}
 		return problems
 	}
-	problems = p.problemsAt(pattern, "", n)
-	for _, by := range []credential{bySignature, byChannel} {
-		if n.by == byNothing && p.delivered(pattern, by, probeSecret) {
-			problems = append(problems, fmt.Sprintf("%s acts on a %s, recorded as %q", pattern, by, n.by))
-		}
+	if pattern == "/api/" {
+		return p.fallbackProblems(n)
 	}
-	for _, path := range elsewhere[pattern] {
-		plain := n
-		plain.varies = false
-		if differs := len(p.problemsAt(pattern, path, plain)) > 0; differs != n.varies {
-			problems = append(problems, fmt.Sprintf("%s: %s follows another rule: %t, recorded: %t", pattern, path, differs, n.varies))
-		}
-	}
-	return problems
-}
-
-func (p *prober) problemsAt(pattern, path string, n need) (problems []string) {
 	for _, c := range p.callers {
 		if !n.tries(c) {
 			continue
 		}
-		got := p.status(pattern, path, c)
-		want, sure := n.expected(c)
+		want := n.expected(c)
+		if status, ok := otherwise[pattern][c.name]; ok && n.varies {
+			want = status
+		}
+		got := p.status(pattern, c)
 		refused := got == 401 || got == 403
 		switch {
-		case !sure:
 		case want != 0 && got != want:
 			problems = append(problems, fmt.Sprintf("%s as %s: %d, want %d", pattern, c.name, got, want))
 		case want == 0 && (refused || got == 429 || got >= 500 && got != 503):
 			problems = append(problems, fmt.Sprintf("%s as %s: %d, want to be let in", pattern, c.name, got))
 		}
 	}
+	for _, by := range []credential{bySignature, byChannel} {
+		if n.by == byNothing && p.delivered(pattern, by, probeSecret) {
+			problems = append(problems, fmt.Sprintf("%s acts on a %s, recorded as %q", pattern, by, n.by))
+		}
+	}
+	return problems
+}
+
+// fallbackProblems: a path without a route is a 404, after a 401 where a session comes first. That
+// is the officer need with a further condition, the path.
+func (p *prober) fallbackProblems(n need) (problems []string) {
+	if n.auth != "officer" || n.by != bySession || !n.varies {
+		problems = append(problems, fmt.Sprintf("/api/ is recorded as %+v", n))
+	}
+	for path, session := range fallbackPaths {
+		for _, c := range p.callers {
+			if !officer.tries(c) {
+				continue
+			}
+			want := http.StatusNotFound
+			if session && c.by != bySession {
+				want = http.StatusUnauthorized
+			}
+			if got := p.status("GET "+path, c); got != want {
+				problems = append(problems, fmt.Sprintf("%s as %s: %d, want %d", path, c.name, got, want))
+			}
+		}
+	}
 	return problems
 }
 
 // TestRouteAuthorizationMatrixNeedsMatchTheAnswers: each route lets in and refuses the callers its
-// need says. It can't tell whether a need that has andMore should, except at /api/ and, in
-// devauth_on_test.go, for the developer sign-in.
+// need says, but for the probes in otherwise. An andMore that no probe runs into is not checked here;
+// devauth_on_test.go has the developer sign-in's.
 func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 	t.Parallel()
 	p := newProber(t)
@@ -431,6 +467,15 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 	for _, pattern := range slices.Sorted(maps.Keys(needs)) {
 		for _, problem := range p.problems(pattern, needs[pattern]) {
 			t.Error(problem)
+		}
+	}
+
+	for pattern, answers := range otherwise {
+		n := needs[pattern]
+		for name, status := range answers {
+			if !n.varies || !slices.ContainsFunc(p.callers, func(c caller) bool { return c.name == name && n.tries(c) && n.expected(c) != status }) {
+				t.Errorf("%s as %s: otherwise has a probe that is not made, or that the need %+v already covers", pattern, name, n)
+			}
 		}
 	}
 
@@ -461,6 +506,10 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		{"GET /api/agent/jobs", serviceToken("agent:jobs")},
 		{"POST /api/admin/tokens", holds(auth.AuditLogAndTokens)},
 		{"/api/", officer},
+		{"/api/", public.andMore()},
+		{"GET /auth/org-google/callback", holds(auth.ManageConnections).andMore()},
+		{"GET /auth/drive-google/callback", holds(auth.ManageConnections).andMore()},
+		{"POST /api/members/{id}/remove", holds(auth.EditOfficers).andMore()},
 		{orgHookPath, signed},
 		{orgHookPath, public},
 		{"POST " + lumasync.HookPath, channel},
@@ -468,6 +517,31 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 	} {
 		if len(p.problems(wrong.pattern, wrong.n)) == 0 {
 			t.Errorf("%s: the wrong need %+v was not noticed", wrong.pattern, wrong.n)
+		}
+	}
+
+	// So does a wrong answer, also where the need has andMore.
+	const ingest = "/api/ingest/buildspace-launchpad"
+	right := p.h
+	for _, wrong := range []struct {
+		pattern, path string
+		status        int
+	}{
+		{"POST " + ingest, ingest, 403}, // refuses the right token too
+		{"POST " + ingest, ingest, 400}, // lets everyone in
+		{"/api/", "/api/portal/missing", 500},
+		{"/api/", "/api/portal/missing", 401},
+		{"/api/", "/api/missing", 404},
+	} {
+		p.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == wrong.path {
+				w.WriteHeader(wrong.status)
+				return
+			}
+			right.ServeHTTP(w, r)
+		})
+		if len(p.problems(wrong.pattern, needs[wrong.pattern])) == 0 {
+			t.Errorf("%s: %d for everyone at %s was not noticed", wrong.pattern, wrong.status, wrong.path)
 		}
 	}
 }
