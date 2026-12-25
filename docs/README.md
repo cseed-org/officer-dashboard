@@ -41,6 +41,7 @@
 - [Front end](frontend.md): routes, preferences and the dev proxy.
 - [API](api.md): endpoints and payloads.
 - [Roles and permissions](roles-and-permissions.md) and the [route authorization matrix](security/route-authorization.md).
+- [Operations tooling map](deploy/tooling-map.md): the tool, tests and dependencies of each setup, update, backup and restore job.
 - [Releases and dependency updates](releases.md): releasing, checking an image, dependency updates and repository setup.
 
 [Project overview](../README.md) · [Support](../SUPPORT.md) · [Security](../SECURITY.md)

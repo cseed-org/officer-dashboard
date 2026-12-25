@@ -85,6 +85,26 @@ test("documentation index links every top-level guide", () => {
   assert.deepEqual(missing, []);
 });
 
+test("the operations tooling map links every operations script", () => {
+  // Everything else in these folders counts as an operations script: a new one goes in the map or here.
+  const development = [
+    "buildspace-discord-stub.mjs", "check-doc-links.mjs", "contract-check.mjs", "contract-helpers.mjs", "contract-workspace.mjs",
+    "dependabot-update-type.mjs", "fake-docker.mjs", "gen-api-docs.mjs", "gen-mcp-tools.mjs", "mcp-sdk-e2e.mjs", "third-party-licenses.astro.mjs", "third-party-licenses.mjs",
+  ];
+  const list = (dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  const scripts = list("scripts").filter((name) => !/\.test\.mjs$|^test_.*\.py$|\.json$/.test(name));
+  assert.deepEqual(development.filter((name) => !scripts.includes(name)), [], "remove a deleted script from the list");
+  const operations = [
+    ...scripts.filter((name) => !development.includes(name)).map((name) => `scripts/${name}`),
+    ...list("server/scripts").map((name) => `server/scripts/${name}`),
+    ...list("server/deploy").filter((name) => /\.(py|sh|service|timer)$/.test(name)).map((name) => `server/deploy/${name}`),
+  ];
+  assert.ok(operations.includes("scripts/update") && operations.includes("server/deploy/backup.py"));
+  const map = read("docs/deploy/tooling-map.md");
+  assert.deepEqual(operations.filter((path) => !map.includes(`](../../${path})`)), [], "add it to docs/deploy/tooling-map.md");
+  assert.ok(docs["README.md"].includes("](deploy/tooling-map.md)"));
+});
+
 test("README Astro badge uses the package source and docs/mcp.md states the generated tool count", () => {
   const readme = read("README.md");
   const badge = /\[!\[Astro\]\((https:\/\/img\.shields\.io\/[^)]+)\)\]\(web\/package\.json\)/.exec(readme);
