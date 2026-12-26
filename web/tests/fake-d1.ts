@@ -19,13 +19,18 @@ export async function fakeD1(port: number) {
     CREATE TRIGGER badge_insert AFTER INSERT ON People BEGIN UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1; END;
     CREATE TRIGGER badge_delete AFTER DELETE ON People BEGIN UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1; END;`);
   /** Statements containing this text are refused, as D1 does. */
-  const state = { refuse: '', deletes: 0 };
+  const state = { refuse: '', deletes: 0, /** Runs a statement with this text and never answers, nor anything after it, until this is empty again. */ silent: '', /** Seconds that D1's clock is ahead. */ ahead: 0 };
+  db.function('unixepoch', { varargs: true }, () => Math.floor(Date.now() / 1000) + state.ahead);
+  let deaf = false;
   const server = createServer((req, res) => {
     let raw = '';
     req.on('data', (part) => (raw += part));
     req.on('end', () => {
       const answer = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
       if (!req.url?.includes('/d1/database/')) return answer(404, { success: false, result: null, errors: [{ code: 7003, message: 'No route' }] });
+      if (!state.silent) deaf = false;
+      if (deaf) return req.socket.destroy();
+      deaf = !!state.silent && raw.includes(state.silent);
       try {
         const body = JSON.parse(raw) as { sql: string; params?: string[]; batch?: { sql: string; params?: string[] }[] };
         const result = (body.batch ?? [body]).map(({ sql, params = [] }) => {
@@ -33,6 +38,7 @@ export async function fakeD1(port: number) {
           if (/^\s*DELETE/i.test(sql)) state.deletes++;
           return { success: true, results: db.prepare(sql).all(...params) };
         });
+        if (deaf) return req.socket.destroy();
         answer(200, { success: true, result, errors: [] });
       } catch (e) {
         answer(400, { success: false, result: null, errors: [{ code: 7500, message: (e as Error).message }] });
@@ -55,6 +61,10 @@ export async function fakeD1(port: number) {
          ON CONFLICT(person_id) DO UPDATE SET ${Object.keys(columns).map((c) => `${c} = excluded.${c}`).join(', ')}`,
       ).run(id, ...all.map(([, v]) => v));
     },
+    /** Gives a person a sign-up form. */
+    form: (id: string, form: string) => void db.prepare(`INSERT INTO Membership_submissions VALUES(?,?,'{}','2026-01-02')`).run(form, id),
+    /** A column of a record, undefined when there is none. */
+    value: (id: string, column: string) => db.prepare(`SELECT ${column} AS v FROM People WHERE person_id = ?`).get(id)?.v,
     /** Gives a person another email, in a table of its own. */
     contact: (id: string, email: string) => void db.prepare(`INSERT INTO Alt_contacts VALUES(?,?)`).run(email, id),
     contacts: (id: string) => db.prepare(`SELECT contact FROM Alt_contacts WHERE person_id = ? ORDER BY contact`).all(id).map((r) => String(r.contact)),

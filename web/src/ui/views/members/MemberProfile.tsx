@@ -5,15 +5,13 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiCallError, type ResponseOf } from '../../../lib/api/client';
+import { ApiCallError, type ResponseOf } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import type { CurrentUser, PersonEmail, PersonEvent, PersonMerge, PersonProfile } from '../../../lib/contracts';
 import { fmtDate, fmtShort, pct, plural } from '../../../lib/format';
 import { navigate } from '../../../lib/nav';
 import { href } from '../../../lib/routes';
 import { can } from '../../../lib/session';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { DrawerBody, DrawerFoot } from '../../components/Drawer';
 import { Fold, Folds } from '../../components/Fold';
 import { Icon } from '../../components/Icon';
 import { Avatar, RowMenu, type MenuItem } from '../../components/people';
@@ -22,13 +20,18 @@ import { PersonFacts, useCopied } from '../../components/PersonDrawer';
 import { errorMessage, ErrorState, Loading } from '../../components/states';
 import { StatRow } from '../../components/StatRow';
 import { removalLine, useMemberAdmin } from './MemberAdmin';
+import { MergedRecord, MergeUnsettled, useMergeWith } from './MergeWith';
 import { OfficerSummaryDrawer } from './OfficerSummary';
 import { PersonChips } from './PersonChips';
 import { ProfileOfficers } from './ProfileOfficers';
+import { guestName, UndoGuest } from './UndoGuest';
 import './member-profile.css';
 
-/** `linked`: what linking an officer said on the officer's own page, for the member's page that opens instead. */
-export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id: string; onEdit: (id: string) => void; linked: { current: string } }) {
+/** What an action did. `merged`: a merge, which can be undone from here. */
+export type Notice = { text: string; personId?: string | null; name?: string; merged?: boolean };
+
+/** `linked`: what linking an officer or merging said on another page, for the member's page that opens instead. */
+export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id: string; onEdit: (id: string) => void; linked: { current: Notice | null } }) {
   const state = useApi('personProfile', { params: { id } }, null);
   const profile = state.status === 'ready' ? state.data : null;
   const missing = state.status === 'error' && state.error instanceof ApiCallError && state.error.status === 404;
@@ -41,12 +44,29 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
     onMarked: (who, potentialAlum) => state.set((p) => (p.id === who ? { ...p, potentialAlum } : p)),
     onOutcome: () => {},
   });
-  const [undone, setUndone] = useState<{ text: string; personId: string | null; name: string } | null>(() => {
-    const text = linked.current;
-    linked.current = '';
-    return text ? { text, personId: null, name: '' } : null;
+  const [undone, setUndone] = useState<Notice | null>(() => {
+    const said = linked.current;
+    linked.current = null;
+    return said;
   });
   const [copied, copy] = useCopied();
+  const merging = useMergeWith(profile, {
+    onDone: (m) => {
+      const said = { text: m.text, merged: true };
+      if (m.id === profile?.id) {
+        setUndone(said);
+        state.reload();
+      } else {
+        linked.current = said;
+        navigate(href.person(m.id), { replace: true });
+      }
+    },
+    onUndone: (done) => {
+      setUndone(done);
+      state.reload();
+    },
+    onStale: state.reload,
+  });
 
   // The link was to a guest or an officer who is this member now.
   const now = profile?.id ?? account?.memberId;
@@ -59,7 +79,8 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
     const before = document.title;
     document.title = `${profile.name} · CSEED officers`;
     scrollTo(0, 0);
-    title.current?.focus({ preventScroll: true });
+    // What an action did comes first, as it says more than the name.
+    if (!undone) title.current?.focus({ preventScroll: true });
     return () => {
       document.title = before;
     };
@@ -71,7 +92,7 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
         officer={officer}
         onClose={() => navigate('/members')}
         onLinked={(message) => {
-          linked.current = message;
+          linked.current = { text: message };
           officers.reload();
         }}
         onStale={officers.reload}
@@ -93,17 +114,19 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
       </nav>
       {admin.notice}
       {undone && (
-        <Said about={undone} onDismiss={() => setUndone(null)}>
+        <Said about={undone} onUndo={undone.merged && profile?.merge?.state === 'merged' ? merging.undo : undefined} onDismiss={() => setUndone(null)}>
           {undone.text} {undone.personId && <a href={href.person(undone.personId)}>Open {undone.name}’s profile</a>}
         </Said>
       )}
+      {merging.unsettled && <MergeUnsettled merge={merging.unsettled} onReload={state.reload} />}
       {profile ? (
         <Profile
           me={me}
           p={profile}
           titleRef={title}
-          menu={[
+          menu={merging.unsettled ? [] : [
             ...(can(me, 'edit_officers') && profile.member && !profile.removal ? [{ label: 'Edit details…', onSelect: () => onEdit(profile.id) }] : []),
+            ...merging.items,
             ...(profile.member ? admin.items({ member: profile.member, removal: profile.removal, alum: !!profile.potentialAlum }) : profile.past ? admin.pastItems(profile.past) : []),
           ]}
           onUndone={(merge, r) => {
@@ -113,10 +136,11 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
             state.reload();
           }}
           onUnlinked={(text) => {
-            setUndone({ text, personId: null, name: '' });
+            setUndone({ text });
             state.reload();
           }}
           onStale={state.reload}
+          onUndoMerge={merging.undo}
         />
       ) : state.status === 'error' && !(missing && officers.status === 'loading') ? (
         missing && officers.status === 'error' ? (
@@ -139,16 +163,14 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
         <Loading rows={6} tiles={4} label="Loading profile" />
       )}
       {admin.dialog}
+      {merging.dialog}
     </div>
   );
 }
 
-/** The guest, told apart from the member: often they have the same name. */
-const guestName = (g: PersonMerge, member: string) => (g.name && g.name.toLowerCase() !== member.toLowerCase() ? g.name : g.email);
-
 /** What an action did, at the top of the page. It takes the focus: the button that had it is gone. */
 /** Takes the focus for every new message (`about`), also while the one before still shows. */
-function Said({ about, children, onDismiss }: { about: object; children: ComponentChildren; onDismiss: () => void }) {
+function Said({ about, children, onUndo, onDismiss }: { about: object; children: ComponentChildren; onUndo?: () => void; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const t = setTimeout(() => ref.current?.focus(), 0);
@@ -157,12 +179,15 @@ function Said({ about, children, onDismiss }: { about: object; children: Compone
   return (
     <div ref={ref} tabIndex={-1} role="status" class="notice notice--positive members-outcome" data-merge-undone>
       <span>{children}</span>
-      <button type="button" class="btn btn--small" onClick={onDismiss}>Dismiss</button>
+      <span class="action-row">
+        {onUndo && <button type="button" class="btn btn--small" onClick={onUndo}>Undo</button>}
+        <button type="button" class="btn btn--small" onClick={onDismiss}>Dismiss</button>
+      </span>
     </div>
   );
 }
 
-function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onStale }: {
+function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onStale, onUndoMerge }: {
   me: CurrentUser;
   p: PersonProfile;
   titleRef: { current: HTMLHeadingElement | null };
@@ -170,6 +195,7 @@ function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onStale }: {
   onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void;
   onUnlinked: (message: string) => void;
   onStale: () => void;
+  onUndoMerge: () => void;
 }) {
   const m = p.member;
   const facts = m
@@ -216,7 +242,7 @@ function Profile({ me, p, titleRef, menu, onUndone, onUnlinked, onStale }: {
         ]}
       />
       <Timeline events={p.events} />
-      <About me={me} p={p} onUndone={onUndone} onUnlinked={onUnlinked} onStale={onStale} />
+      <About me={me} p={p} onUndone={onUndone} onUnlinked={onUnlinked} onStale={onStale} onUndoMerge={onUndoMerge} />
     </>
   );
 }
@@ -287,11 +313,11 @@ function TimelineRow({ e }: { e: PersonEvent }) {
 const SOURCE: Record<PersonEmail['source'], string> = { uw: 'UW email', cs: 'CS email', personal: 'Personal email', confirmed: 'Confirmed as theirs', luma: 'From an event RSVP' };
 const sourceOf = (e: PersonEmail) => [e.confirmedBy ? `Confirmed by ${e.confirmedBy}` : SOURCE[e.source], e.confirmedAt && fmtDate(e.confirmedAt)].filter(Boolean).join(', ');
 
-function About({ me, p, onUndone, onUnlinked, onStale }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onUnlinked: (message: string) => void; onStale: () => void }) {
+function About({ me, p, onUndone, onUnlinked, onStale, onUndoMerge }: { me: CurrentUser; p: PersonProfile; onUndone: (m: PersonMerge, r: ResponseOf<'mergeUndo'>) => void; onUnlinked: (message: string) => void; onStale: () => void; onUndoMerge: () => void }) {
   const [asking, setAsking] = useState<PersonMerge | null>(null);
   const m = p.member;
   const canUndo = can(me, 'edit_officers');
-  const summary = [p.emails.length ? plural(p.emails.length, 'email') : 'No emails', p.officers.length ? (p.officers.length > 1 ? `${p.officers.length} officer accounts` : 'officer account') : 'no officer account', p.merges.length && plural(p.merges.length, 'linked guest')].filter(Boolean).join(' · ');
+  const summary = [p.emails.length ? plural(p.emails.length, 'email') : 'No emails', p.officers.length ? (p.officers.length > 1 ? `${p.officers.length} officer accounts` : 'officer account') : 'no officer account', p.merges.length && plural(p.merges.length, 'linked guest'), p.merge?.state === 'merged' && 'merged record'].filter(Boolean).join(' · ');
   const facts: [string, ComponentChildren][] = [
     ...(p.officers.length ? [] : ([['Officer account', 'None']] as [string, string][])),
     ...(m
@@ -318,6 +344,7 @@ function About({ me, p, onUndone, onUnlinked, onStale }: { me: CurrentUser; p: P
           )}
           <PersonFacts facts={facts} />
           {p.officers.length + p.offOfficers.length > 0 && <ProfileOfficers officers={p.officers} off={p.offOfficers} owner={me.isOwner} onUnlinked={onUnlinked} onStale={onStale} />}
+          {p.merge?.state === 'merged' && <MergedRecord merge={p.merge} onUndo={onUndoMerge} />}
           {p.merges.length > 0 && (
             <section class="profile-merges" aria-labelledby="profile-merges">
               <h3 id="profile-merges">Linked guests</h3>
@@ -342,7 +369,7 @@ function About({ me, p, onUndone, onUnlinked, onStale }: { me: CurrentUser; p: P
         </Fold>
       </Folds>
       {asking && (
-        <UndoMerge
+        <UndoGuest
           name={p.name}
           merge={asking}
           onClose={() => setAsking(null)}
@@ -354,39 +381,5 @@ function About({ me, p, onUndone, onUnlinked, onStale }: { me: CurrentUser; p: P
         />
       )}
     </>
-  );
-}
-
-function UndoMerge({ name, merge: g, onClose, onDone, onStale }: { name: string; merge: PersonMerge; onClose: () => void; onDone: (r: ResponseOf<'mergeUndo'>) => void; onStale: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const undo = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      onDone(await api('mergeUndo', { params: { id: g.id } }));
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-      // What is behind the dialog may be out of date: someone else undid it, or the answer was lost.
-      onStale();
-    }
-  };
-  const guest = guestName(g, name);
-  return (
-    <ConfirmDialog label="Undo It's them" title={`Not ${name}?`} busy={busy} onClose={onClose}>
-      <DrawerBody>
-        <ul class="members-consequences">
-          <li>{g.events ? `${plural(g.events, 'event')} under ${g.email} ${g.events === 1 ? 'leaves' : 'leave'} ${name}’s timeline.` : `No events are under ${g.email} now.`}</li>
-          <li>{g.email} is no longer saved as {name}’s email.</li>
-          <li>{guest} is an attendee again, and you won’t be asked about this pair.</li>
-        </ul>
-      </DrawerBody>
-      <DrawerFoot>
-        {error && <p class="notice notice--negative" role="alert">{error}</p>}
-        <button type="button" class="btn" disabled={busy} onClick={onClose}>{error ? 'Close' : 'Cancel'}</button>
-        <button type="button" class="btn btn--primary" disabled={busy} onClick={() => void undo()}>{busy ? 'Undoing…' : 'Undo'}</button>
-      </DrawerFoot>
-    </ConfirmDialog>
   );
 }

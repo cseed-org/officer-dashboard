@@ -6,6 +6,7 @@ import { useApi, useLastData } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate } from '../../lib/format';
+import { MergeMembers } from './MergeMembers';
 import { LinkOfficer, ownersOnly, sameName } from './OfficerLink';
 import { nowhere } from './panel';
 import { PeopleChip } from './PeopleTable';
@@ -53,7 +54,7 @@ export function useDuplicates(say: (said: Said) => void) {
   /** The focus went with a button that is gone, or only as far as the page. */
   const lost = () => nowhere() || document.activeElement?.id === 'main';
   const focusPair = (pair: DuplicatePair | undefined) => {
-    const button = pair && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(pair.fingerprint)}"] button:enabled`);
+    const button = pair && list.current?.querySelector<HTMLElement>(`[data-match="${CSS.escape(pair.fingerprint)}"] [data-not-same]:enabled`);
     if (button) button.focus();
     else focusReview();
   };
@@ -198,9 +199,10 @@ function reasonOf(pair: DuplicatePair): { tone: string; text: string } {
 }
 
 /** Two members, or an officer and a member, who may be one person. Any officer sees them; Edit officers answers, and links an officer. */
-export function DuplicateMembers({ duplicates, message, onLinked }: { duplicates: ReturnType<typeof useDuplicates>; message: ComponentChildren; onLinked: () => void }) {
+export function DuplicateMembers({ duplicates, message, onLinked, onUndoMerge }: { duplicates: ReturnType<typeof useDuplicates>; message: ComponentChildren; onLinked: () => void; onUndoMerge: (memberId: string) => void }) {
   const me = useMe();
   const [linking, setLinking] = useState<DuplicatePair | null>(null);
+  const [merging, setMerging] = useState<DuplicatePair | null>(null);
   const mayAnswer = me.status === 'ready' && can(me.user, 'edit_officers');
   const { data, loading, list, busy, answerOf, notSame, settled, setOffset } = duplicates;
   if (!data) return null;
@@ -241,7 +243,12 @@ export function DuplicateMembers({ duplicates, message, onLinked }: { duplicates
                         Link…
                       </button>
                     )}
-                    <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => void notSame(pair, names)} aria-label={`Not the same person: ${labels.join(' and ')}`}>
+                    {!officer && data.merging && (
+                      <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => setMerging(pair)} aria-label={`Compare and merge: ${labels.join(' and ')}`}>
+                        Compare and merge
+                      </button>
+                    )}
+                    <button type="button" class="btn btn--small" data-not-same disabled={busy.includes(pair.fingerprint)} onClick={() => void notSame(pair, names)} aria-label={`Not the same person: ${labels.join(' and ')}`}>
                       Not the same person
                     </button>
                   </div>
@@ -285,6 +292,21 @@ export function DuplicateMembers({ duplicates, message, onLinked }: { duplicates
           onDone={(as) => {
             setLinking(null);
             settled(linking, 'Linked', { text: `${as.officer} is linked to ${sameName(as.officer, as.member) ? 'their member record' : as.member}. You can unlink them on the member’s profile.` });
+            onLinked();
+          }}
+        />
+      )}
+      {merging && (
+        <MergeMembers
+          ids={[merging.people[0]!.id, merging.people[1]!.id]}
+          onClose={() => setMerging(null)}
+          onStale={() => {
+            duplicates.refused(merging);
+            onLinked();
+          }}
+          onDone={(m) => {
+            setMerging(null);
+            settled(merging, 'Merged', { text: m.text, undo: () => onUndoMerge(m.id) });
             onLinked();
           }}
         />

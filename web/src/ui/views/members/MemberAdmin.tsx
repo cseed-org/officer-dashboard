@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors, type ResponseOf } from '../../../lib/api/client';
-import type { AttendanceKept, CurrentUser, ErasedVisit, LinkedAccount, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../../lib/contracts';
+import type { AttendanceKept, CurrentUser, LinkedAccount, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../../lib/contracts';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -16,6 +16,8 @@ import { describe, Field } from '../../components/kit';
 import { RowMenu, type MenuItem } from '../../components/people';
 import { PersonFacts, PersonSection } from '../../components/PersonDrawer';
 import { isOff, leftOffLine, undoAccountsLine, type Restored } from './accountsOff';
+import { counted, ErasedVisits, KEPT_WHY } from './DeletePreview';
+import { MarkEndsUndo, undoOfMark } from './MergeWith';
 
 export interface AdminTarget {
   member: Member;
@@ -153,6 +155,7 @@ type Asking =
   | { action: 'remove'; who: Subject & { member: Member } }
   | { action: 'undo'; who: Subject & { member: Member }; again: string; accounts: MemberAccount[] }
   | { action: 'delete'; who: Subject }
+  | { action: 'mark'; who: Subject; marked: boolean; until: string }
   | { action: 'alum'; who: Subject };
 
 export function useMemberAdmin(
@@ -193,11 +196,16 @@ export function useMemberAdmin(
     }
   }
 
-  async function mark(id: string, marked: boolean) {
+  /** `sure`: they read that it ends the undo of a merge. */
+  async function mark(who: Subject, marked: boolean, sure = false) {
     if (busy) return;
     setBusy(true);
+    const { id } = who;
     const params = { id };
     try {
+      const until = sure ? '' : await undoOfMark(id);
+      setAsking(until ? { action: 'mark', who, marked, until } : null);
+      if (until) return;
       const r = await confirmed<{ potentialAlum: MemberAlum | null }>(
         id,
         () => (marked ? api('memberAlumClear', { params }) : api('memberAlumMark', { params, body: {} })),
@@ -216,7 +224,7 @@ export function useMemberAdmin(
     const who = { ...subjectOf(member), member };
     const again = removal?.registeredAgainOn;
     return [
-      ...(isAdmin ? [{ label: alum ? 'Clear potential alum' : 'Mark as potential alum', onSelect: () => void mark(who.id, alum) }] : []),
+      ...(isAdmin ? [{ label: alum ? 'Clear potential alum' : 'Mark as potential alum', onSelect: () => void mark(who, alum) }] : []),
       ...(canEdit
         ? [
             ...(removal
@@ -273,6 +281,8 @@ export function useMemberAdmin(
     );
   } else if (asking?.action === 'undo') {
     dialog = <UndoDialog who={asking.who} again={asking.again} accounts={asking.accounts} onClose={close} onUnsure={on.onChanged} onDone={(r) => finish({ text: `${asking.who.name} is a member again, with the details from their new registration. ${leftOffLine(r.accountsLeftOff)}`.trim() })} />;
+  } else if (asking?.action === 'mark') {
+    dialog = <MarkEndsUndo name={asking.who.name} until={asking.until} busy={busy} onClose={close} onSure={() => void mark(asking.who, asking.marked, true)} />;
   } else if (asking?.action === 'alum') {
     dialog = (
       <AlumDialog
@@ -301,23 +311,6 @@ export function useMemberAdmin(
 
   return { enabled: canEdit || isAdmin, items, pastItems, notice, dialog };
 }
-
-/** Why Delete leaves a past event row that may be somebody else's. */
-const KEPT_WHY: Record<AttendanceKept['reason'], string> = {
-  in_use: 'someone else has that email now.',
-  earlier_removal: 'another removed member has that email. If that is the same person, delete that one too.',
-  other_name: 'another person’s name is on that email.',
-  unanswered: 'a guest with the same name, and nobody has said if it is them.',
-  same_name: 'their name, under an email the dashboard doesn’t know is theirs.',
-  audit_log: 'their name, in an entry about someone else.',
-};
-/** What to do first when it is theirs after all. */
-const KEPT_DO: Partial<Record<AttendanceKept['reason'], string>> = {
-  unanswered: " If it is, cancel and answer “It's them” under Needs review first.",
-  same_name: ' If it is, cancel and put that email on their record first.',
-};
-const counted = (k: AttendanceKept, what = '') => (k.reason === 'audit_log' ? `${k.rows} audit log ${k.rows === 1 ? 'entry' : 'entries'}` : `${k.rows} ${what}${k.rows === 1 ? 'row' : 'rows'}`);
-const VISIT_KIND: Record<ErasedVisit['kind'], string> = { guest: '', survey: 'Survey answer', host: 'Host on Luma', file: 'In a file that waits for an answer' };
 
 /** Something a dialog reads when it opens, and again when asked to. */
 interface Read<T> {
@@ -353,53 +346,6 @@ function ReadFailures({ reads, busy }: { reads: Read<unknown>[]; busy: boolean }
         Try again
       </button>
     </div>
-  );
-}
-
-/** The list an officer checks first: a row can be filed under the wrong person, and Delete is for good. */
-function ErasedVisits({ list: { state, error }, past }: { list: ReturnType<typeof useErased>; past: boolean }) {
-  if (error) return null;
-  if (!state) return <p role="status">Looking up their past events…</p>;
-  const { erased, kept } = state;
-  return (
-    <section class="members-erased" aria-labelledby="member-erased-head" data-erased-visits>
-      <h3 id="member-erased-head">Erased from past events ({erased.length})</h3>
-      {erased.length ? (
-        <>
-          <p class="muted small">Check the names. If a row is someone else’s, cancel, take that email off this member’s record, then come back.</p>
-          <ul tabIndex={0} aria-labelledby="member-erased-head">
-            {erased.map((v, i) => (
-              <li key={i}>
-                <span>
-                  <strong>{v.eventName || 'Unnamed event'}</strong>
-                  <span class="muted small"> {[v.startsAt && fmtDate(v.startsAt), VISIT_KIND[v.kind]].filter(Boolean).join(' · ')}</span>
-                </span>
-                <span class="small">
-                  {[v.names.join(', ') || 'No name', v.emails.join(', ')].filter(Boolean).join(' · ')}
-                  {v.otherName && <span class="badge badge--attention">Different name</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p class="muted small">No past events are listed under their name or email.</p>
-      )}
-      {kept.length > 0 && (
-        <>
-          <h3>Left as they are</h3>
-          <ul class="members-kept">
-            {kept.map((k) => (
-              <li key={`${k.email} ${k.reason}`} class="small">
-                {k.names.join(', ') || 'No name'} · {k.email || 'No email'} ({counted(k)}): {KEPT_WHY[k.reason]}
-                {KEPT_DO[k.reason]}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {past && <p class="muted small members-unknown">Their name and emails are already erased here, so a guest, survey answer, host, waiting file or audit log entry that isn’t filed under them can’t be found or listed.</p>}
-    </section>
   );
 }
 
@@ -704,7 +650,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
             </button>
           }
         >
-          <p class="notice notice--attention">This can’t be undone.{who.member && ' To keep 30 days to change your mind, use Remove instead.'}</p>
+          <p class="notice notice--attention">This can’t be undone.{who.member && !visits.state?.merged.length && ' To keep 30 days to change your mind, use Remove instead.'}</p>
           {again && (
             <label class="members-again">
               <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />

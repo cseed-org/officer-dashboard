@@ -3,7 +3,7 @@ import { PERSON_MARK } from "../../components/PersonDrawer";
 import type { CurrentUser } from "../../../lib/contracts";
 import { navigate, useSearch } from "../../../lib/nav";
 import { recordAt } from "../../../lib/records";
-import { MemberProfile } from "./MemberProfile";
+import { MemberProfile, type Notice } from "./MemberProfile";
 import { EMPTY, type ListState, MemberDirectory } from "./MemberDirectory";
 
 /** `/members` is the directory with its quick drawer (`?person=`); `/members/<id>` is that person's profile. */
@@ -13,7 +13,7 @@ export default function MembersView({ me }: { me: CurrentUser }) {
   const [list, setList] = useState<ListState>({ filters: EMPTY, offset: 0 });
   /** The member whose Manage tab the profile's "Edit details" opens. */
   const [managing, setManaging] = useState<string | null>(null);
-  const linked = useRef("");
+  const linked = useRef<Notice | null>(null);
   const at = recordAt(location.pathname);
   if (at?.route.list === "/members")
     return (

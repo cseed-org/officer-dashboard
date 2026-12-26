@@ -72,8 +72,8 @@ func TestCIRunsEveryDevBuildTest(t *testing.T) {
 			t.Errorf("-run in ci.yml: no test starts with %s", prefix)
 		}
 	}
-	// TestCalendarCopyLiveCheckAgainstFake covers orgcal_copy_check.go; server.go has only comments.
-	if want := []string{"dev_selection_test.go", "orgcal_copy_check.go", "route_inventory_test.go", "route_need_test.go", "server.go"}; !slices.Equal(shared, want) {
+	// TestMergingIsSwitchedOff covers member_merging.go, TestCalendarCopyLiveCheckAgainstFake orgcal_copy_check.go; server.go has only comments.
+	if want := []string{"dev_selection_test.go", "member_merging.go", "member_merging_test.go", "orgcal_copy_check.go", "route_inventory_test.go", "route_need_test.go", "server.go"}; !slices.Equal(shared, want) {
 		t.Errorf("files of both builds that mention DevBuild or /auth/dev: %v, want %v. Select a test that covers a new one, then list it here", shared, want)
 	}
 }

@@ -221,7 +221,7 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		}
 	}
 	if out.Merging = c.mayMerge() && out.Kind == personMember; out.Merging {
-		if out.Merge, err = c.memberMergeState(ctx, q, p.ID); err != nil {
+		if out.Merge, err = c.memberMergeState(ctx, q, p.ID, out.PotentialAlum != nil); err != nil {
 			return nil, err
 		}
 	}

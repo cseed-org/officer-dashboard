@@ -37,6 +37,6 @@
   "web/src/ui/views/design/DesignView.tsx": 511,
   "web/src/ui/views/events/EventEditor.tsx": 521,
   "web/src/ui/views/finance/RequestDetail.tsx": 727,
-  "web/src/ui/views/members/MemberAdmin.tsx": 721,
+  "web/src/ui/views/members/MemberAdmin.tsx": 667,
   "web/src/ui/widgets/grid/WidgetGrid.tsx": 462
 }

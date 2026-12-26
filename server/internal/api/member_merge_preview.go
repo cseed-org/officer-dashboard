@@ -484,10 +484,12 @@ type memberMergeDTO struct {
 	By        *string `json:"by"`
 	At        string  `json:"at"`
 	UndoUntil string  `json:"undoUntil"`
+	// AlumMark: marking or clearing the member as a potential alum now ends the undo. Only for Admin.
+	AlumMark bool `json:"alumMark"`
 }
 
 // memberMergeState is the merge that this member is in now. A member is in one at a time.
-func (c *Ctx) memberMergeState(ctx context.Context, q *store.Queries, id string) (*memberMergeDTO, error) {
+func (c *Ctx) memberMergeState(ctx context.Context, q *store.Queries, id string, marked bool) (*memberMergeDTO, error) {
 	all, err := q.MemberMerges(ctx)
 	if err != nil {
 		return nil, err
@@ -508,6 +510,12 @@ func (c *Ctx) memberMergeState(ctx context.Context, q *store.Queries, id string)
 		return nil, err
 	}
 	out := &memberMergeDTO{State: m.State, Stuck: m.Problem != nil, OtherID: other, OtherName: memberName(record), At: isoMs(m.StartedAt), UndoUntil: isoMs(m.UndoUntil)}
+	if m.Moved != nil && c.has(auth.Admin) {
+		// The way back to what was there before the merge leaves the undo possible.
+		alum := m.Moved.Sections["alum"]
+		was, changed := alum.Original[m.KeptID]
+		out.AlumMark = changed && marked == (string(was) != "null")
+	}
 	out.By, err = userName(ctx, q, m.StartedBy)
 	return out, err
 }

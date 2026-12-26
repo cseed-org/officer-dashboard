@@ -1,0 +1,50 @@
+@layer components {
+/* Merging two members: which value of each detail stays, then the member as they will be. */
+.merge-body {display:grid;gap:20px;padding-bottom:16px;}
+.merge-body h3 {margin:0 0 4px;font-size:var(--fs-14);}
+.merge-body :is(p,ul,dl) {margin:0;}
+.merge-body > .btn {justify-self:start;align-self:start;}
+.merge-body .choice {padding:12px;}
+.merge-body .choice-row {margin-top:8px;}
+.merge-body .choice-sub {overflow-wrap:anywhere;}
+.merge-table {width:100%;margin-top:8px;border-collapse:collapse;table-layout:fixed;font-size:var(--fs-13);}
+.merge-table th {padding:6px 8px;text-align:left;vertical-align:top;font-weight:500;}
+.merge-table thead th {font-size:var(--fs-12);color:var(--muted);border-bottom:1px solid var(--line);}
+.merge-table thead th strong {display:block;color:var(--text);}
+.merge-table thead th:first-child {width:100px;padding-left:0;}
+.merge-table tbody th {padding-left:0;padding-top:9px;color:var(--muted);}
+.merge-table tbody tr {border-bottom:1px solid var(--line);}
+.merge-table td {padding:3px 2px;vertical-align:top;}
+.merge-pick {display:flex;align-items:flex-start;gap:8px;min-height:32px;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer;overflow-wrap:anywhere;}
+.merge-pick > span {min-width:0;}
+.merge-pick:hover {background:var(--hover);}
+.merge-pick:has(:checked) {background:var(--sunken);font-weight:500;}
+.merge-pick:has(:focus-visible) {outline:2px solid var(--text);outline-offset:-2px;}
+.merge-pick input {appearance:none;flex:none;width:16px;height:16px;margin:2px 0 0;border:1.5px solid var(--control);border-radius:50%;background:var(--surface);cursor:inherit;outline:none;}
+.merge-pick input:checked {border-color:var(--text);background:radial-gradient(circle, var(--text) 0 3.5px, var(--surface) 4px);}
+.merge-of {display:none;font-size:var(--fs-12);font-weight:400;color:var(--muted);}
+.merge-body .merge-final {margin-top:8px;}
+.merge-final {display:grid;grid-template-columns:minmax(112px,150px) minmax(0,1fr);gap:6px 16px;font-size:var(--fs-13);}
+.merge-final dt {color:var(--muted);}
+.merge-final dd {margin:0;overflow-wrap:anywhere;}
+.merge-final dd small {color:var(--muted);font-size:var(--fs-12);}
+.merge-list {display:grid;gap:6px;padding-left:20px;}
+.merge-list li {overflow-wrap:anywhere;}
+.merge-again {display:none;font-weight:500;color:var(--text);}
+
+@media (max-width:767px) {
+  .merge-table, .merge-table tbody, .merge-table tr, .merge-table td, .merge-table tbody th {display:block;}
+  .merge-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .merge-table tbody tr {padding:8px 0;}
+  .merge-table tbody th {padding:0 0 2px;font-weight:600;color:var(--text);}
+  .merge-table td {padding:0;}
+  .merge-pick {min-height:44px;padding:8px;font-size:var(--fs-14);}
+  .merge-of {display:block;}
+  .merge-final {grid-template-columns:minmax(0,1fr);gap:0;}
+  .merge-final dd {margin-bottom:8px;}
+  /* Step 2: the note and the buttons come after everything that is to be read. */
+  .dialog-inner:has([data-merge-step="2"]) {overflow-y:auto;}
+  .dialog-inner:has([data-merge-step="2"]) .drawer-body {flex:none;overflow:visible;}
+  .merge-again {display:inline;}
+}
+}
