@@ -354,7 +354,11 @@ func (c *Ctx) mergeAnswer(err error, undo bool) error {
 		if refused.AlumMark && !c.has(auth.Admin) {
 			return conflict(mergeHidden)
 		}
-		return conflict(refused.Reason + c.mergeInTheWay(refused))
+		back, err := wayBack(refused)
+		if err != nil {
+			return err
+		}
+		return conflict(refused.Reason + c.mergeInTheWay(refused) + back)
 	case errors.As(err, &not) && undo:
 		return fail(502, "internal", "Cloudflare did not undo the merge. The records are still merged.")
 	case errors.As(err, &not):

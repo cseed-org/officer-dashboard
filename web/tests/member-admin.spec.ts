@@ -73,7 +73,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
         json: {
           officers: [], officerRows: [], items, total: items.length, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '',
           facets: { campus: ['Seattle'], grad_year: ['2028'] }, removals: showRemoved ? items.map((m) => removal(m.person_id)) : [], potentialAlums: [...alums],
-          pastRemovals: showRemoved ? past : [], unfinishedRemovals: opts.unfinished ?? 0,
+          pastRemovals: showRemoved ? past : [], unfinishedRemovals: opts.unfinished ?? 0, stuckMerges: [],
         },
       });
     }

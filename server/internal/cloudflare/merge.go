@@ -199,10 +199,8 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 	if now.Structure != s.Text {
 		return undo, nil, ErrStructureChanged
 	}
-	if ok, err := p.stillMerged(now); err != nil {
+	if err := p.stillMerged(now); err != nil {
 		return undo, nil, err
-	} else if !ok {
-		return undo, nil, ErrNotTheOriginal
 	}
 	extra, err := fitted(p.First().Extra, now.Kept)
 	if err != nil {
@@ -272,17 +270,23 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 }
 
 // stillMerged: the kept record is the registration that the merge left, and every form that has to
-// go back is the one that came.
-func (p MergePlan) stillMerged(now MergeView) (bool, error) {
+// go back is the one that came. Else it is an ErrNotTheOriginal.
+func (p MergePlan) stillMerged(now MergeView) error {
 	live, err := byKey(submissionsTable, now.Submissions)
 	if err != nil {
-		return false, err
+		return err
 	}
 	forms, err := p.forms(live, p.Last())
-	if err != nil || !forms.returning {
-		return false, err
+	if err != nil {
+		return err
 	}
-	return isKept(now.Kept, p.Last().Kept, forms.own)
+	if !forms.returning {
+		return ErrNotTheOriginal
+	}
+	if ok, err := isKept(now.Kept, p.Last().Kept, forms.own); err != nil || ok {
+		return err
+	}
+	return p.notTheOriginal(now, forms.own)
 }
 
 // fitted is a saved row with the columns that its table has now, as another row of it shows them:
@@ -410,8 +414,11 @@ func isKept(row, saved json.RawMessage, own bool) (bool, error) {
 	if !own {
 		return Holds(row, saved)
 	}
-	return sameColumns(row, saved, []string{"first_name", "last_name", "join_date"})
+	return sameColumns(row, saved, whoColumns)
 }
+
+// whoColumns say who a record is about.
+var whoColumns = []string{"first_name", "last_name", "join_date"}
 
 // formCheck says which saved forms D1 has with the same contents and the owner they should have:
 // all of them, all that go back to the extra member, and any of the kept member's own.

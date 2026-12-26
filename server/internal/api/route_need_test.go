@@ -212,6 +212,8 @@ var otherwise = map[string]map[string]int{
 	"GET /api/admin/users":                    {"all but edit_officers": 0, "only deactivate_accounts": 200},
 	"PATCH /api/admin/users/{id} " + activate: {"only edit_officers": 403, "all but edit_officers": 0, "only deactivate_accounts": 0},
 	"POST /api/admin/tokens":                  {"only audit_log_and_tokens": 403},
+	"GET /api/members/{id}/merge/found":       {"only admin": 403},
+	"POST /api/members/{id}/merge/look-again": {"only admin": 403},
 	"GET /api/finance/reports/{report}":       {"an officer": 403},
 	"POST /api/ingest/buildspace-launchpad":   {"a limited creator's token for ingest:buildspace": 403},
 	"GET /api/agent/jobs":                     {"a limited creator's token for agent:jobs": 403},
@@ -233,6 +235,7 @@ var unavailable = map[string]bool{
 	// Nor is the member directory in Cloudflare D1.
 	"PATCH /api/members/{id}": true, "GET /api/members/{id}/delete-preview": true,
 	"POST /api/members/{id}/remove": true, "POST /api/members/{id}/restore": true,
+	"POST /api/members/{id}/merge/look-again": true,
 }
 
 // prober sends requests to routes as different callers.

@@ -214,6 +214,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/members/:id/delete` | `edit_officers` | `MemberDeleteRequest` | `MemberDeletedResponse` | for a member with an officer account, also `deactivate_accounts` |
 | GET | `/api/members/:id/delete-preview` | `edit_officers` |  | `MemberDeletePreviewResponse` | agents refused |
 | POST | `/api/members/:id/merge` | `edit_officers` | `MemberMergeRequest` | `MemberMergedResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
+| GET | `/api/members/:id/merge/found` | `admin` |  | `MemberMergeFound` | browser only; also `edit_officers` |
+| POST | `/api/members/:id/merge/look-again` | `admin` |  | `MemberMergeLookResponse` | browser only; also `edit_officers`, and `deactivate_accounts` for a member with an officer account |
 | POST | `/api/members/:id/merge/preview` | `edit_officers` | `MemberMergePreviewRequest` | `MemberMergePreview` | browser only; switched off |
 | GET | `/api/members/:id/merge/undo` | `edit_officers` |  | `MemberMergeUndoPreview` | browser only; switched off |
 | POST | `/api/members/:id/merge/undo` | `edit_officers` | `MemberMergeUndoRequest` | `MemberMergeUndoneResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
@@ -799,6 +801,11 @@ dashboard can end. Nobody can remove or delete the record their own account belo
   `mismatch: "back"`, and Undo finishes it.
 - `unfinishedRemovals` in `GET /api/members` counts all of these that need a person, for `edit_officers` and
   `admin`, and the Discord message `member-removal-unfinished` goes out once a day.
+- `stuckMerges` there names the members whose merge, or its undo, waits for a person, for `admin` with
+  `edit_officers`. The Discord message `member-merge-unfinished` goes out once a day for them. While D1 isn't
+  connected, every merge that isn't settled counts. `GET /api/members/:id/merge/found` says what D1 holds and
+  what is in the way, and `POST …/merge/look-again` does at once what the dashboard does by itself every few
+  minutes. Both work while merging is switched off.
 - Before every Remove and Delete of a member D1 has, the dashboard reads D1's tables, foreign keys and
   triggers. A **linked table** is any other table with a plain foreign key to `People(person_id)`. The
   member's rows there are deleted first, in the same batch, and are in the copy like the rest. They are

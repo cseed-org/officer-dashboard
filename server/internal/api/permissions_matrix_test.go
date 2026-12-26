@@ -19,6 +19,24 @@ func TestPermissionGatedRouteMatrix(t *testing.T) {
 	// The delegate keeps the historical officer value throughout.
 	e.exec(`UPDATE users SET role='leadership' WHERE id='user-priya'`)
 	ctx := context.Background()
+	grant := func(t *testing.T, p auth.Permission) {
+		t.Helper()
+		set := func(on bool) {
+			t.Helper()
+			if err := e.db.Write(ctx, func(q *store.Queries) error {
+				return q.SetTeamPermission(ctx, "team-operations", p, on)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		set(true)
+		t.Cleanup(func() { set(false) })
+	}
+	// Routes that need a second permission; route_need_test.go checks that one alone is refused.
+	also := map[string]auth.Permission{
+		"GET /api/members/missing/merge/found":       auth.EditOfficers,
+		"POST /api/members/missing/merge/look-again": auth.EditOfficers,
+	}
 	for _, group := range []struct {
 		permission auth.Permission
 		routes     string
@@ -144,6 +162,8 @@ POST /api/admin/access-sync/restore
 		{auth.Admin, `
 PUT /api/members/missing/potential-alum
 DELETE /api/members/missing/potential-alum
+GET /api/members/missing/merge/found
+POST /api/members/missing/merge/look-again
 PUT /api/subteams/missing/permissions/admin
 DELETE /api/subteams/missing/permissions/admin
 `},
@@ -165,20 +185,14 @@ POST /api/admin/access-sync/release
 	} {
 		t.Run(string(group.permission), func(t *testing.T) {
 			if group.permission != "" {
-				set := func(grant bool) {
-					t.Helper()
-					if err := e.db.Write(ctx, func(q *store.Queries) error {
-						return q.SetTeamPermission(ctx, "team-operations", group.permission, grant)
-					}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				set(true)
-				t.Cleanup(func() { set(false) })
+				grant(t, group.permission)
 			}
 			for _, route := range strings.Split(strings.TrimSpace(group.routes), "\n") {
 				method, path, _ := strings.Cut(route, " ")
 				t.Run(route, func(t *testing.T) {
+					if also[route] != "" {
+						grant(t, also[route])
+					}
 					// Supply a JSON object on writes to reach routes that parse before looking up the resource.
 					body := any(nil)
 					if method == "POST" || method == "PATCH" || method == "PUT" {

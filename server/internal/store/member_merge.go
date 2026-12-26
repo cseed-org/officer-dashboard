@@ -190,11 +190,10 @@ func (q *Queries) AnswerMembers(ctx context.Context, id string) ([]string, error
 	 UNION SELECT r.person_id FROM about JOIN (`+recordEmails+`) r ON r.email=about.email`, id)
 }
 
-// StuckMerges counts the merges and undos a person has to look at.
-func (q *Queries) StuckMerges(ctx context.Context) (int, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM member_merges WHERE problem IS NOT NULL`).Scan(&n)
-	return n, err
+// StuckMerges are the kept members of the merges and undos a person has to look at. connected: D1 can be
+// asked. Without it nothing settles by itself, so every unsettled one counts.
+func (q *Queries) StuckMerges(ctx context.Context, connected bool) ([]string, error) {
+	return q.texts(ctx, `SELECT kept_id FROM member_merges WHERE problem IS NOT NULL OR state<>'merged' AND NOT ? ORDER BY started_at,id`, connected)
 }
 
 // MemberMergeUnsettled says whether an unsettled merge or undo is about this member, and whether it

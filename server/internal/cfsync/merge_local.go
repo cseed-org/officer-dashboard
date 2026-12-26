@@ -102,6 +102,15 @@ func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, 
 	return q.MoveBack(ctx, back)
 }
 
+// moveBackMade is that once D1 has the undo.
+func (s *Service) moveBackMade(ctx context.Context, q *store.Queries, m store.MemberMerge, now cloudflare.MergeView, actor *string) ([]store.MergeStay, error) {
+	forms, err := formsOf(now.Submissions)
+	if err != nil {
+		return nil, err
+	}
+	return moveBack(ctx, q, m, now.Kept, now.Extra, store.MergeBack{Submissions: forms, By: actor, Now: s.nowMs(), Made: true})
+}
+
 // tryBack is what the undo that is planned would do. It refuses as tryMove, and changes nothing.
 func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (out UndoOutcome, err error) {
 	forms, err := formsOf(undo.Submissions)

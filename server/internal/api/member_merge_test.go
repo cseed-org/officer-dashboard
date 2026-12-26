@@ -925,8 +925,8 @@ func TestMergeUpkeepAsksForAPerson(t *testing.T) {
 	if noted != 1 || l.auditCount("member.merge_unfinished", keptID) != 1 {
 		t.Fatal("the log doesn't say so exactly once")
 	}
-	if n, err := l.db.Read().StuckMerges(t.Context()); err != nil || n != 1 {
-		t.Fatalf("%d stuck, %v", n, err)
+	if n, err := l.db.Read().StuckMerges(t.Context(), true); err != nil || len(n) != 1 {
+		t.Fatalf("%v stuck, %v", n, err)
 	}
 	l.unsettled(false)
 }

@@ -75,15 +75,15 @@ func (s *Server) MemberUpkeep(ctx context.Context) {
 }
 
 func (s *Server) remindOfMerges(ctx context.Context) {
-	n, err := s.db.Read().StuckMerges(ctx)
+	stuck, err := s.db.Read().StuckMerges(ctx, s.d1Connected())
 	if err != nil {
 		s.log.Error("unfinished merge check failed", "error", err)
 		return
 	}
 	now := s.now()
-	if n == 0 || now.Sub(s.mergeReminder) < 24*time.Hour {
+	if len(stuck) == 0 || now.Sub(s.mergeReminder) < 24*time.Hour {
 		return
 	}
 	s.mergeReminder = now
-	s.cfg.Alerts.Alert(ctx, "member-merge-unfinished", "A merge of two member records, or its undo, isn't finished: Cloudflare has something the dashboard didn't expect, so it stopped. Both original records are kept, and neither member can be changed here until someone who looks after the dashboard has settled it.")
+	s.cfg.Alerts.Alert(ctx, "member-merge-unfinished", "A merge of two member records, or its undo, isn't finished: Cloudflare has something the dashboard didn't expect, doesn't answer, or isn't connected any more. Both original records are kept, and neither member can be changed here until an admin has settled it. Open Members to see which.")
 }

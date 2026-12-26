@@ -220,9 +220,14 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 			return nil, err
 		}
 	}
-	if out.Merging = c.mayMerge() && out.Kind == personMember; out.Merging {
+	out.Merging = c.mayMerge() && out.Kind == personMember
+	if out.Kind == personMember && c.canChangeMembers() == nil {
 		if out.Merge, err = c.memberMergeState(ctx, q, p.ID, out.PotentialAlum != nil); err != nil {
 			return nil, err
+		}
+		// Switched off, only one that somebody has to settle still matters.
+		if !out.Merging && out.Merge != nil && out.Merge.State == store.MergeMerged {
+			out.Merge = nil
 		}
 	}
 	merges, err := q.PersonMerges(ctx, p.ID)

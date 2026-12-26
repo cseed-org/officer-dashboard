@@ -2101,8 +2101,9 @@ export type MemberRemoval = z.infer<typeof MemberRemoval>;
 /** A potential alum mark: someone to keep in touch with after they leave. Only Admin sees it. */
 export const MemberAlum = z.object({markedAt:IsoDateTime,markedBy:z.string().nullable(),note:z.string().nullable()});
 export type MemberAlum = z.infer<typeof MemberAlum>;
-/** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the removals and undos that won't finish by themselves, for the people who can finish them. `potentialAlums` are person ids, empty without Admin. */
-export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(MemberId).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
+const MergePerson = z.object({id:MemberId,name:z.string()});
+/** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the removals and undos that won't finish by themselves, for the people who can finish them. `stuckMerges`: members whose merge or its undo waits for a person, only for Admin. `potentialAlums` are person ids, empty without Admin. */
+export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),stuckMerges:z.array(MergePerson).default([]),potentialAlums:z.array(MemberId).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
 /** An officer account that is only linked to a member. `paused`: Remove doesn't touch the link, Delete erases it. */
 export const LinkedAccount = z.object({id:Id,name:z.string(),email:z.string(),paused:z.boolean()});
@@ -2110,7 +2111,7 @@ export type LinkedAccount = z.infer<typeof LinkedAccount>;
 /** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. `linkedAccounts`: those that are only linked to the member and stay on, for Edit officers. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([]),linkedAccounts:z.array(LinkedAccount).default([])});
 const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
-/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: every merge route answers 409. */
+/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: these routes answer 409, and only `found` and `look-again` work. */
 export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array(z.enum(MERGE_COLUMNS)).max(MERGE_COLUMNS.length)});
 /** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
 export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
@@ -2132,6 +2133,14 @@ export type MergeStay = z.infer<typeof MergeStay>;
 export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,addresses:z.array(z.string()),stays:z.array(MergeStay),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable()}).nullable(),fingerprint:z.string()});
 export type MemberMergeUndoPreview = z.infer<typeof MemberMergeUndoPreview>;
 export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
+/** Something in the way of an unsettled merge. `name` is the email, the table, the officer or, for `other`, the reason saved at the last look, `person` the other member. */
+export const MergeThing = z.object({kind:z.enum(['address','visit','officer','alum','table','record','structure','other']),name:z.string(),person:MergePerson.nullable()});
+export type MergeThing = z.infer<typeof MergeThing>;
+/** GET /api/members/:id/merge/found: what Cloudflare holds now of a merge or undo that isn't finished, for either of the two. `answer`: only with `read` is there anything else. `stands`: where Cloudflare is; `unknown` when it is nowhere for certain. `tryAgainAt`: what was sent last may still run until then. Works while merging is switched off. */
+export const MemberMergeFound = z.object({kind:z.enum(['merge','undo']),kept:MergePerson,extra:MergePerson,at:IsoDateTime,by:z.string().nullable(),answer:z.enum(['read','unreadable','silent','not_connected']),stands:z.enum(['start','step','end','unknown']).nullable(),tryAgainAt:IsoDateTime.nullable(),inTheWay:z.array(MergeThing),needs:MergeNeeds});
+export type MemberMergeFound = z.infer<typeof MemberMergeFound>;
+/** POST /api/members/:id/merge/look-again. `done`: what was asked for is finished. `back`: it was given up, and everything is as before it. */
+export const MemberMergeLookResponse = z.object({result:z.enum(['done','back','waiting','stuck'])});
 /** POST /api/members/:id/remove. `registeredAgain`: only for a removal Cloudflare never confirmed, when they registered again since; that registration is removed too, and Undo brings back the earlier details. */
 export const MemberRemoveRequest = z.object({registeredAgain:z.boolean().optional()});
 export const MemberRemovedResponse = z.object({removal:MemberRemoval});
@@ -2237,7 +2246,7 @@ export const PersonProfile = z.object({
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
   /** This officer may merge them with another member. False while merging is switched off. */
   merging: z.boolean().default(false),
-  /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
+  /** A merge of this member that can still be undone or isn't settled, for people who may merge; while merging is switched off, only one that isn't settled. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
   merge: z.object({ state: z.enum(['merging', 'merged', 'undoing']), stuck: z.boolean(), otherId: MemberId, otherName: z.string(), by: z.string().nullable(), at: IsoDateTime, undoUntil: IsoDateTime, alumMark: z.boolean() }).nullable().default(null),
 });
 export type PersonProfile = z.infer<typeof PersonProfile>;
@@ -2652,6 +2661,8 @@ export const ENDPOINTS = {
   memberMerge: {method:'POST',path:'/api/members/:id/merge',auth: 'edit_officers',body:MemberMergeRequest,response:MemberMergedResponse},
   memberMergeUndoPreview: {method:'GET',path:'/api/members/:id/merge/undo',auth: 'edit_officers',response:MemberMergeUndoPreview},
   memberMergeUndo: {method:'POST',path:'/api/members/:id/merge/undo',auth: 'edit_officers',body:MemberMergeUndoRequest,response:MemberMergeUndoneResponse},
+  memberMergeFound: {method:'GET',path:'/api/members/:id/merge/found',auth: 'admin',response:MemberMergeFound},
+  memberMergeLookAgain: {method:'POST',path:'/api/members/:id/merge/look-again',auth: 'admin',response:MemberMergeLookResponse},
   memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},

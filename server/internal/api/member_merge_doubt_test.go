@@ -463,7 +463,7 @@ func TestMergeNeverSharesAnAddressAnew(t *testing.T) {
 func TestMergeKeepsToD1sLimits(t *testing.T) {
 	t.Parallel()
 	big := func(l *mergeLab, id, person string) {
-		l.d1.exec(`INSERT INTO Membership_submissions VALUES(?,?,?,'2026-01-01')`, id, person, `{"q":"`+strings.Repeat("x", 1_200_000)+`"}`)
+		l.d1.exec(`INSERT INTO Membership_submissions VALUES(?,?,?,'2026-01-01')`, id, person, `{"q":"`+strings.Repeat("x", 900_000)+`"}`)
 	}
 	refusedBy := func(t *testing.T, l *mergeLab, act func() error, state string) {
 		t.Helper()
@@ -487,6 +487,7 @@ func TestMergeKeepsToD1sLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 		big(l, "b2", keptID)
+		big(l, "b3", keptID)
 		refusedBy(t, l, l.undo, store.MergeMerged)
 	})
 	t.Run("an odd column since", func(t *testing.T) {
@@ -647,8 +648,8 @@ func TestMergeSaysWhenD1CantBeRead(t *testing.T) {
 			}
 			l.settle()
 		}
-		if n, err := l.db.Read().StuckMerges(t.Context()); err != nil || n != 1 || l.state() != store.MergeMerging {
-			t.Fatalf("%d stuck, %v, state %q", n, err, l.state())
+		if n, err := l.db.Read().StuckMerges(t.Context(), true); err != nil || len(n) != 1 || l.state() != store.MergeMerging {
+			t.Fatalf("%v stuck, %v, state %q", n, err, l.state())
 		}
 		// Once D1 can be read again, the upkeep finishes it by itself.
 		l.d1.refuse = ""

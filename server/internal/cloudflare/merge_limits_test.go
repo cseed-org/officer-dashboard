@@ -46,3 +46,18 @@ func TestMergeLimitsToTheByte(t *testing.T) {
 		}
 	}
 }
+
+// A merge starts only while its forms take half of what a value may, as they are sent.
+func TestMergeLeavesRoomForLaterForms(t *testing.T) {
+	for n, want := range map[int]bool{1_000_000: true, 1_000_001: false} {
+		const around = `[{"q":"\\u003c"}]`
+		form := json.RawMessage(`{"q":"<` + strings.Repeat("x", n-len(around)+1) + `"}`)
+		raw, err := json.Marshal([]json.RawMessage{form})
+		if err != nil || len(raw) != n {
+			t.Fatalf("%d bytes, want %d: %v", len(raw), n, err)
+		}
+		if got := (MergePlan{Submissions: []json.RawMessage{form}}).FormsFit(); got != want {
+			t.Errorf("%d bytes fit: %v", n, got)
+		}
+	}
+}

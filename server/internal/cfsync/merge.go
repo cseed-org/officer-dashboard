@@ -60,6 +60,9 @@ type MergeRefused struct {
 	Reason string
 	// Columns are what the merge changed and somebody has edited since, when that is why.
 	Columns []string
+	// Was is the kept record as the merge left it, when putting Columns back would make the undo
+	// possible. It holds private data.
+	Was json.RawMessage
 	// PersonID is another record that is in the way, for an officer who may see it.
 	PersonID string
 	// AlumMark: the reason tells that there is a potential alum mark, which only an admin may learn.
@@ -330,7 +333,10 @@ func (s *Service) mergeStructure(ctx context.Context) (cloudflare.Structure, err
 
 // unplanned says why there is no plan, without the error's own words.
 func unplanned(err error) error {
+	var edited *cloudflare.EditedError
 	switch {
+	case errors.As(err, &edited):
+		return &MergeRefused{Reason: "The kept record was edited since the merge, so the dashboard can't be sure that it is still the same person.", Columns: edited.Columns}
 	case errors.Is(err, cloudflare.ErrStructureChanged):
 		return refuse("The membership database's structure has changed. Nothing was changed.")
 	case errors.Is(err, cloudflare.ErrNotTheOriginal):
@@ -378,6 +384,9 @@ func (s *Service) planMerge(ctx context.Context, r MergeRequest) (cloudflare.Mer
 	if plan.Held, err = s.held(ctx, plan); err != nil {
 		return none, err
 	}
+	if !plan.FormsFit() {
+		return none, refuse("The sign-up forms of these two are so large together that a few more could make the undo impossible, so the dashboard doesn't merge them.")
+	}
 	return plan, s.feasible(ctx, plan)
 }
 
@@ -410,10 +419,15 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 	}
 	undo, conflicts, err := m.Plan.PlanUndo(now, structure)
 	if err != nil {
-		return none, unplanned(err)
+		err = unplanned(err)
+	} else if len(conflicts) > 0 {
+		err = &MergeRefused{Reason: "Details that the merge changed were edited since. Undo never overwrites that.", Columns: conflicts}
 	}
-	if len(conflicts) > 0 {
-		return none, &MergeRefused{Reason: "Details that the merge changed were edited since. Undo never overwrites that.", Columns: conflicts}
+	if err != nil {
+		if r, ok := errors.AsType[*MergeRefused](err); ok && len(r.Columns) > 0 && !slices.Contains(r.Columns, "join_date") {
+			r.Was = m.Plan.Last().Kept
+		}
+		return none, err
 	}
 	column, gone, err := s.Client.GoneParent(ctx, cloudflare.MemberRecord{Person: m.Plan.First().Extra, Self: m.Plan.Self})
 	if err != nil {
@@ -486,10 +500,7 @@ func (s *Service) held(ctx context.Context, plan cloudflare.MergePlan) ([]cloudf
 // first attempt, when D1 is where the plan starts. Otherwise it finishes what D1 has begun, or takes
 // it back when D1 won't have the rest. One that was never sent is dropped, whatever D1 holds.
 func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *string, begin bool) error {
-	plan := m.Plan
-	if m.Undo != nil {
-		plan = *m.Undo
-	}
+	plan := planOf(m)
 	end := len(plan.States) - 1
 	towards := []int{end, 0}
 	if begin {
@@ -582,11 +593,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 		var err error
 		if done == undo { // both records are there again, or still
 			if undo {
-				forms, err := formsOf(now.Submissions)
-				if err != nil {
-					return err
-				}
-				stays, err := moveBack(ctx, q, m, now.Kept, now.Extra, store.MergeBack{Submissions: forms, By: actor, Now: s.nowMs(), Made: true})
+				stays, err := s.moveBackMade(ctx, q, m, now, actor)
 				if err != nil {
 					return err
 				}
