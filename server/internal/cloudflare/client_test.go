@@ -165,7 +165,6 @@ func TestMemberRecordCompareAndWith(t *testing.T) {
 	}
 }
 
-// What a trigger that only counts may look like. Everything else is refused, and anything odd.
 func TestMajors(t *testing.T) {
 	for text, want := range map[string][]string{
 		"":            nil,
@@ -181,6 +180,7 @@ func TestMajors(t *testing.T) {
 	}
 }
 
+// What a trigger that only counts may look like. Everything else is refused, and anything odd.
 func TestCountsOnly(t *testing.T) {
 	for _, tc := range []struct {
 		text string
