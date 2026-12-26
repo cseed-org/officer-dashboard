@@ -400,16 +400,28 @@ test('a merge that stopped half way: what was found, what is in the way, and loo
   const vera = { id: 'vera', name: 'Vera Lane' };
   await page.route('**/merge/found', (r) => r.fulfill({ json: MemberMergeFound.parse({
     ...found, stands: 'end',
-    inTheWay: [{ kind: 'address', name: `sampleton-${s}@uw.example`, person: vera }, { kind: 'officer', name: 'Vera Lane', person: null }, { kind: 'visit', name: `sampleton-${s}@uw.example`, person: vera }, { kind: 'other', name: 'The structure of a table was not as before.', person: null }],
+    inTheWay: [{ kind: 'address', name: `sampleton-${s}@uw.example`, person: vera }, { kind: 'officer', name: 'Ro Sample', person: vera }, { kind: 'visit', name: `sampleton-${s}@uw.example`, person: vera }],
   }) }));
   await open.click();
   await expect(dialog).toContainText('Settle what is in the way, then look again');
-  await expect(dialog.getByRole('listitem').first()).toContainText('is Vera Lane’s too');
+  await expect(dialog.getByRole('listitem').first()).toContainText('Take it off Vera Lane’s record, not off these two.');
   for (const theme of THEMES) {
     await inTheme(page, theme);
     await shot(dialog.locator('.dialog-inner'), info, `stuck-way-${theme}`);
   }
   expect(await overflow(page)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.unroute('**/merge/found');
+
+  // The structure changed when Cloudflare was half way, and changed back. The reason is worded as cfsync/merge.go saves it.
+  await page.route('**/merge/found', async (r) => {
+    const real = MemberMergeFound.parse(await (await r.fetch()).json());
+    await r.fulfill({ json: { ...real, stands: 'step', inTheWay: [{ kind: 'other', name: 'the structure of the membership database was changed', person: null }] } });
+  });
+  await open.click();
+  await expect(dialog).toContainText('Nothing is in the way that the dashboard can name. Look again. If it stays, the last look said: the structure of the membership database was changed.');
+  await expect(dialog.getByRole('listitem')).toHaveCount(0);
+  await shot(dialog.locator('.dialog-inner'), info, 'stuck-other');
   await dialog.getByRole('button', { name: 'Close' }).click();
   await page.unroute('**/merge/found');
 

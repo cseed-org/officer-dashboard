@@ -19,30 +19,31 @@ function standing(f: MemberMergeFound, what: string): string {
   if (f.answer === 'silent') return 'Cloudflare doesn’t answer now. Try again in a few minutes. The dashboard keeps trying by itself too.';
   if (f.stands === 'unknown') return 'Cloudflare holds something that isn’t from before, during or after it, so the dashboard can’t settle it. Someone with access to the databases has to compare them, with the steps below. Then look again.';
   if (f.tryAgainAt) return `What the dashboard sent last can still run until ${fmtTime(f.tryAgainAt)}. Look again after that.`;
+  const last = f.inTheWay.find((t) => t.kind === 'other');
+  if (last) return `Nothing is in the way that the dashboard can name. Look again. If it stays, the last look said: ${last.name}.`;
   if (f.inTheWay.length) return `${f.stands === 'end' ? `Cloudflare has finished ${what}, but here it would change something that isn’t only about these two` : `Cloudflare stopped part of the way through ${what}, and can’t go on or back`}. Settle what is in the way, then look again.`;
   if (f.stands === 'start') return `Cloudflare holds everything as it was before ${what}. Look again to close it. Nothing will have changed.`;
   return f.stands === 'end' ? `Cloudflare has finished ${what}. Look again to finish it here too.` : `Cloudflare stopped part of the way through ${what}. Look again to go on, or back if that isn’t possible.`;
 }
 
+/** Never says to change one of the two: both are locked, and another change would make it worse. */
 function thingLine({ kind, name, person }: MergeThing) {
   const who = person?.name;
   switch (kind) {
     case 'address':
-      return who ? `The email ${name} is ${who}’s too. Take it off one of the records.` : `Somebody else has the email ${name} too. Take it off one of the records.`;
+      return who
+        ? `The email ${name} is ${who}’s too. Take it off ${who}’s record, not off these two. If it isn’t on that record, it was confirmed for them from an event: see the steps below.`
+        : `Somebody else has a claim on the email ${name}. See the steps below.`;
     case 'visit':
-      return `A visit with the email ${name} is ${who ?? 'somebody else'}’s. Take the email off one of the records.`;
+      return `An event visit with the email ${name}${who ? ` is ${who}’s` : ' is somebody else’s'}, and would change hands. See the steps below.`;
     case 'officer':
-      return `The officer account of ${name} would belong to another member${who ? ` than ${who}` : ''}, or to none. Check the account’s emails.`;
+      return `Whose officer account this is would change: ${name}.${who ? ` ${who} is involved too.` : ''} Check the account’s emails, or see the steps below.`;
     case 'alum':
-      return `The potential alum mark${who ? ` of ${who}` : ''} was changed since the merge.`;
-    case 'table':
-      return `The table “${name}” in the member database has rows of the extra record. They have to go to the other record there.`;
-    case 'record':
-      return `The record of ${who ?? 'another member'} points at the extra one. That has to change in the member database.`;
+      return 'The potential alum mark was changed since the merge. See the steps below.';
     case 'structure':
-      return 'The structure of the member database was changed since. Whoever runs the membership site has to change it back.';
-    case 'other':
-      return `Something else. The last look said: ${name}`;
+      return 'The structure of the member database was changed. Whoever runs the membership site has to change it back.';
+    case 'other': // said above
+      return null;
   }
 }
 
@@ -83,7 +84,7 @@ export function MergeFound({ id, onClose, onSettled }: { id: string; onClose: ()
             <>
               <p>{f.kept.name} (ID {f.kept.id}) stays, and {f.extra.name} (ID {f.extra.id}) is the extra record.</p>
               <p>{standing(f, what)}</p>
-              {f.inTheWay.length > 0 && (
+              {f.inTheWay.some((t) => t.kind !== 'other') && (
                 <section aria-labelledby="found-way">
                   <h3 id="found-way">What is in the way</h3>
                   <ul class="merge-list">{f.inTheWay.map((t, i) => <li key={i}>{thingLine(t)}</li>)}</ul>
