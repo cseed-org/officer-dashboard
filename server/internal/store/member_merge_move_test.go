@@ -47,6 +47,10 @@ func newMoveLab(t *testing.T) *moveLab {
 	return l
 }
 
+func (l *moveLab) officer(id string) {
+	l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,email) VALUES(?1,?1,?1,'officer',0,1,?1||'@desk.example')`, id)
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func (l *moveLab) try() (out MergeLocal, err error) {
@@ -354,4 +358,33 @@ func TestMergeRefusesWhatIsSomebodyElses(t *testing.T) {
 	l.exec(`INSERT INTO member_emails VALUES('ida@mail.example','m-third',NULL,1)`)
 	l.attach("ev-1", guest("ida@mail.example", "Ida Moss", "g-1", 0))
 	l.moved()
+}
+
+// Once D1 has the merge, an address that a third record has too is whose D1's records say, at the
+// same rank as the extra record had it and at a lower one. What only the dashboard decides isn't.
+func TestMergeAcceptsWhatD1Made(t *testing.T) {
+	t.Parallel()
+	for _, slot := range []string{"cs", "personal"} {
+		l := newMoveLab(t)
+		cs, personal := map[string]string{"cs": "vale@cs.example"}[slot], map[string]string{"personal": "vale@cs.example"}[slot]
+		l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", cs, personal, "2026-12-01")
+		l.officer("u-new")
+		l.exec(`UPDATE users SET personal_email='vale@cs.example' WHERE id='u-new'`)
+		l.exec(`INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g','ev-1','vale@cs.example','m-extra','email')`)
+		l.refused(slot)
+		l.move.Made = true
+		l.write(func(q *Queries) error { _, err := q.MoveMerged(l.ctx, l.move); return err })
+		l.want(slot, []string{"m-new"}, `SELECT person_id FROM member_email WHERE email='vale@cs.example'`)
+		l.want(slot+": the account", []string{"m-new"}, `SELECT person_id FROM officer_member WHERE user_id='u-new'`)
+		l.want(slot+": the merge", []string{"m-kept", "m-new", "m-third"}, `SELECT person_id FROM members_mirror ORDER BY 1`)
+	}
+	for why, with := range map[string]string{
+		"a confirmed address":          `INSERT INTO member_emails VALUES('shared@home.example','m-third',NULL,1)`,
+		"a visit under another member": `INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g','ev-1','shared@home.example','m-third','alias')`,
+	} {
+		l := newMoveLab(t)
+		l.exec(with)
+		l.move.Made = true
+		l.refused(why)
+	}
 }

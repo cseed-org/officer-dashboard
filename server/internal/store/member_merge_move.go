@@ -30,6 +30,8 @@ type MergeMove struct {
 	WasKept, WasExtra, Kept cloudflare.Person
 	// Submissions are all the kept member has now.
 	Submissions []cloudflare.Submission
+	// Made: D1 has the merge already, so an address of a third member's record is whose D1 says.
+	Made bool
 }
 
 func (m MergeMove) both() string { return jsonList([]string{m.WasKept.ID, m.WasExtra.ID}) }

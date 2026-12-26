@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // What a member merge compares: the rows about the two members, and whose things are.
@@ -110,6 +111,41 @@ func (q *Queries) mergeOwners(ctx context.Context, both string) (o mergeOwned, e
 	return o, err
 }
 
+// dropDecided takes out of both what D1's records decide by themselves, once D1 has the merge or its
+// undo: an address on a third member's record that is another member's now, or nobody's because two
+// have it, and the officer accounts and visits under it. The next sync would do the same. An address
+// that somebody has only because it is confirmed for them isn't decided there.
+func (q *Queries) dropDecided(ctx context.Context, both string, was, is mergeOwned) error {
+	changed := []string{}
+	for _, o := range []mergeOwned{was, is} {
+		for e := range o.emails {
+			if was.emails[e] != is.emails[e] {
+				changed = append(changed, e)
+			}
+		}
+	}
+	decided, err := q.texts(ctx, `SELECT DISTINCT value FROM json_each(?1) WHERE value NOT IN (SELECT email FROM member_email WHERE via = 'alias') AND value IN (
+	 SELECT lower(trim(e.value, char(9,10,13,32))) FROM members_mirror m, json_each(json_array(m.uw_email, json_extract(m.record_json, '$.cs_email'), json_extract(m.record_json, '$.personal_email'))) e
+	 WHERE e.value IS NOT NULL AND m.person_id NOT IN (SELECT value FROM json_each(?2)))`, jsonList(changed), both)
+	if err != nil {
+		return err
+	}
+	accounts, err := q.texts(ctx, `SELECT user_id FROM officer_address WHERE email IN (SELECT value FROM json_each(?))`, jsonList(decided))
+	if err != nil {
+		return err
+	}
+	for _, o := range []mergeOwned{was, is} {
+		maps.DeleteFunc(o.emails, func(e, _ string) bool { return slices.Contains(decided, e) })
+		maps.DeleteFunc(o.officers, func(id, _ string) bool { return slices.Contains(accounts, id) })
+		maps.DeleteFunc(o.paused, func(id, _ string) bool { return slices.Contains(accounts, id) })
+		maps.DeleteFunc(o.visits, func(key, _ string) bool {
+			_, email, _ := strings.Cut(key, "/")
+			return slices.Contains(decided, email)
+		})
+	}
+	return nil
+}
+
 // checkOwners compares that with before the move. What was either member's has to be the kept one's,
 // and nothing else may change, except that the kept member gets what was nobody's because both
 // records had it.
@@ -117,6 +153,11 @@ func (q *Queries) checkOwners(ctx context.Context, m MergeMove, was mergeOwned) 
 	is, err := q.mergeOwners(ctx, m.both())
 	if err != nil {
 		return err
+	}
+	if m.Made {
+		if err := q.dropDecided(ctx, m.both(), was, is); err != nil {
+			return err
+		}
 	}
 	kept := func(id string) string {
 		if id == m.WasExtra.ID {
