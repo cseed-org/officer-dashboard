@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { CsvImportResponse, EventHold, EventHoldDecision, MatchReview } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
-import { useApi } from '../../lib/api/useApi';
+import { useApi, useLastData } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { type Question, useAsk } from './ask';
-import { AnswerLive, AnswerSaid, DuplicateMembers, type Said, useDuplicates } from './DuplicateMembers';
-import { focusNext } from './panel';
+import { AnswerLive, AnswerSaid, DuplicateMembers, focusReview, type Said, useDuplicates } from './DuplicateMembers';
+import { OfficerConflicts, PausedLinks } from './OfficerLinkReviews';
+import { focusNext, nowhere } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
 import './people-reviews.css';
 
@@ -190,10 +191,14 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
 
 /**
  * Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. The
- * possible duplicates load by themselves: when one of the two fails, the other still shows.
+ * possible duplicates and the officers' links load by themselves: when one fails, the others still
+ * show. `onLinks`: an officer was linked or unlinked, so the lines of the directory change.
  */
-export function NeedsReview({ version = 0 }: { version?: number }) {
+export function NeedsReview({ version = 0, onLinks }: { version?: number; onLinks: () => void }) {
+  const me = useMe();
   const state = useApi('peopleReviews');
+  const links = useApi('officerLinksList', {}, null, me.status === 'ready' && can(me.user, 'edit_officers'));
+  const { conflicts, paused } = useLastData(links) ?? { conflicts: [], paused: [] };
   const [said, setSaid] = useState<Said | null>(null);
   /** Each message is a new one, also when it says the same about two other people. */
   const number = useRef(0);
@@ -209,18 +214,26 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
     seen.current = version;
     state.reload();
     duplicates.reload();
+    links.reload();
   }, [version]);
+  /** The button of a paused link went with its row: back to the heading once the list is read again. */
+  const settled = useRef(false);
+  useEffect(() => {
+    if (settled.current && nowhere()) focusReview();
+    settled.current = false;
+  }, [links.data]);
   // The last answer empties the list; what it did still shows.
   const message = said && <AnswerSaid key={number.current} said={said} onDone={saidDone} />;
   const failed = (
     <>
       {state.status === 'error' && <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load the questions about guests and events" />}
       {duplicates.error !== null && <ErrorState error={duplicates.error} onRetry={duplicates.reload} title="Couldn't load the possible duplicates" />}
+      {links.status === 'error' && <ErrorState error={links.error} onRetry={links.reload} title="Couldn't load the links between officers and members" />}
     </>
   );
   const { matches, holds } = state.data ?? { matches: [], holds: [] };
   const pairs = duplicates.data;
-  const count = matches.length + holds.length + (pairs?.total ?? 0);
+  const count = matches.length + holds.length + conflicts.length + paused.length + (pairs?.total ?? 0);
   // Undo comes right after the button that gets the focus, or after the heading when that does.
   const inList = Boolean(said?.undo && duplicates.next);
   const changed = (text: string) => {
@@ -237,7 +250,22 @@ export function NeedsReview({ version = 0 }: { version?: number }) {
         </h2>
         {!inList && message}
         {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
-          <DuplicateMembers duplicates={duplicates} message={inList && message} />
+          <DuplicateMembers duplicates={duplicates} message={inList && message} onLinked={onLinks} />
+        )}
+        {conflicts.length > 0 && <OfficerConflicts items={conflicts} />}
+        {paused.length > 0 && (
+          <PausedLinks
+            items={paused}
+            onStale={() => {
+              settled.current = true;
+              onLinks();
+            }}
+            onDone={(text) => {
+              settled.current = true;
+              say({ text });
+              onLinks();
+            }}
+          />
         )}
         {holds.length > 0 && (
           <div class="guest-review-section">

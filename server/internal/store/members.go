@@ -22,6 +22,8 @@ type MemberFilter struct {
 	CurrentOfficerIDs []string
 	// Removed asks for the members removed in the last 30 days instead (RemovedMembers).
 	Removed bool
+	// MembersOnly leaves out the rows of officers who are no member.
+	MembersOnly bool
 }
 
 func memberWhere(f MemberFilter) (string, []any) {

@@ -974,6 +974,23 @@ const unlinkThem = {userId:'user-priya',revision:linkedOfficer.json.revision};
 await call('officerUnlink',{who:officer,body:unlinkThem,expect:403});
 await call('officerUnlink',{who:directorA,body:unlinkThem});
 await call('officerUnlink',{who:directorA,body:unlinkThem,expect:409});
+// The officer and a member with one name are a pair too, and a paused link waits for a decision.
+const [priyaFirst, priyaLast] = db.prepare("SELECT name FROM users WHERE id='user-priya'").get().name.split(' ');
+db.prepare('UPDATE members_mirror SET first_name=?,last_name=?,record_json=? WHERE person_id=?').run(priyaFirst,priyaLast,JSON.stringify({...secondAda,first_name:priyaFirst,last_name:priyaLast}),secondAda.person_id);
+const mixed = (await call('duplicatesList',{who:officer})).json.items.find((i) => i.people.some((p) => p.kind === 'officer'));
+must(mixed?.people[0].id === 'user-priya' && mixed.people[1].kind === 'member', 'an officer and a member with one name are listed', mixed);
+const mixedApart = {kind:'officer_member',personIds:mixed.people.map((p) => p.id),fingerprint:mixed.fingerprint};
+await call('duplicateDismiss',{who:officer,body:mixedApart,expect:403});
+await call('duplicateDismiss',{who:directorA,body:{...mixedApart,kind:'members'},expect:409});
+await call('duplicateDismissUndo',{who:directorA,body:(await call('duplicateDismiss',{who:directorA,body:mixedApart})).json});
+await call('officerLinksList',{who:officer,expect:403});
+must((await call('officerLinksList',{who:directorA})).json.paused.length === 0, 'no link waits');
+const twoSides = await call('officerLinkPreview',{who:directorA,query:toLink});
+await call('officerLink',{who:directorA,body:{...toLink,fingerprint:twoSides.json.fingerprint}});
+db.prepare("UPDATE officer_links SET paused='returned',paused_at=?").run(Date.now());
+const pausedLinks = (await call('officerLinksList',{who:directorA})).json.paused;
+must(pausedLinks.length === 1 && pausedLinks[0].link.paused === 'returned', 'a paused link waits', pausedLinks);
+await call('officerUnlink',{who:directorA,body:{userId:'user-priya',revision:pausedLinks[0].link.revision}});
 db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_id);
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
