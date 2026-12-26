@@ -110,6 +110,131 @@ var mirrorTables = []string{
 	`SELECT * FROM cloudflare_sync_state ORDER BY kind`,
 }
 
+// syncPair is two databases that get the same made-up syncs.
+type syncPair struct {
+	t                 *testing.T
+	rnd               *rand.Rand
+	envs              [2]*peopleEnv
+	people            []cloudflare.Person
+	forms             []cloudflare.Submission
+	failed, unchanged int
+}
+
+func (s *syncPair) run(fn func(q *Queries) error) {
+	s.t.Helper()
+	for _, e := range s.envs {
+		e.write(fn)
+	}
+}
+
+func (s *syncPair) member(i int) cloudflare.Person {
+	uw, about := fmt.Sprintf("net%d@uw.edu", i), fmt.Sprintf(`{"why":"<b>&%d\u2028"}`, s.rnd.IntN(2))
+	p := cloudflare.Person{ID: fmt.Sprint("m-", i), FirstName: fmt.Sprint("Zoë", s.rnd.IntN(3)), LastName: "O'Last", UWEmail: &uw, Demographics: &about,
+		JoinDate: fmt.Sprintf("2026-01-0%d", 1+s.rnd.IntN(4)/3), HasBeenOfficer: s.rnd.IntN(8) / 7}
+	for _, field := range []**string{&p.Major, &p.GradYear, &p.Campus, &p.PersonalEmail} {
+		if v := []string{"", "A"}; s.rnd.IntN(3) > 0 {
+			*field = &v[s.rnd.IntN(2)]
+		}
+	}
+	return p
+}
+
+func (s *syncPair) form(id, person int) cloudflare.Submission {
+	return cloudflare.Submission{ID: fmt.Sprint("s-", id), PersonID: fmt.Sprint("m-", person), Payload: fmt.Sprintf(`{"n":%d}`, s.rnd.IntN(2)), ReceivedAt: "2026-01-02"}
+}
+
+// remove gives a member a removal in any state, or ends one.
+func (s *syncPair) remove(at int) {
+	state := []string{MemberRemoving, MemberRemoved, MemberRestored, MemberExpired, ""}[s.rnd.IntN(5)]
+	person, _ := json.Marshal(s.people[at])
+	snapshot, _ := json.Marshal(cloudflare.MemberRecord{Person: person})
+	if state == MemberExpired {
+		snapshot = []byte("{}")
+	}
+	s.run(func(q *Queries) error {
+		if state == "" {
+			return q.Exec(context.Background(), `DELETE FROM member_status WHERE person_id=?`, s.people[at].ID)
+		}
+		return q.SaveMemberStatus(context.Background(), MemberStatus{PersonID: s.people[at].ID, State: state, RemovedAt: 1, UndoUntil: 1 << 40, Snapshot: string(snapshot)})
+	})
+}
+
+// merge starts or ends a merge.
+func (s *syncPair) merge(at int) {
+	s.run(func(q *Queries) error {
+		return q.Exec(context.Background(), `INSERT INTO member_merges(id,kept_id,extra_id,state,started_at,undo_until,plan_json,local_json) VALUES('mg',?,?,'merging',1,1,'{}','{}')
+			ON CONFLICT(id) DO UPDATE SET state=CASE state WHEN 'merging' THEN 'merged' ELSE 'merging' END`, s.people[at].ID, s.people[(at+1)%20].ID)
+	})
+}
+
+// officer is what an officer does here between syncs.
+func (s *syncPair) officer(at, round int) {
+	s.run(func(q *Queries) error {
+		if err := q.Exec(context.Background(), `INSERT INTO users(id,discord_id,name,role,is_owner,active,school_email) VALUES(?1,?1,?1,'officer',0,1,?2)`, fmt.Sprint("u-", round), fmt.Sprintf("net%d@uw.edu", at)); err != nil {
+			return err
+		}
+		return q.Exec(context.Background(), `INSERT INTO officer_links(user_id,person_id,join_date,linked_at,revision) VALUES(?1,?2,?3,1,'r') ON CONFLICT DO NOTHING`, fmt.Sprint("u-", round), s.people[at].ID, s.people[at].JoinDate)
+	})
+	s.run(func(q *Queries) error {
+		return q.Exec(context.Background(), `UPDATE buildspace_launchpad_people SET member_id=?1 WHERE id='b-'||?1 AND EXISTS (SELECT 1 FROM members_mirror WHERE person_id=?1)`, s.people[at].ID)
+	})
+}
+
+// next is what D1 has in the next sync.
+func (s *syncPair) next(round int) ([]cloudflare.Person, []cloudflare.Submission) {
+	list, papers := slices.Clone(s.people), slices.Clone(s.forms)
+	at := s.rnd.IntN(len(list))
+	switch s.rnd.IntN(12) {
+	case 0, 1: // the usual sync
+		s.unchanged++
+	case 2:
+		list[at] = s.member(at)
+		s.people = list
+	case 3: // only a field that is nowhere but in the record
+		about := fmt.Sprintf(`{"why":"round %d"}`, round)
+		list[at].Demographics = &about
+		s.people = list
+	case 4: // gone for this sync, and back in the next one
+		list, papers = slices.Delete(list, at, at+1), slices.Delete(papers, at, at+1)
+	case 5: // a removal in any state, or the end of one
+		s.remove(at)
+	case 6: // a merge starts or ends
+		s.merge(at)
+	case 7: // a form changes hands
+		papers[at] = s.form(at, s.rnd.IntN(20))
+		s.forms = papers
+	case 8: // a form of nobody listed: the sync fails
+		list = slices.Delete(list, at, at+1)
+	case 9: // the same ID twice: the last one counts
+		list, papers = append(list, s.member(at)), append(papers, s.form(at, at))
+	case 10:
+		papers[at].Payload = "not JSON"
+	case 11: // what an officer does here meanwhile
+		s.officer(at, round)
+	}
+	return list, papers
+}
+
+// sync runs one sync both ways and compares what they leave.
+func (s *syncPair) sync(round int) {
+	s.t.Helper()
+	ctx := context.Background()
+	list, papers := s.next(round)
+	got := s.envs[0].db.Write(ctx, func(q *Queries) error { return q.ReplaceMembers(ctx, list, papers, int64(round)) })
+	want := s.envs[1].db.Write(ctx, func(q *Queries) error { return q.replaceMembersPlainly(ctx, list, papers, int64(round)) })
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		s.t.Fatalf("round %d: error %v, want %v", round, got, want)
+	}
+	if want != nil {
+		s.failed++
+	}
+	for _, table := range mirrorTables {
+		if got, want := s.envs[0].rows(table), s.envs[1].rows(table); !reflect.DeepEqual(got, want) {
+			s.t.Fatalf("round %d: %s\n got %q\nwant %q", round, table, got, want)
+		}
+	}
+}
+
 // TestReplaceMembersLeavesWhatRewritingEveryRowDid runs the same made-up syncs through both on two
 // databases: members who are new, unchanged, edited, gone and back, removals in every state, an
 // unsettled merge, forms that change hands, IDs listed twice, and syncs that must fail.
@@ -118,106 +243,18 @@ func TestReplaceMembersLeavesWhatRewritingEveryRowDid(t *testing.T) {
 	for seed := range uint64(12) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			rnd := rand.New(rand.NewPCG(seed, 7))
-			envs := [2]*peopleEnv{newPeopleEnv(t), newPeopleEnv(t)}
-			run := func(fn func(q *Queries) error) {
-				t.Helper()
-				for _, e := range envs {
-					e.write(fn)
-				}
-			}
-			for _, e := range envs {
+			s := &syncPair{t: t, rnd: rand.New(rand.NewPCG(seed, 7)), envs: [2]*peopleEnv{newPeopleEnv(t), newPeopleEnv(t)}}
+			for _, e := range s.envs {
 				e.linkBuilders("m-0", "m-1", "m-2", "m-3", "m-4", "m-5", "m-6", "m-7")
 			}
-			ctx := context.Background()
-			member := func(i int) cloudflare.Person {
-				uw, about := fmt.Sprintf("net%d@uw.edu", i), fmt.Sprintf(`{"why":"<b>&%d\u2028"}`, rnd.IntN(2))
-				p := cloudflare.Person{ID: fmt.Sprint("m-", i), FirstName: fmt.Sprint("Zoë", rnd.IntN(3)), LastName: "O'Last", UWEmail: &uw, Demographics: &about,
-					JoinDate: fmt.Sprintf("2026-01-0%d", 1+rnd.IntN(4)/3), HasBeenOfficer: rnd.IntN(8) / 7}
-				for _, field := range []**string{&p.Major, &p.GradYear, &p.Campus, &p.PersonalEmail} {
-					if v := []string{"", "A"}; rnd.IntN(3) > 0 {
-						*field = &v[rnd.IntN(2)]
-					}
-				}
-				return p
-			}
-			form := func(id, person int) cloudflare.Submission {
-				return cloudflare.Submission{ID: fmt.Sprint("s-", id), PersonID: fmt.Sprint("m-", person), Payload: fmt.Sprintf(`{"n":%d}`, rnd.IntN(2)), ReceivedAt: "2026-01-02"}
-			}
-			people, forms := []cloudflare.Person{}, []cloudflare.Submission{}
 			for i := range 20 {
-				people, forms = append(people, member(i)), append(forms, form(i, i))
+				s.people, s.forms = append(s.people, s.member(i)), append(s.forms, s.form(i, i))
 			}
-			failed, unchanged := 0, 0
 			for round := range 40 {
-				list, papers := slices.Clone(people), slices.Clone(forms)
-				at := rnd.IntN(len(list))
-				switch rnd.IntN(12) {
-				case 0, 1: // the usual sync
-					unchanged++
-				case 2:
-					list[at] = member(at)
-					people = list
-				case 3: // only a field that is nowhere but in the record
-					about := fmt.Sprintf(`{"why":"round %d"}`, round)
-					list[at].Demographics = &about
-					people = list
-				case 4: // gone for this sync, and back in the next one
-					list, papers = slices.Delete(list, at, at+1), slices.Delete(papers, at, at+1)
-				case 5: // a removal in any state, or the end of one
-					state := []string{MemberRemoving, MemberRemoved, MemberRestored, MemberExpired, ""}[rnd.IntN(5)]
-					person, _ := json.Marshal(people[at])
-					snapshot, _ := json.Marshal(cloudflare.MemberRecord{Person: person})
-					if state == MemberExpired {
-						snapshot = []byte("{}")
-					}
-					run(func(q *Queries) error {
-						if state == "" {
-							return q.Exec(ctx, `DELETE FROM member_status WHERE person_id=?`, people[at].ID)
-						}
-						return q.SaveMemberStatus(ctx, MemberStatus{PersonID: people[at].ID, State: state, RemovedAt: 1, UndoUntil: 1 << 40, Snapshot: string(snapshot)})
-					})
-				case 6: // a merge starts or ends
-					run(func(q *Queries) error {
-						return q.Exec(ctx, `INSERT INTO member_merges(id,kept_id,extra_id,state,started_at,undo_until,plan_json,local_json) VALUES('mg',?,?,'merging',1,1,'{}','{}')
-							ON CONFLICT(id) DO UPDATE SET state=CASE state WHEN 'merging' THEN 'merged' ELSE 'merging' END`, people[at].ID, people[(at+1)%20].ID)
-					})
-				case 7: // a form changes hands
-					papers[at] = form(at, rnd.IntN(20))
-					forms = papers
-				case 8: // a form of nobody listed: the sync fails
-					list = slices.Delete(list, at, at+1)
-				case 9: // the same ID twice: the last one counts
-					list, papers = append(list, member(at)), append(papers, form(at, at))
-				case 10:
-					papers[at].Payload = "not JSON"
-				case 11: // what an officer does here meanwhile
-					run(func(q *Queries) error {
-						if err := q.Exec(ctx, `INSERT INTO users(id,discord_id,name,role,is_owner,active,school_email) VALUES(?1,?1,?1,'officer',0,1,?2)`, fmt.Sprint("u-", round), fmt.Sprintf("net%d@uw.edu", at)); err != nil {
-							return err
-						}
-						return q.Exec(ctx, `INSERT INTO officer_links(user_id,person_id,join_date,linked_at,revision) VALUES(?1,?2,?3,1,'r') ON CONFLICT DO NOTHING`, fmt.Sprint("u-", round), people[at].ID, people[at].JoinDate)
-					})
-					run(func(q *Queries) error {
-						return q.Exec(ctx, `UPDATE buildspace_launchpad_people SET member_id=?1 WHERE id='b-'||?1 AND EXISTS (SELECT 1 FROM members_mirror WHERE person_id=?1)`, people[at].ID)
-					})
-				}
-				got := envs[0].db.Write(ctx, func(q *Queries) error { return q.ReplaceMembers(ctx, list, papers, int64(round)) })
-				want := envs[1].db.Write(ctx, func(q *Queries) error { return q.replaceMembersPlainly(ctx, list, papers, int64(round)) })
-				if fmt.Sprint(got) != fmt.Sprint(want) {
-					t.Fatalf("round %d: error %v, want %v", round, got, want)
-				}
-				if want != nil {
-					failed++
-				}
-				for _, table := range mirrorTables {
-					if got, want := envs[0].rows(table), envs[1].rows(table); !reflect.DeepEqual(got, want) {
-						t.Fatalf("round %d: %s\n got %q\nwant %q", round, table, got, want)
-					}
-				}
+				s.sync(round)
 			}
-			if failed == 0 || unchanged == 0 {
-				t.Fatalf("%d syncs failed and %d changed nothing: the test must have both", failed, unchanged)
+			if s.failed == 0 || s.unchanged == 0 {
+				t.Fatalf("%d syncs failed and %d changed nothing: the test must have both", s.failed, s.unchanged)
 			}
 		})
 	}

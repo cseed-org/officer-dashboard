@@ -62,93 +62,122 @@ func TestMatchKeyHasOneRuleForAllText(t *testing.T) {
 	check("bad \xff bytes")
 }
 
+// matcherCase makes up members, confirmed addresses and guests.
+type matcherCase struct {
+	*peopleEnv
+	rnd           *rand.Rand
+	emails, names []string
+}
+
+func (c *matcherCase) pick(from []string) *string { return &from[c.rnd.IntN(len(from))] }
+
+func (c *matcherCase) member(i int) cloudflare.Person {
+	p := cloudflare.Person{ID: fmt.Sprint("m-", i), FirstName: *c.pick(c.names), LastName: *c.pick(c.names), JoinDate: "2026-01-01"}
+	for _, to := range []**string{&p.UWEmail, &p.CSEmail, &p.PersonalEmail} {
+		if c.rnd.IntN(2) == 0 {
+			*to = c.pick(c.emails)
+		}
+	}
+	if c.rnd.IntN(2) == 0 {
+		p.PreferredName = c.pick(c.names)
+	}
+	return p
+}
+
+func (c *matcherCase) change(ctx context.Context, q *Queries) error {
+	for i := range 25 {
+		if err := q.SaveMember(ctx, c.member(i)); err != nil {
+			return err
+		}
+	}
+	if err := q.Exec(ctx, `DELETE FROM member_emails`); err != nil {
+		return err
+	}
+	for range 10 {
+		if err := q.Exec(ctx, `INSERT INTO member_emails(email,person_id,confirmed_at) VALUES(lower(trim(?,char(9,32))),?,1) ON CONFLICT DO NOTHING`, *c.pick(c.emails), fmt.Sprint("m-", c.rnd.IntN(30))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *matcherCase) checkEmails(ctx context.Context, q *Queries) {
+	c.t.Helper()
+	all, err := q.MemberMatches(ctx)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	var asked []string
+	for range c.rnd.IntN(12) {
+		asked = append(asked, strings.ToLower(strings.TrimSpace(*c.pick(c.emails))))
+	}
+	some, err := q.MemberMatchesOf(ctx, asked)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for _, email := range asked {
+		got, ok := some[Fold(email)]
+		if want, has := all[Fold(email)]; got != want || ok != has {
+			c.t.Fatalf("%q is %v (%v), want %v (%v)", email, got, ok, want, has)
+		}
+	}
+}
+
+// checkNames compares the full names, which leave out the first name a member goes by.
+func (c *matcherCase) checkNames(ctx context.Context, q *Queries) {
+	c.t.Helper()
+	full, err := q.fullNames(ctx)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	own := map[string][]string{}
+	for _, r := range c.rows(`SELECT person_id, first_name, last_name FROM members_mirror`) {
+		f := strings.SplitN(r, "|", 3)
+		if key := MatchKey(f[1] + " " + f[2]); MatchKey(f[1]) != "" && MatchKey(f[2]) != "" {
+			own[key] = append(own[key], f[0])
+		}
+	}
+	if len(full) != len(own) {
+		c.t.Fatalf("%d names, want %d", len(full), len(own))
+	}
+	for key, ids := range own {
+		if got := full[key]; got.n != len(ids) || got.n == 1 && got.id != ids[0] {
+			c.t.Fatalf("%q is %+v, want %v", key, got, ids)
+		}
+	}
+}
+
+func (c *matcherCase) checkSomebodyElse(ctx context.Context, q *Queries) {
+	c.t.Helper()
+	called, err := q.memberNames(ctx)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for range 40 {
+		name, person := *c.pick(c.names)+" "+*c.pick(c.names), fmt.Sprint("m-", c.rnd.IntN(27))
+		got, err := q.somebodyElse(ctx, &name, person)
+		if want := MatchKey(name) != "" && !slices.Contains(called[MatchKey(name)], person); err != nil || got != want {
+			c.t.Fatalf("%q for %s: %v, %v; want %v", name, person, got, err, want)
+		}
+	}
+}
+
 // The matcher reads less than the whole member list, and must say the same as the whole list does:
 // for addresses that several members have, in any of the three columns, confirmed ones, and ones that
 // SQLite and Go fold differently.
 func TestMatcherSaysWhatTheWholeListSays(t *testing.T) {
 	t.Parallel()
-	e, ctx := newPeopleEnv(t), context.Background()
-	rnd := rand.New(rand.NewPCG(2, 2))
-	emails := []string{"", " ", "É@x.example", "é@x.example", "K@x.example", "k@x.example", "\u212a@x.example", "İ@x.example"}
+	ctx := context.Background()
+	c := &matcherCase{peopleEnv: newPeopleEnv(t), rnd: rand.New(rand.NewPCG(2, 2)),
+		emails: []string{"", " ", "É@x.example", "é@x.example", "K@x.example", "k@x.example", "\u212a@x.example", "İ@x.example"},
+		names:  []string{"Ada", "ada", "Zoë", "", "-", "O'Neil", "Mary Ann", "Mary"}}
 	for i := range 25 {
-		emails = append(emails, fmt.Sprintf("p%d@x.example", i), fmt.Sprintf(" P%d@X.example\t", i))
+		c.emails = append(c.emails, fmt.Sprintf("p%d@x.example", i), fmt.Sprintf(" P%d@X.example\t", i))
 	}
-	names := []string{"Ada", "ada", "Zoë", "", "-", "O'Neil", "Mary Ann", "Mary"}
-	pick := func(from []string) *string { return &from[rnd.IntN(len(from))] }
-	for round := range 30 {
-		e.write(func(q *Queries) error {
-			for i := range 25 {
-				p := cloudflare.Person{ID: fmt.Sprint("m-", i), FirstName: *pick(names), LastName: *pick(names), JoinDate: "2026-01-01"}
-				for _, to := range []**string{&p.UWEmail, &p.CSEmail, &p.PersonalEmail} {
-					if rnd.IntN(2) == 0 {
-						*to = pick(emails)
-					}
-				}
-				if rnd.IntN(2) == 0 {
-					p.PreferredName = pick(names)
-				}
-				if err := q.SaveMember(ctx, p); err != nil {
-					return err
-				}
-			}
-			if err := q.Exec(ctx, `DELETE FROM member_emails`); err != nil {
-				return err
-			}
-			for range 10 {
-				if err := q.Exec(ctx, `INSERT INTO member_emails(email,person_id,confirmed_at) VALUES(lower(trim(?,char(9,32))),?,1) ON CONFLICT DO NOTHING`, *pick(emails), fmt.Sprint("m-", rnd.IntN(30))); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		q := e.db.Read()
-		all, err := q.MemberMatches(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var asked []string
-		for range rnd.IntN(12) {
-			asked = append(asked, strings.ToLower(strings.TrimSpace(*pick(emails))))
-		}
-		some, err := q.MemberMatchesOf(ctx, asked)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, email := range asked {
-			got, ok := some[Fold(email)]
-			if want, has := all[Fold(email)]; got != want || ok != has {
-				t.Fatalf("round %d: %q is %v (%v), want %v (%v)", round, email, got, ok, want, has)
-			}
-		}
-		full, err := q.fullNames(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		called, err := q.memberNames(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		own := map[string][]string{} // without the first name they go by
-		for _, r := range e.rows(`SELECT person_id, first_name, last_name FROM members_mirror`) {
-			f := strings.SplitN(r, "|", 3)
-			if key := MatchKey(f[1] + " " + f[2]); MatchKey(f[1]) != "" && MatchKey(f[2]) != "" {
-				own[key] = append(own[key], f[0])
-			}
-		}
-		if len(full) != len(own) {
-			t.Fatalf("round %d: %d names, want %d", round, len(full), len(own))
-		}
-		for key, ids := range own {
-			if got := full[key]; got.n != len(ids) || got.n == 1 && got.id != ids[0] {
-				t.Fatalf("round %d: %q is %+v, want %v", round, key, got, ids)
-			}
-		}
-		for range 40 {
-			name, person := *pick(names)+" "+*pick(names), fmt.Sprint("m-", rnd.IntN(27))
-			got, err := q.somebodyElse(ctx, &name, person)
-			if want := MatchKey(name) != "" && !slices.Contains(called[MatchKey(name)], person); err != nil || got != want {
-				t.Fatalf("round %d: %q for %s: %v, %v; want %v", round, name, person, got, err, want)
-			}
-		}
+	for range 30 {
+		c.write(func(q *Queries) error { return c.change(ctx, q) })
+		c.checkEmails(ctx, c.db.Read())
+		c.checkNames(ctx, c.db.Read())
+		c.checkSomebodyElse(ctx, c.db.Read())
 	}
 }
