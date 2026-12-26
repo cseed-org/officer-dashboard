@@ -7,8 +7,8 @@
  * The schemas still validate every response: lib/api/client.ts loads them in the background.
  *
  * Regenerated at the start of every `astro build`/`astro dev`, so a new endpoint needs no extra
- * step; the file is committed so type checks and unit tests see it, and tests/home-speed.spec.ts
- * fails when the committed copy is stale.
+ * step; the file is committed so type checks and unit tests see it, and
+ * scripts/generated-files.test.mjs fails when the committed copy is stale.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
