@@ -9,7 +9,7 @@ import { Dash, type Column } from '../../components/kit';
 import { teamNames } from '../../components/TeamPicker';
 
 export const statusOf = (o: Officer): [string, Hue | null] =>
-  !o.active ? ['Deactivated', null] : o.onboarding === 'pending' ? ['Setting up', 'amber'] : !o.profileComplete ? ['Profile incomplete', 'amber'] : ['Active', 'green'];
+  o.former ? ['Former officer', null] : !o.active ? ['Deactivated', null] : o.onboarding === 'pending' ? ['Setting up', 'amber'] : !o.profileComplete ? ['Profile incomplete', 'amber'] : ['Active', 'green'];
 
 const displayName = (o: Officer) => (o.preferredName && o.preferredName !== o.name.split(' ')[0] ? `${o.name} (${o.preferredName})` : o.name);
 

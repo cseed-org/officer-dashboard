@@ -215,8 +215,10 @@ type AdminUser struct {
 	UsePersonalEmail bool    `json:"usePersonalEmail"`
 	AccessEmail      *string `json:"accessEmail"`
 	Active           bool    `json:"active"`
-	LastLoginAt      *string `json:"lastLoginAt"`
-	CreatedAt        string  `json:"createdAt"`
+	// Former: made a former officer. Only in the list, and never for an agent.
+	Former      bool    `json:"former,omitempty"`
+	LastLoginAt *string `json:"lastLoginAt"`
+	CreatedAt   string  `json:"createdAt"`
 }
 
 type ServiceTokenDTO struct {

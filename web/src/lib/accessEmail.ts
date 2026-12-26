@@ -37,10 +37,11 @@ export const OWN_SIGN_IN_EMAIL_UNSET = 'Your sign-in email is set by an admin. A
 export const OWNER_SIGN_IN_EMAIL_NOTE = 'This is your sign-in email. As an owner you change it on your own record on the Officers page.';
 export const OWNER_SIGN_IN_EMAIL_UNSET = 'Your sign-in email is not set yet. As an owner you add your school email on your own record on the Officers page.';
 
-/** Which of a person's emails is their sign-in email, in words. */
-export function signInUsesText(uses: 'school' | 'personal' | '' | undefined | null): string {
-  if (uses === 'personal') return 'Signs in with their personal email';
-  if (uses === 'school') return 'Signs in with their school email';
+/** Which of a person's emails is their sign-in email, in words. Nobody signs in to an account that is off. */
+export function signInUsesText(uses: 'school' | 'personal' | '' | undefined | null, active = true): string {
+  const signs = active ? 'Signs in' : 'Would sign in';
+  if (uses === 'personal') return `${signs} with their personal email`;
+  if (uses === 'school') return `${signs} with their school email`;
   return 'No sign-in email yet';
 }
 

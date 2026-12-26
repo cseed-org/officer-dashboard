@@ -158,6 +158,7 @@ func (c *Ctx) memberRemovalDTO(ctx context.Context, q *store.Queries, p cloudfla
 		return d, err
 	}
 	d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh)
+	d.Access.Message += undoLeavesOff(d.Accounts)
 	return d, err
 }
 
@@ -318,6 +319,7 @@ func (c *Ctx) memberRestore() error {
 	}
 	// The directory shows what D1 has now, which can be newer than the saved copy.
 	person, err := live.Member()
+	var leftOff []string
 	// What D1 holds says whether a newer registration stayed, not what the officer agreed to: it can
 	// be gone again by then, or have come after an earlier Undo.
 	var newer bool
@@ -351,7 +353,7 @@ func (c *Ctx) memberRestore() error {
 					return err
 				}
 			}
-			if err := c.restoreMemberAccess(ctx, w, undo); err != nil {
+			if leftOff, err = c.restoreMemberAccess(ctx, w, id); err != nil {
 				return err
 			}
 			if err := c.endRemoval(ctx, w, *t.status, undo, *live); err != nil {
@@ -365,7 +367,7 @@ func (c *Ctx) memberRestore() error {
 	}
 	c.kickMemberAccess()
 	person.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": person})
+	writeJSON(c.W, 200, map[string]any{"member": person, "accountsLeftOff": leftOff})
 	return nil
 }
 

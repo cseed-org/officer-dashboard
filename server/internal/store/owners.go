@@ -81,6 +81,9 @@ func (d *DB) BootstrapOwner(ctx context.Context, discordID, name string, now int
 			if err := q.Exec(ctx, `UPDATE users SET role='leadership',active=1,is_owner=1,name=?,updated_at=? WHERE id=?`, name, now, user.ID); err != nil {
 				return err
 			}
+			if err := q.DeleteFormerRecord(ctx, user.ID); err != nil {
+				return err
+			}
 			if agents, err = q.DeleteUserSessions(ctx, user.ID, now); err != nil {
 				return err
 			}
