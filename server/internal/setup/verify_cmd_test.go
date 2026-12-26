@@ -416,7 +416,7 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"challenge in front", func(v *verifyInstall) { v.world.Site.Challenge = true },
 			[]string{"problem: Dashboard and Access: the site without signing in", "challenge or firewall page", "not Access's sign-in"}, 1},
 		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 4 },
-			[]string{"problem: Backups: backup Worker revision", "revision 4", "revision 6 features", "Backup uploads can continue", "redeploy the Worker"}, 1},
+			[]string{"problem: Backups: backup Worker revision", "revision 4", "revision 7 features", "Backup uploads can continue", "redeploy the Worker"}, 1},
 		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
 			[]string{"problem: Backups: last backup", "no backup has succeeded yet", "--force-recreate backup"}, 1},
 		{"last backup too old", func(v *verifyInstall) {
