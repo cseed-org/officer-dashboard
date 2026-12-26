@@ -222,12 +222,17 @@ func TestMemberLinkedRemovalRefusedHalfWay(t *testing.T) {
 				r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner)
 				d1.refuse = ""
 				p.on(nil)
-				if r.Status != 502 || !strings.Contains(r.str("error", "message"), "refused, so nothing was changed") {
+				if r.Status != 502 || !strings.Contains(r.str("error", "message"), "Nothing is known to have changed") {
 					t.Errorf("%s: %d %s", name, r.Status, r.Raw)
 				}
 				if got := without(d1.dump(badgeCounter), "m-twin"); got != before {
 					t.Errorf("%s: D1 has\n%s\nwant\n%s", name, got, before)
 				}
+				if savedCopies(e) == "none" {
+					t.Errorf("%s: no copy while D1 could still run it", name)
+				}
+				e.clock = e.clock.Add(16 * time.Minute)
+				e.srv.MemberUpkeep(t.Context())
 				if savedCopies(e) != "none" || e.scalar(`SELECT count(*) FROM members_mirror WHERE person_id='m-priya'`) != int64(1) {
 					t.Errorf("%s: removed here", name)
 				}
