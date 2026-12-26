@@ -147,8 +147,8 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 				return err
 			}
 			saved, err := rec.Member()
-			// Once undone, they can edit their own details again: only another join date counts.
-			same := err == nil && (reflect.DeepEqual(saved, p) || s.State == MemberRestored && saved.JoinDate == p.JoinDate)
+			// Not confirmed or undone, they can still edit their own details: only another join date counts.
+			same := err == nil && (reflect.DeepEqual(saved, p) || s.State != MemberRemoved && saved.JoinDate == p.JoinDate)
 			if !same {
 				again[p.ID] = &p.JoinDate
 			} else if mismatch := MismatchBack; s.State == MemberRemoved {

@@ -129,7 +129,7 @@ func TestMemberRefusedDeleteCanStillRun(t *testing.T) {
 					refuseD1(w)
 					return true
 				})
-				wantRefusal(t, action, e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner), 502, "Cloudflare D1 refused. Nothing is known to have changed")
+				wantRefusal(t, action, e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner), 502, "If they are still there after that, press Sync now.")
 				p.on(nil)
 				e.clock = e.clock.Add(14 * time.Minute)
 				e.srv.MemberUpkeep(t.Context())
@@ -189,19 +189,81 @@ func TestMemberRefusedDeleteAfterAnUndo(t *testing.T) {
 	}
 }
 
-// What an expired removal knew of their past events outlives a refused one.
+// They are still on the site after a refusal, so they can change their details there. That isn't
+// another registration, and doesn't keep the removal open.
+func TestMemberRefusedRemovalOfSomeoneWhoEdits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	owner := e.owner()
+	d1.refuse, d1.reason = deletePeople, "D1 is busy"
+	expectStatus(t, "refused", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
+	// The second refusal doesn't promise less than the first.
+	wantRefusal(t, "again", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502, "they are an ordinary member again")
+	d1.refuse = ""
+	d1.exec(`UPDATE People SET major='Art' WHERE person_id='m-priya'`)
+	syncMembers(t, e)
+	if got := e.mustOK(e.get("/api/members/m-priya", owner)); got.str("removal", "state") != "removing" || got.at("removal", "registeredAgainOn") != nil {
+		t.Fatalf("early: %s", got.Raw)
+	}
+	e.clock = e.clock.Add(16 * time.Minute)
+	e.srv.MemberUpkeep(t.Context())
+	if savedCopies(e) != "none" || d1.count(`SELECT count(*) FROM People WHERE person_id='m-priya' AND major='Art'`) != 1 {
+		t.Fatalf("not closed: %s", savedCopies(e))
+	}
+}
+
+// The 30 days of a removal end while a refused Delete could still take their new registration.
+func TestMemberRefusedDeleteOutlivesTheThirtyDays(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()))
+	d1.exec(priyaAgain)
+	e.clock = e.clock.Add(30*24*time.Hour - 5*time.Minute)
+	owner := e.owner()
+	d1.refuse, d1.reason = deletePeople, "D1 is busy"
+	wantRefusal(t, "refused", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner), 502, "try again in 20 minutes")
+	d1.refuse = ""
+	for _, step := range []struct {
+		wait time.Duration
+		want string
+	}{{6 * time.Minute, "removed"}, {10 * time.Minute, "expired"}} {
+		e.clock = e.clock.Add(step.wait)
+		e.srv.MemberUpkeep(t.Context())
+		if got := e.scalar(`SELECT state FROM member_status`); got != step.want {
+			t.Fatalf("%v later: %v, want %s", step.wait, got, step.want)
+		}
+		if got := e.mustOK(e.get("/api/members?removed=yes", owner)); (listed(got) == "m-priya") != (step.want == "removed") {
+			t.Fatalf("%v later: %s", step.wait, got.Raw)
+		}
+	}
+}
+
+// What an expired removal knew outlives a refused one, and Undo doesn't turn its accounts on.
 func TestMemberRefusedRemovalKeepsAnExpiredOne(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	d1 := withD1(t, e)
-	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json,undo_json) VALUES('m-priya','expired',1,2,'{}','{"accounts":[],"attendance":[{"table":"reflections","id":"r-old"}]}')`)
-	d1.refuse, d1.reason = deletePeople, "D1 is busy"
-	expectStatus(t, "refused", e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()), 502)
-	d1.refuse = ""
+	const old = `{"accounts":[{"userId":"user-priya","wasOwner":false}],"attendance":[{"table":"reflections","id":"r-old"}],"joined":"2024-01-01"}`
+	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json,undo_json) VALUES('m-priya','expired',1,2,'{}',?)`, old)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	refused := func() {
+		d1.refuse, d1.reason = deletePeople, "D1 is busy"
+		expectStatus(t, "refused", e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()), 502)
+		d1.refuse = ""
+	}
+	refused()
+	refused()
 	e.clock = e.clock.Add(16 * time.Minute)
 	e.srv.MemberUpkeep(t.Context())
-	if got := e.scalar(`SELECT state||snapshot_json||json_extract(undo_json,'$.attendance[0].id') FROM member_status`); got != "expired{}r-old" {
+	if got := e.scalar(`SELECT state||snapshot_json||undo_json FROM member_status`); got != "expired{}"+old {
 		t.Fatalf("left: %v", got)
+	}
+	refused()
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, e.owner()))
+	if e.scalar(`SELECT active FROM users WHERE id='user-priya'`) != int64(0) {
+		t.Fatal("Undo turned an account on that this removal never turned off")
 	}
 }
 
