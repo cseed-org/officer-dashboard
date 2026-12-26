@@ -63,9 +63,19 @@ func checkIntegrity(db *sql.DB) error {
 	return nil
 }
 
-func copyDatabase(source, target string) error { return copyDatabaseFrom(source, "ro", target) }
+// copyPause is the rest after each 1 MB of a copy, so that a backup taken while the dashboard runs
+// leaves it the disk and the processor.
+const copyPause = 10 * time.Millisecond
 
-func copyDatabaseFrom(source, mode, target string) error {
+func copyDatabase(source, target string) error {
+	return copyDatabaseFrom(source, "ro", target, copyPause)
+}
+
+// copyStopped is copyDatabase for a checkpoint, which an update takes while the dashboard is
+// stopped: a pause would only make that time longer.
+func copyStopped(source, target string) error { return copyDatabaseFrom(source, "ro", target, 0) }
+
+func copyDatabaseFrom(source, mode, target string, pause time.Duration) error {
 	src, err := openDB(source, mode)
 	if err != nil {
 		return err
@@ -106,7 +116,7 @@ func copyDatabaseFrom(source, mode, target string) error {
 				if done {
 					break
 				}
-				time.Sleep(10 * time.Millisecond)
+				time.Sleep(pause)
 			}
 			return backup.Finish()
 		})
@@ -339,7 +349,7 @@ func publishCheckpoint(transaction string) error {
 		return err
 	}
 	f.Close()
-	if err = copyDatabase(dbPath(), partial); err != nil {
+	if err = copyStopped(dbPath(), partial); err != nil {
 		return err
 	}
 	if err = verifyCheckpoint(partial); err != nil {
@@ -414,7 +424,7 @@ func restoreCheckpoint(transaction string) error {
 		}
 		record = &checkpointRecord{SHA256: sha}
 	}
-	if err := copyDatabaseFrom(checkpointPath(), "immutable", dbPath()); err != nil {
+	if err := copyDatabaseFrom(checkpointPath(), "immutable", dbPath(), copyPause); err != nil {
 		return err
 	}
 	// The restored database must be on disk before the record says that it is.
