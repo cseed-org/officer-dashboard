@@ -32,8 +32,9 @@ SQL for the dashboard SQLite database goes in `server/internal/store/`. A packag
 
 ## Background jobs
 
-After a request: `s.bg.Go`, with a context of its own. On a schedule: start it in
-`server/cmd/dashboard/main.go`, beside `sessionJanitor`. Either may stop half way or run twice.
+After a request: `s.bg.Go`, with a context of its own. On a schedule: start it with
+`p.start` in `startJobs` (`server/cmd/dashboard/process.go`), and return soon after the context ends. A stop
+waits for both, then closes the database. Either may stop half way or run twice.
 
 ## Tests
 

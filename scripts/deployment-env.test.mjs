@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -61,7 +61,8 @@ test("backup client environment keys are documented and templated", () => {
 });
 
 test("static container backup settings are documented without an interpreter runtime", () => {
-  const source = read('server/cmd/dashboard-backup/main.go');
+  const files = readdirSync(new URL('../server/cmd/dashboard-backup/', import.meta.url)).filter(name => name.endsWith('.go') && !name.endsWith('_test.go'));
+  const source = files.map(name => read(`server/cmd/dashboard-backup/${name}`)).join('\n');
   const inventory = [...source.matchAll(/setting\("([A-Z_]+)"\)/g)].map(m => m[1]);
   assert.ok(inventory.length >= 8);
   assert.deepEqual(inventory.filter(key => !configuration.includes(`\`${key}\``)), []);

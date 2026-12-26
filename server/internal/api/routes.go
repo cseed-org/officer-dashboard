@@ -227,6 +227,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/officers/{id}", (*Ctx).officerDetail, officer.andMore())
 	h("GET /api/officers/{id}/activity", (*Ctx).officerActivity, officer.andMore())
 	h("PATCH /api/officers/{id}", (*Ctx).officerUpdate, holds(auth.EditOfficers).andMore())
+	h("POST /api/officers/{id}/make-former", (*Ctx).officerMakeFormer, holds(auth.EditOfficers).browserOnly().andMore())
+	h("POST /api/officers/{id}/make-officer", (*Ctx).officerMakeAgain, holds(auth.EditOfficers).browserOnly().andMore())
 	h("GET /api/me/profile", (*Ctx).profileGet, officer)
 	h("PUT /api/me/profile", (*Ctx).profilePut, officer.andMore())
 	h("PUT /api/me/onboarding", (*Ctx).onboardingSave, officer)
