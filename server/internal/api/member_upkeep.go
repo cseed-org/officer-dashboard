@@ -46,8 +46,8 @@ func (s *Server) StartMemberUpkeep(ctx context.Context) {
 	})
 }
 
-// MemberUpkeep erases the saved copies whose 30 days are over, settles merges and an undo that kept
-// its copy, and reminds the admins once a day while something is unfinished.
+// MemberUpkeep erases the saved copies whose 30 days are over, settles merges, and a removal or undo
+// that kept its copy, and reminds the admins once a day while something is unfinished.
 func (s *Server) MemberUpkeep(ctx context.Context) {
 	if err := s.expireRemovedMembers(ctx); err != nil {
 		s.log.Error("removed member upkeep failed", "error", err)
@@ -56,8 +56,8 @@ func (s *Server) MemberUpkeep(ctx context.Context) {
 		if err := svc.SettleMerges(ctx); err != nil && !errors.Is(err, cfsync.ErrBusy) {
 			s.log.Error("settling a member merge failed", "error", err)
 		}
-		if err := svc.SettleRestored(ctx); err != nil && !errors.Is(err, cfsync.ErrBusy) {
-			s.log.Error("settling an undone removal failed", "error", err)
+		if err := svc.SettleRemovals(ctx); err != nil && !errors.Is(err, cfsync.ErrBusy) {
+			s.log.Error("settling a removal or its undo failed", "error", err)
 		}
 	}
 	s.remindOfMerges(ctx)

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,10 +83,11 @@ func finishContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // before (nil: nothing). With no error D1 no longer has them, and the record returned is the saved
 // one with anything newer that was deleted. An ErrRejected error means D1 refused and holds every
 // live row as before; errD1Unconfirmed is everything else. answered is false when the delete may
-// still run later, even though they are gone now: another one may have done that.
+// still run later, even though they are gone now: another one may have done that. A refusal is no
+// answer either: Cloudflare could still run what it refused.
 func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, linked []cloudflare.LinkedTable, saved cloudflare.MemberRecord, live *cloudflare.MemberRecord) (gone cloudflare.MemberRecord, answered bool, err error) {
 	deleted, err := d1.DeleteMember(ctx, id, linked...)
-	answered = err == nil || errors.Is(err, cloudflare.ErrRejected)
+	answered = err == nil
 	if err == nil && (live == nil || len(deleted.Person) > 0) {
 		// A row that arrived or changed since it was read was deleted too: keep that version.
 		if merged, err := saved.With(deleted); err == nil {
@@ -495,7 +495,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if err != nil {
 			return out, err
 		}
-		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: past.Attendance}); err != nil {
+		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: past.Attendance, Expired: &past}); err != nil {
 			return out, err
 		}
 	}
@@ -556,28 +556,24 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		}
 		return out, nil
 	}
+	// Refused or unanswered, the delete may still run: the removal stays as it was saved, and a sync
+	// settles it once it can't any more.
 	refused := errors.Is(remoteErr, cloudflare.ErrRejected)
 	err = c.S.db.Write(done, func(w *store.Queries) error {
 		action := "member." + verb + "_unconfirmed"
 		if refused {
 			action = "member." + verb + "_failed"
-			// D1 holds what it held before, so the removal is what it was before too.
-			if err := putRemovalBack(done, w, id, cmp.Or(before, t.past)); err != nil {
-				return err
-			}
 		}
-		out.answered = answered
+		out.answered = refused // the log has its answer
 		return c.audit(done, w, action, "member", id, nil, out.logged(map[string]any{"operation": operation, "error": remoteErr.Error()}))
 	})
-	if err != nil {
+	switch {
+	case err != nil:
 		return out, err
-	}
-	// A refused try says nothing about an earlier one that D1 never answered and may still run.
-	if refused && t.state() == store.MemberRemoving {
-		return out, fail(502, "internal", "Cloudflare D1 refused this time, but never confirmed the try before it. Their record stays under Show removed: try again, or run a sync in 15 minutes."+d1Reason(remoteErr))
-	}
-	if refused {
-		return out, fail(502, "internal", "Cloudflare D1 refused, so nothing was changed."+d1Reason(remoteErr))
+	case refused && removed:
+		return out, fail(502, "internal", "Cloudflare D1 refused. Nothing is known to have changed. Their saved record stays under Show removed: try again in 20 minutes."+d1Reason(remoteErr))
+	case refused:
+		return out, fail(502, "internal", "Cloudflare D1 refused. Nothing is known to have changed, and their record is saved. The dashboard checks again by itself in about 20 minutes. If nothing changed, they are an ordinary member again. Until then they are also under Show removed. If they are still there after that, press Sync now."+d1Reason(remoteErr))
 	}
 	return out, fail(502, "internal", "Cloudflare D1 did not confirm the change, and may still make it. Their record is kept: find them under Show removed and try again in a few minutes.")
 }

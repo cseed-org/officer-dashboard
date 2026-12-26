@@ -134,7 +134,16 @@ func (q *Queries) RemovedMembers(ctx context.Context) ([]MemberStatus, error) {
 	return out, err
 }
 
-// DeleteMemberStatus forgets a removal (undone, refused by D1, or the member was deleted).
+// DropRemoval forgets a removal that never happened. When it took the place of an expired one, what
+// that knew comes back whole ($.expired).
+func (q *Queries) DropRemoval(ctx context.Context, personID string) error {
+	if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_extract(undo_json,'$.expired'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=? AND json_type(undo_json,'$.expired')='object'`, MemberExpired, personID); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `DELETE FROM member_status WHERE person_id=? AND state<>?`, personID, MemberExpired)
+}
+
+// DeleteMemberStatus forgets a removal (undone, or the member was deleted).
 func (q *Queries) DeleteMemberStatus(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `DELETE FROM member_status WHERE person_id=?`, personID)
 }
@@ -142,8 +151,8 @@ func (q *Queries) DeleteMemberStatus(ctx context.Context, personID string) error
 // ExpireRemovedMembers ends Undo for the removals whose 30 days are over and erases their private
 // copies. What stays is the ID, who removed them and when, which accounts went off, and which
 // attendance rows are theirs (filed under their ID, or by row), so Delete can still erase those. A
-// potential alum mark keeps the name. A removal D1 never confirmed is left alone: its copy may be
-// the only one.
+// potential alum mark keeps the name. A removal D1 never confirmed is left alone, and so is one with a
+// delete that may still run: its copy may be the only one.
 func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, error) {
 	all, err := q.RemovedMembers(ctx)
 	if err != nil {
@@ -151,7 +160,7 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 	}
 	n := 0
 	for _, m := range all {
-		if m.State != MemberRemoved || m.UndoUntil > now {
+		if m.State != MemberRemoved || m.UndoUntil > now || !m.Settled(now) {
 			continue
 		}
 		people, undo, err := m.people()
@@ -233,9 +242,10 @@ func (m MemberStatus) people() ([]cloudflare.Person, undone, error) {
 	return append([]cloudflare.Person{p}, u.Versions...), u, err
 }
 
-// RemovalSettles is how long a delete D1 hasn't answered may still be running there. Only after
-// it does "D1 still has them" mean the delete never ran, and is an unfinished removal worth a
-// reminder.
+// RemovalSettles is how long the dashboard waits for a delete that D1 refused or hasn't answered.
+// That it can't run any more after this is an assumption: nothing in the delete stops it, unlike a
+// merge's statements, which carry a deadline. Only after it is "D1 still has them" taken to mean that
+// the delete never ran, and is an unfinished removal worth a reminder.
 const RemovalSettles = 15 * time.Minute
 
 // UnfinishedRemovals counts the removals and undos that won't finish by themselves.

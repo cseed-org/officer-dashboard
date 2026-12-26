@@ -424,7 +424,7 @@ func TestMemberRemoveDuplicateKeepsTheAccount(t *testing.T) {
 	}
 }
 
-// D1 decides: refused means nothing changed and the officer reads why; an answer that was lost is
+// D1 decides: refused means nothing is known to have changed, and the officer reads why; an answer that was lost is
 // settled by reading the rows back.
 func TestMemberRemoveWhenD1Fails(t *testing.T) {
 	t.Parallel()
@@ -445,9 +445,14 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 	d1.refuse, d1.reason = "DELETE FROM People", "D1 is read-only"
 	for _, action := range []string{"remove", "delete"} {
 		r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner)
-		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "nothing was changed") || !strings.Contains(r.str("error", "message"), "D1 is read-only") {
+		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "Nothing is known to have changed") || !strings.Contains(r.str("error", "message"), "D1 is read-only") {
 			t.Fatalf("%s refused: %d %s", action, r.Status, r.Raw)
 		}
+		if e.scalar(`SELECT state FROM member_status WHERE person_id='m-priya'`) != "removing" {
+			t.Fatalf("%s: %s", action, savedCopies(e))
+		}
+		e.clock = e.clock.Add(16 * time.Minute)
+		e.srv.MemberUpkeep(t.Context())
 		unchanged(action)
 		if e.scalar(`SELECT count(*) FROM audit_log WHERE entity_id='m-priya' AND action=?`, "member."+action+"_failed") != int64(1) {
 			t.Errorf("%s failure not audited", action)

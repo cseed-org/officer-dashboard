@@ -83,11 +83,11 @@ test('Delete erases the list the officer approved, and asks again when it change
   await page.screenshot({ path: info.outputPath('list-changed.png'), animations: 'disabled' });
   expect(await overflow(page)).toEqual([]);
 
-  // D1 refuses: nothing changes, and the same dialog can try again.
+  // D1 refuses: they stay in D1, and the same dialog can try again.
   d1.state.refuse = 'DELETE FROM';
   await typed.fill(`Zelda ${last}`);
   await go.click();
-  await expect(dialog.getByRole('alert')).toContainText('nothing was changed');
+  await expect(dialog.getByRole('alert')).toContainText('Nothing is known to have changed');
   expect(d1.rows(zelda)).toBe(2);
   d1.state.refuse = '';
   await expect(go).toBeEnabled();

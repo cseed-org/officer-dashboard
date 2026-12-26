@@ -284,7 +284,7 @@ for (const theme of THEMES) {
 test('A refusal from Cloudflare is shown and nothing is removed', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
   await devLoginOwner(page);
-  const refusal = 'Cloudflare D1 refused, so nothing was changed. Cloudflare said: D1 is read-only';
+  const refusal = 'Cloudflare D1 refused. Nothing is known to have changed, and their record is saved. Cloudflare said: D1 is read-only';
   const api = await standIn(page, { refuse: refusal });
   await page.goto('/members');
   await menu(page, 'Ada Seed', 'Remove…');
@@ -675,6 +675,7 @@ for (const theme of THEMES) {
     for (const [name, removal, line, advice] of [
       ['back', { mismatch: 'back' }, 'Cloudflare has them again · Undo until', 'Undo the removal to bring them back here too.'],
       ['gone', { state: 'restored', mismatch: 'gone' }, 'Undo not finished', 'Undo it again to put back what is missing.'],
+      ['removing', { state: 'removing' }, 'Removal not confirmed by Cloudflare', 'this closes by itself about 20 minutes after the last try.'],
     ] as const) {
       const api = await open(removal);
       await expect(row(page, 'm-bo')).toContainText(line);

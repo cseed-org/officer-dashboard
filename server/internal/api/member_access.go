@@ -35,6 +35,9 @@ type memberUndo struct {
 	Builders []string `json:"builders,omitempty"`
 	// Joined is their join date, once the removal expires and if a record had been merged into theirs.
 	Joined string `json:"joined,omitempty"`
+	// Expired is the expired removal whose place an unconfirmed one took, for store.DropRemoval. Its
+	// accounts aren't among Accounts, or Undo would turn them back on.
+	Expired *memberUndo `json:"expired,omitempty"`
 }
 
 // contactOf is the part of a person's record that finds their accounts and attendance.
@@ -130,15 +133,6 @@ func saveRemoval(ctx context.Context, w *store.Queries, st store.MemberStatus) e
 		}
 	}
 	return w.SaveMemberStatus(ctx, st)
-}
-
-// putRemovalBack makes a member's removal what it was before a delete Cloudflare refused: before,
-// or none.
-func putRemovalBack(ctx context.Context, w *store.Queries, id string, before *store.MemberStatus) error {
-	if before == nil {
-		return w.DeleteMemberStatus(ctx, id)
-	}
-	return saveRemoval(ctx, w, *before)
 }
 
 func undoOf(st store.MemberStatus) (memberUndo, error) {

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -106,6 +107,163 @@ func TestMemberRemoveKeepsTheCopyWhenD1RunsTheDeleteLate(t *testing.T) {
 	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
 	if d1.person("m-priya") != 1 || d1.submissions("m-priya") != 2 {
 		t.Fatal("the member was lost")
+	}
+}
+
+// A refusal isn't final: D1 can still run what it refused. The copy stays until it can't any more.
+func TestMemberRefusedDeleteCanStillRun(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"remove", "delete"} {
+		for _, late := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, late %v", action, late), func(t *testing.T) {
+				e := newEnv(t)
+				d1 := withD1(t, e)
+				p := proxyD1(t, e, d1)
+				owner := e.owner()
+				sent := ""
+				p.on(func(w http.ResponseWriter, body string, _ func()) bool {
+					if !strings.Contains(body, deletePeople) {
+						return false
+					}
+					sent = body
+					refuseD1(w)
+					return true
+				})
+				wantRefusal(t, action, e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner), 502, "If they are still there after that, press Sync now.")
+				p.on(nil)
+				e.clock = e.clock.Add(14 * time.Minute)
+				e.srv.MemberUpkeep(t.Context())
+				syncMembers(t, e)
+				if savedCopies(e) == "none" {
+					t.Fatal("the copy is gone while D1 could still delete them")
+				}
+				if late {
+					d1.later(sent)
+				}
+				e.clock = e.clock.Add(2 * time.Minute)
+				e.srv.MemberUpkeep(t.Context())
+				list := e.mustOK(e.get("/api/members", owner))
+				if !late {
+					// Closed by itself: they are a member again, and can be removed.
+					if savedCopies(e) != "none" || list.num("unfinishedRemovals") != 0 {
+						t.Fatalf("not closed: %s", savedCopies(e))
+					}
+					e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+				} else if d1.person("m-priya") != 0 || list.num("unfinishedRemovals") != 1 {
+					t.Fatalf("nobody is told: %s", list.Raw)
+				}
+				e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+				if d1.person("m-priya") != 1 || d1.submissions("m-priya") != 2 {
+					t.Fatal("the member was lost")
+				}
+			})
+		}
+	}
+}
+
+// The refused delete found them gone, and they are back by Undo. Then D1 runs it after all.
+func TestMemberRefusedDeleteAfterAnUndo(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	p := proxyD1(t, e, d1)
+	owner := e.owner()
+	sent := ""
+	p.on(func(w http.ResponseWriter, body string, pass func()) bool {
+		if strings.Contains(body, deletePeople) {
+			sent = body
+			d1.later(body)
+			refuseD1(w)
+			return true
+		}
+		return false
+	})
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+	p.on(nil)
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	d1.later(sent)
+	syncMembers(t, e)
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	if d1.person("m-priya") != 1 || d1.submissions("m-priya") != 2 {
+		t.Fatal("the member was lost")
+	}
+}
+
+// They are still on the site after a refusal, so they can change their details there. That isn't
+// another registration, and doesn't keep the removal open.
+func TestMemberRefusedRemovalOfSomeoneWhoEdits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	owner := e.owner()
+	d1.refuse, d1.reason = deletePeople, "D1 is busy"
+	expectStatus(t, "refused", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502)
+	// The second refusal doesn't promise less than the first.
+	wantRefusal(t, "again", e.post("/api/members/m-priya/remove", map[string]any{}, owner), 502, "they are an ordinary member again")
+	d1.refuse = ""
+	d1.exec(`UPDATE People SET major='Art' WHERE person_id='m-priya'`)
+	syncMembers(t, e)
+	if got := e.mustOK(e.get("/api/members/m-priya", owner)); got.str("removal", "state") != "removing" || got.at("removal", "registeredAgainOn") != nil {
+		t.Fatalf("early: %s", got.Raw)
+	}
+	e.clock = e.clock.Add(16 * time.Minute)
+	e.srv.MemberUpkeep(t.Context())
+	if savedCopies(e) != "none" || d1.count(`SELECT count(*) FROM People WHERE person_id='m-priya' AND major='Art'`) != 1 {
+		t.Fatalf("not closed: %s", savedCopies(e))
+	}
+}
+
+// The 30 days of a removal end while a refused Delete could still take their new registration.
+func TestMemberRefusedDeleteOutlivesTheThirtyDays(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()))
+	d1.exec(priyaAgain)
+	e.clock = e.clock.Add(30*24*time.Hour - 5*time.Minute)
+	owner := e.owner()
+	d1.refuse, d1.reason = deletePeople, "D1 is busy"
+	wantRefusal(t, "refused", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner), 502, "try again in 20 minutes")
+	d1.refuse = ""
+	for _, step := range []struct {
+		wait time.Duration
+		want string
+	}{{6 * time.Minute, "removed"}, {10 * time.Minute, "expired"}} {
+		e.clock = e.clock.Add(step.wait)
+		e.srv.MemberUpkeep(t.Context())
+		if got := e.scalar(`SELECT state FROM member_status`); got != step.want {
+			t.Fatalf("%v later: %v, want %s", step.wait, got, step.want)
+		}
+		if got := e.mustOK(e.get("/api/members?removed=yes", owner)); (listed(got) == "m-priya") != (step.want == "removed") {
+			t.Fatalf("%v later: %s", step.wait, got.Raw)
+		}
+	}
+}
+
+// What an expired removal knew outlives a refused one, and Undo doesn't turn its accounts on.
+func TestMemberRefusedRemovalKeepsAnExpiredOne(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	const old = `{"accounts":[{"userId":"user-priya","wasOwner":false}],"attendance":[{"table":"reflections","id":"r-old"}],"joined":"2024-01-01"}`
+	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json,undo_json) VALUES('m-priya','expired',1,2,'{}',?)`, old)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	refused := func() {
+		d1.refuse, d1.reason = deletePeople, "D1 is busy"
+		expectStatus(t, "refused", e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()), 502)
+		d1.refuse = ""
+	}
+	refused()
+	refused()
+	e.clock = e.clock.Add(16 * time.Minute)
+	e.srv.MemberUpkeep(t.Context())
+	if got := e.scalar(`SELECT state||snapshot_json||undo_json FROM member_status`); got != "expired{}"+old {
+		t.Fatalf("left: %v", got)
+	}
+	refused()
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, e.owner()))
+	if e.scalar(`SELECT active FROM users WHERE id='user-priya'`) != int64(0) {
+		t.Fatal("Undo turned an account on that this removal never turned off")
 	}
 }
 
