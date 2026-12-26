@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { PERSON_MARK } from "../../components/PersonDrawer";
 import type { CurrentUser } from "../../../lib/contracts";
 import { navigate, useSearch } from "../../../lib/nav";
@@ -13,6 +13,7 @@ export default function MembersView({ me }: { me: CurrentUser }) {
   const [list, setList] = useState<ListState>({ filters: EMPTY, offset: 0 });
   /** The member whose Manage tab the profile's "Edit details" opens. */
   const [managing, setManaging] = useState<string | null>(null);
+  const linked = useRef("");
   const at = recordAt(location.pathname);
   if (at?.route.list === "/members")
     return (
@@ -20,6 +21,7 @@ export default function MembersView({ me }: { me: CurrentUser }) {
         key={at.id}
         me={me}
         id={at.id}
+        linked={linked}
         onEdit={(id) => {
           setManaging(id);
           navigate(`/members?person=${encodeURIComponent(id)}`);

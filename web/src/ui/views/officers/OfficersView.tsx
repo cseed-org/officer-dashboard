@@ -3,7 +3,7 @@ import { useApi, useLastData } from '../../../lib/api/useApi';
 import type { Contact, Officer } from '../../../lib/contracts';
 import { AccessSyncAttentionLine } from '../../settings/panels/AccessSyncPanel';
 import { can, type CurrentUser } from '../../../lib/session';
-import { currentParams, setParams, useSearch } from '../../../lib/nav';
+import { currentParams, navigate, setParams, useSearch } from '../../../lib/nav';
 import { usePersonParam } from '../../components/PersonDrawer';
 import { sortBy, sortHeaders, type Sort } from '../../components/PeopleTable';
 import { useAsk } from '../../components/ask';
@@ -11,7 +11,8 @@ import { Icon } from '../../components/Icon';
 import { DataTable, PageActions } from '../../components/kit';
 import { Toolbar, ToolbarSearch, ToolbarSelect } from '../../components/Toolbar';
 import { ErrorState, errorMessage, Loading, Notice } from '../../components/states';
-import { type OfficerSort, sortOfficers, officerColumns } from './columns';
+import { type OfficerSort, sinceOf, sortOfficers, officerColumns } from './columns';
+import { type DirectoryRow, directoryColumns, formerRows, officerRow } from './formerPeople';
 import { type SignInIssue, SignInAttentionList } from './SignInIssues';
 import { type InvitePrefill, InviteDialog } from './InviteDialog';
 import { recentInvites, InvitesSection } from './InvitesSection';
@@ -72,15 +73,12 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const loaded = useLastData(list);
   const officers = loaded?.officers ?? [];
   const needle = q.trim().toLowerCase();
-  const filtered = useMemo(
-    () =>
-      officers.filter((o) => {
-        if (needle && ![o.name, o.preferredName ?? '', o.title ?? '', o.schoolEmail ?? '', o.personalEmail ?? ''].some((v) => v.toLowerCase().includes(needle))) return false;
-        if (team && !o.subteams.some((t) => t.id === team)) return false;
-        return true;
-      }),
-    [officers, needle, team],
-  );
+  const shown = (o: Officer) => {
+    if (needle && ![o.name, o.preferredName ?? '', o.title ?? '', o.schoolEmail ?? '', o.personalEmail ?? ''].some((v) => v.toLowerCase().includes(needle))) return false;
+    if (team && !o.subteams.some((t) => t.id === team)) return false;
+    return true;
+  };
+  const filtered = useMemo(() => officers.filter(shown), [officers, needle, team]);
   const supportAll = supportList.status === 'ready' ? supportList.data.items : [];
   const support = sortBy(
     supportAll.filter((c) => !team && (!needle || [c.name, c.org, c.role, c.email].some((v) => v.toLowerCase().includes(needle)))),
@@ -95,7 +93,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const removed = canSync ? officers.filter((o) => o.active && o.access?.state === 'removed_by_hand') : [];
   const signInIssues: SignInIssue[] = [...signInAttention, ...removed.map((o) => ({ kind: 'removed' as const, userId: o.id, name: o.name }))];
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
-  const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
+  const ex = sortBy(formerRows(loaded.formerPeople ?? [], officers, shown, needle, team), sort, (r, k) => (k === 'name' ? r.name : r.officer ? sinceOf(r.officer) : null));
   const active = officers.filter((o) => o.active).length;
   const current = officers.find((o) => o.id === person.personId) ?? null;
   const accessState = current?.access?.state;
@@ -115,9 +113,11 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     setQ('');
     setTeam('');
   };
-  const columns = officerColumns({ me, canManage, sortHeader: sortHeaders(sort, setSort), open: person.open });
+  // Somebody without an account opens as the member they are.
+  const open = (r: DirectoryRow) => (r.officer ? person.open(r.officer.id) : navigate(`/members?person=${encodeURIComponent(r.id)}`));
+  const columns = directoryColumns(officerColumns({ me, canManage, sortHeader: sortHeaders(sort, setSort), open: person.open }), open);
   const groups = [
-    { id: 'officers', label: 'Officers', rows: activeRows, empty: filtering ? 'No officers match.' : 'No officers yet.' },
+    { id: 'officers', label: 'Officers', rows: activeRows.map(officerRow), empty: filtering ? 'No officers match.' : 'No officers yet.' },
     ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex, empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
   ];
 
@@ -152,10 +152,10 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
                   <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
                 </Toolbar>
               </div>
-              <DataTable<Officer> compact="people" caption="Officers directory" rows={[]} groups={groups}
-                columns={columns} rowKey={(o) => o.id}
-                rowData={(o) => ({ 'data-person-row': o.id, 'data-officer': o.id })}
-                onOpen={(o) => person.open(o.id)}
+              <DataTable<DirectoryRow> compact="people" caption="Officers directory" rows={[]} groups={groups}
+                columns={columns} rowKey={(r) => r.id}
+                rowData={(r) => ({ 'data-person-row': r.id, ...(r.officer ? { 'data-officer': r.id } : {}) })}
+                onOpen={open}
               />
               <p class="list-foot" data-officer-count>
                 <span>{active} active {active === 1 ? 'officer' : 'officers'} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}</span>

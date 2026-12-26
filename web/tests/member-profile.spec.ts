@@ -10,7 +10,7 @@ const drawer = (page: Page) => page.locator('#member-detail[open]');
 for (const theme of THEMES) {
   test(`A member's profile: facts, figures and one timeline by term · ${theme}`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await profiles(page, { 'm-maya': maya({ officers: [{ id: 'user-x', name: 'Maya Seed', title: 'Treasurer' }] }) });
+    await profiles(page, { 'm-maya': maya({ officers: [{ id: 'user-x', name: 'Maya Seed', title: 'Treasurer', isOwner: false, match: null }] }) });
     await devLogin(page, 'officer');
     await page.goto('/members/m-maya');
     await expect(page.getByRole('heading', { level: 1, name: 'Maya Seed' })).toBeFocused();
@@ -195,7 +195,7 @@ test('A member with two officer accounts has both, and their old addresses lead 
   const account = (id: string, title: string) => ({ id, name: 'Maya Seed', title, subteams: [], email: `${id}@uw.example`, memberId: 'm-maya' });
   const officers = [account('user-x', 'Treasurer'), account('user-y', 'Events desk')];
   await directory(page, [person('m-maya', 'Maya')], { officers });
-  await profiles(page, { 'm-maya': maya({ officers }) });
+  await profiles(page, { 'm-maya': maya({ officers: officers.map(({ id, name, title }) => ({ id, name, title, isOwner: false, match: null })) }) });
   await devLogin(page, 'officer');
   await page.goto('/members');
   await expect(page.locator('[data-officer-badge]')).toHaveText('Officer · 2, 2 accounts');

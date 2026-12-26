@@ -37,6 +37,8 @@ type DuplicateMember struct {
 	ID, FirstName, LastName, PreferredName string
 	UWEmail, CSEmail, PersonalEmail        string
 	JoinDate                               string
+	// Officer is set when this is an officer account beside a member (officer_pairs.go).
+	Officer *PairOfficer
 
 	keys [len(duplicateReasons)][]duplicateKey
 	sort string
@@ -165,11 +167,17 @@ func duplicateGroups(people []*DuplicateMember) (groups [len(duplicateReasons)]m
 	return groups
 }
 
-// dismissedDuplicates maps each pair of members answered "not the same person", the lower ID first,
-// to the rank of the strongest reason it was answered for. where narrows it.
-func (q *Queries) dismissedDuplicates(ctx context.Context, where string, args ...any) (map[[2]string]int, error) {
+// The two kinds of pair in duplicate_dismissals.
+const (
+	PairMembers       = "members"        // two members, the lower ID first
+	PairOfficerMember = "officer_member" // an account, then a member
+)
+
+// dismissedDuplicates maps each pair of this kind answered "not the same person" to the rank of the
+// strongest reason it was answered for. where narrows it.
+func (q *Queries) dismissedDuplicates(ctx context.Context, kind, where string, args ...any) (map[[2]string]int, error) {
 	out := map[[2]string]int{}
-	err := iter(q.q.QueryContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE pair = 'members'`+where, args...)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE pair = ?`+where, append([]any{kind}, args...)...)).each(func(rows *sql.Rows) error {
 		var ids [2]string
 		var reason string
 		if err := rows.Scan(&ids[0], &ids[1], &reason); err != nil {
@@ -186,13 +194,14 @@ func (q *Queries) dismissedDuplicates(ctx context.Context, where string, args ..
 
 // DuplicateMembers lists the pairs that wait for an officer, the strongest reason first and then by
 // name, each pair once. Pairs answered "not the same person" come back only for a stronger reason.
-func (q *Queries) DuplicateMembers(ctx context.Context) ([]*DuplicatePair, []CrowdedGroup, error) {
+// officers are accounts to look for beside the members: those that are no member yet.
+func (q *Queries) DuplicateMembers(ctx context.Context, officers ...*DuplicateMember) ([]*DuplicatePair, []CrowdedGroup, error) {
 	pairs, crowded := []*DuplicatePair{}, []CrowdedGroup{}
 	people, err := q.duplicateMembers(ctx, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	answered, err := q.dismissedDuplicates(ctx, "")
+	answered, err := q.dismissedDuplicates(ctx, PairMembers, "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -207,8 +216,14 @@ func (q *Queries) DuplicateMembers(ctx context.Context) ([]*DuplicatePair, []Cro
 			pairs = append(pairs, pair)
 		}
 	}
+	groupsOf := duplicateGroups(people)
+	beside, err := q.officerPairs(ctx, people, groupsOf, officers)
+	if err != nil {
+		return nil, nil, err
+	}
+	pairs = append(pairs, beside...)
 	said := map[string]int{}
-	for rank, groups := range duplicateGroups(people) {
+	for rank, groups := range groupsOf {
 		maps.DeleteFunc(groups, func(_ string, g *duplicateGroup) bool { return len(g.people) < 2 })
 		for _, key := range slices.Sorted(maps.Keys(groups)) {
 			g := groups[key]
@@ -245,7 +260,7 @@ func (q *Queries) WaitingDuplicate(ctx context.Context, one, other string) (*Dup
 	if pair == nil {
 		return nil, nil
 	}
-	answered, err := q.dismissedDuplicates(ctx, ` AND a_id = ? AND b_id = ?`, two[0].ID, two[1].ID)
+	answered, err := q.dismissedDuplicates(ctx, PairMembers, ` AND a_id = ? AND b_id = ?`, two[0].ID, two[1].ID)
 	if err != nil {
 		return nil, err
 	}
@@ -254,9 +269,9 @@ func (q *Queries) WaitingDuplicate(ctx context.Context, one, other string) (*Dup
 	}
 	listed := false
 	two[0].shares(two[1], func(rank int, key string) bool {
-		var crowd bool
-		crowd, err = q.duplicateCrowd(ctx, rank, key)
-		listed = err == nil && !crowd
+		var n int
+		n, err = q.duplicateCrowd(ctx, rank, key)
+		listed = err == nil && n <= duplicateGroupMax
 		return err == nil && !listed
 	})
 	if err != nil || !listed {
@@ -265,9 +280,9 @@ func (q *Queries) WaitingDuplicate(ctx context.Context, one, other string) (*Dup
 	return pair, nil
 }
 
-// duplicateCrowd says whether too many members share this to make pairs. For an address it reads
-// only the records that have its first part.
-func (q *Queries) duplicateCrowd(ctx context.Context, rank int, key string) (bool, error) {
+// duplicateCrowd counts the members who share this. For an address it reads only the records that
+// have its first part.
+func (q *Queries) duplicateCrowd(ctx context.Context, rank int, key string) (int, error) {
 	where, args := "", []any{}
 	if name, _, ok := strings.Cut(key, "@"); ok {
 		where = ` AND instr(fold(coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')),?) > 0`
@@ -280,36 +295,43 @@ func (q *Queries) duplicateCrowd(ctx context.Context, rank int, key string) (boo
 			n++
 		}
 	}
-	return n > duplicateGroupMax, err
+	return n, err
 }
 
-// DismissDuplicate remembers that two member records are two people, and for which reason they were
-// listed. id is this answer, for UndoDismissal.
+// DismissDuplicate remembers that two records are two people, and for which reason they were listed.
+// id is this answer, for UndoDismissal.
 func (q *Queries) DismissDuplicate(ctx context.Context, p *DuplicatePair, by *string, now int64) (id string, err error) {
 	id = auth.UUID()
-	return id, q.Exec(ctx, `INSERT INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_by,decided_at) VALUES(?,'members',?,?,?,?,?)`,
-		id, min(p.A.ID, p.B.ID), max(p.A.ID, p.B.ID), p.Reason, by, now)
+	kind, a, b := PairMembers, min(p.A.ID, p.B.ID), max(p.A.ID, p.B.ID)
+	if p.A.Officer != nil {
+		kind, a, b = PairOfficerMember, p.A.ID, p.B.ID
+	}
+	return id, q.Exec(ctx, `INSERT INTO duplicate_dismissals(id,pair,a_id,b_id,reason,decided_by,decided_at) VALUES(?,?,?,?,?,?,?)`, id, kind, a, b, p.Reason, by, now)
 }
 
-// UndoDismissal takes back one answer about two members and says which it was. An earlier one, for a
-// weaker reason, stands. ErrOutdated: it was taken back already, a member was deleted, or the pair
-// was answered again since, which takes a stronger reason.
-func (q *Queries) UndoDismissal(ctx context.Context, id string) (a, b, reason string, err error) {
-	err = q.q.QueryRowContext(ctx, `SELECT a_id, b_id, reason FROM duplicate_dismissals WHERE id = ? AND pair = 'members'`, id).Scan(&a, &b, &reason)
+// DuplicateAnswer is a saved "not the same person". A and B are as in duplicate_dismissals.
+type DuplicateAnswer struct{ Kind, A, B, Reason string }
+
+// UndoDismissal takes back one answer and says which it was. An earlier one, for a weaker reason,
+// stands. ErrOutdated: it was taken back already, a member was deleted, or the pair was answered
+// again since, which takes a stronger reason.
+func (q *Queries) UndoDismissal(ctx context.Context, id string) (DuplicateAnswer, error) {
+	var d DuplicateAnswer
+	err := q.q.QueryRowContext(ctx, `SELECT pair, a_id, b_id, reason FROM duplicate_dismissals WHERE id = ?`, id).Scan(&d.Kind, &d.A, &d.B, &d.Reason)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", ErrOutdated
+		return d, ErrOutdated
 	}
 	if err != nil {
-		return "", "", "", err
+		return d, err
 	}
-	answered, err := q.dismissedDuplicates(ctx, ` AND a_id = ? AND b_id = ?`, a, b)
+	answered, err := q.dismissedDuplicates(ctx, d.Kind, ` AND a_id = ? AND b_id = ?`, d.A, d.B)
 	if err != nil {
-		return "", "", "", err
+		return d, err
 	}
-	if duplicateReasons[answered[[2]string{a, b}]] != reason {
-		return "", "", "", ErrOutdated
+	if duplicateReasons[answered[[2]string{d.A, d.B}]] != d.Reason {
+		return d, ErrOutdated
 	}
-	return a, b, reason, q.Exec(ctx, `DELETE FROM duplicate_dismissals WHERE id = ?`, id)
+	return d, q.Exec(ctx, `DELETE FROM duplicate_dismissals WHERE id = ?`, id)
 }
 
 // PlanDuplicateAnswers adds to a deletion the audit entries about pairs with this member. Those

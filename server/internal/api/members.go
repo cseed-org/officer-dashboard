@@ -30,6 +30,7 @@ func (c *Ctx) memberFilter() (store.MemberFilter, error) {
 		f.GradYear = r.Str("gradYear", validate.S{Max: 20}).V
 		f.Officer = r.Str("officer", validate.S{Enum: []string{"yes", "no"}}).V
 		f.Removed = r.Str("removed", validate.S{Enum: []string{"yes"}}).V == "yes"
+		f.MembersOnly = r.Str("rows", validate.S{Enum: []string{"members"}}).V != ""
 		f.Limit = int(r.Int("limit", validate.I{Min: validate.Lo(1), Max: validate.Lo(200), HasDef: true, Def: 50}).V)
 		f.Offset = int(r.Int("offset", validate.I{Min: validate.Lo(0), Max: validate.Lo(1000000), HasDef: true, Def: 0}).V)
 	})
@@ -61,7 +62,7 @@ func (c *Ctx) membersList() error {
 	// The directory is the officer-only rows (no member row shares their email) followed by the
 	// mirror rows, paged together: offset and total count both. Display only.
 	extras := officerOnlyRows(officers, f)
-	if f.Removed {
+	if f.Removed || f.MembersOnly {
 		extras = []MemberOfficerDTO{}
 	}
 	e := len(extras)
@@ -141,6 +142,7 @@ type MemberOfficerDTO struct {
 	Subteams []string `json:"subteams"`
 	Email    string   `json:"email"`
 	MemberID *string  `json:"memberId"`
+	IsOwner  bool     `json:"isOwner"`
 	// find is what a search looks in: the name, the email shown, and those the viewer sees in Officers.
 	find string
 }
@@ -210,7 +212,7 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 		if !u.Active {
 			continue
 		}
-		o := MemberOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, Subteams: []string{}}
+		o := MemberOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, IsOwner: u.IsOwner, Subteams: []string{}}
 		emails := []string{}
 		if p, ok := profiles[u.ID]; ok {
 			for _, t := range people.teams(p.SubteamIDs) {
@@ -262,9 +264,13 @@ func (c *Ctx) memberDetail() error {
 	if err != nil {
 		return err
 	}
+	linked, err := c.onlyLinked(c.Context(), q, t.person.ID, accounts)
+	if err != nil {
+		return err
+	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	t.person.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": t.person, "removal": removal, "potentialAlum": alum, "accounts": accounts})
+	writeJSON(c.W, 200, map[string]any{"member": t.person, "removal": removal, "potentialAlum": alum, "accounts": accounts, "linkedAccounts": linked})
 	return nil
 }
 func (c *Ctx) cloudflareSync() error {

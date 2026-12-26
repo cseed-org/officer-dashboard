@@ -64,6 +64,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/members/{id}/delete", (*Ctx).memberDelete, holds(auth.EditOfficers).browserOnly().andMore())
 	h("PUT /api/members/{id}/potential-alum", (*Ctx).memberAlumMark, holds(auth.Admin))
 	h("DELETE /api/members/{id}/potential-alum", (*Ctx).memberAlumClear, holds(auth.Admin))
+	h("PUT /api/members/{id}/former-officer", (*Ctx).memberFormerMark, holds(auth.EditOfficers).browserOnly())
+	h("DELETE /api/members/{id}/former-officer", (*Ctx).memberFormerClear, holds(auth.EditOfficers).browserOnly())
 	h("GET /api/analytics/attendance", (*Ctx).analyticsAttendance, officer.andMore())
 	h("GET /api/analytics/growth", (*Ctx).analyticsGrowth, officer)
 	h("GET /api/analytics/events", (*Ctx).analyticsEvents, officer)
@@ -75,6 +77,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/people/duplicates/dismiss", (*Ctx).duplicateDismiss, holds(auth.EditOfficers).browserOnly())
 	h("POST /api/people/duplicates/undo", (*Ctx).duplicateDismissUndo, holds(auth.EditOfficers).browserOnly())
 	// Which member an officer is, said by hand (officer_links.go). Not MCP tools either.
+	h("GET /api/people/officer-links", (*Ctx).officerLinksList, holds(auth.EditOfficers).browserOnly())
 	h("GET /api/people/officer-links/current", (*Ctx).officerLinkCurrent, holds(auth.EditOfficers).browserOnly().andMore())
 	h("GET /api/people/officer-links/preview", (*Ctx).officerLinkPreview, holds(auth.EditOfficers).browserOnly().andMore())
 	h("POST /api/people/officer-links", (*Ctx).officerLink, holds(auth.EditOfficers).browserOnly().andMore())
