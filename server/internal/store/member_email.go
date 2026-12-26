@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -37,4 +38,30 @@ func (q *Queries) currentMemberEmails(ctx context.Context, emails []string, onRe
 		}
 	}
 	return out, nil
+}
+
+// EmailsOfOthers says which of these addresses (folded, without spaces around them) are also on the
+// record of another member than this one, so removing a duplicate record never touches what still
+// belongs to the person's other record.
+func (q *Queries) EmailsOfOthers(ctx context.Context, personID string, emails []string) (map[string]bool, error) {
+	// Go cuts more off the ends than the space that SQLite's trim() does: the rest of it in ASCII is
+	// named here, and an address with anything beyond ASCII is compared below in any case.
+	key := func(field string) string {
+		return `lower(trim(coalesce(` + field + `,''), char(9,10,11,12,13,32)))`
+	}
+	asked := func(k string) string {
+		return k + ` IN (SELECT value FROM json_each(?2)) OR length(` + k + `) <> octet_length(` + k + `)`
+	}
+	// The LIMIT keeps SQLite from working the addresses out again at each place that uses them.
+	found, err := q.texts(ctx, `WITH other AS MATERIALIZED (
+	 SELECT uw, cs, personal FROM (SELECT `+key(`uw_email`)+` AS uw, `+key(`json_extract(record_json,'$.cs_email')`)+` AS cs, `+key(`json_extract(record_json,'$.personal_email')`)+` AS personal
+	  FROM members_mirror WHERE person_id<>?1 LIMIT -1) WHERE `+asked("uw")+` OR `+asked("cs")+` OR `+asked("personal")+`)
+	SELECT uw FROM other UNION ALL SELECT cs FROM other UNION ALL SELECT personal FROM other`, personID, jsonList(emails))
+	out := map[string]bool{}
+	for _, e := range found {
+		if e = Fold(strings.TrimSpace(e)); e != "" && slices.Contains(emails, e) {
+			out[e] = true
+		}
+	}
+	return out, err
 }
