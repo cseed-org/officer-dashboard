@@ -55,7 +55,7 @@ func (b *mergeBack) visits(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	addresses, err := b.MemberMatches(ctx)
+	addresses, err := b.visitOwners(ctx)
 	if err != nil {
 		return err
 	}
@@ -113,10 +113,10 @@ func (b *mergeBack) visits(ctx context.Context) error {
 // share is which addresses of a row go to whom, but for what stays with the kept member. A guest's
 // visit whose address was changed since goes to the guest of that address, as in an import; moved
 // has the guest it was by the one it goes to.
-func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses map[string]MemberMatch) (groups map[visitOwner][]string, order []visitOwner, moved map[string]string, err error) {
+func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses func(email string) MemberMatch) (groups map[visitOwner][]string, order []visitOwner, moved map[string]string, err error) {
 	groups, moved = map[visitOwner][]string{}, map[string]string{}
 	for i, r := range g.all() {
-		address := addresses[Fold(r.Email)].PersonID
+		address := addresses(r.Email).PersonID
 		to, clear := b.whose(could[i], address)
 		if to.attendee != "" {
 			to.attendee = guests[to.attendee]
@@ -298,7 +298,7 @@ func (b *mergeBack) whose(could map[visitOwner]bool, address string) (to visitOw
 
 // giveBack takes these addresses' registrations out of the kept member's row. from is the row they
 // were in before the merge, nil when they are new.
-func (b *mergeBack) giveBack(ctx context.Context, g *guestRow, emails []string, to visitOwner, from *savedVisit, addresses map[string]MemberMatch) error {
+func (b *mergeBack) giveBack(ctx context.Context, g *guestRow, emails []string, to visitOwner, from *savedVisit, addresses func(email string) MemberMatch) error {
 	back := &guestRow{ID: g.ID, EventID: g.EventID, Match: "none", BatchID: g.BatchID, Source: g.Source, CreatedAt: g.CreatedAt}
 	if from != nil {
 		back.Match = from.Match
@@ -311,7 +311,7 @@ func (b *mergeBack) giveBack(ctx context.Context, g *guestRow, emails []string, 
 	}
 	if to.member != "" {
 		back.MemberID = &to.member
-		if o := addresses[Fold(emails[0])]; o.PersonID == to.member {
+		if o := addresses(emails[0]); o.PersonID == to.member {
 			back.Match = o.Via
 		}
 	} else {
@@ -339,7 +339,7 @@ func (b *mergeBack) giveBack(ctx context.Context, g *guestRow, emails []string, 
 		for _, e := range emails {
 			g.take(e)
 		}
-		if o := addresses[Fold(g.Email)]; o.PersonID == b.Kept.ID {
+		if o := addresses(g.Email); o.PersonID == b.Kept.ID {
 			g.Match = o.Via
 		}
 		if err := b.saveGuestRow(ctx, g); err != nil {

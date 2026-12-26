@@ -113,8 +113,12 @@ func newMergeBench(b *testing.B, size scaleSize) *mergeBench {
 		b.Fatalf("synced %v members", n)
 	}
 	l.fill(size.officers)
-	for i := range benchMerged[size.name] {
-		l.merge(fmt.Sprintf("m-%05d", 301+2*i), fmt.Sprintf("m-%05d", 300+2*i))
+	l.merge("m-00301", "m-00300")
+	for i := range benchMerged[size.name] - 1 { // copies: a real one takes seconds
+		if _, err := l.db.W.Exec(`INSERT INTO member_merges SELECT ?1,?2,?3,'merged',started_at,started_by,undo_until,plan_json,local_json,undo_json,expires_at,revision,tries,problem,moved_json FROM member_merges WHERE kept_id='m-00301'`,
+			fmt.Sprintf("copy-%d", i), fmt.Sprintf("m-%05d", 303+2*i), fmt.Sprintf("m-%05d", 302+2*i)); err != nil {
+			b.Fatal(err)
+		}
 	}
 	return l
 }

@@ -93,22 +93,36 @@ func changedRows(before, after map[string]json.RawMessage, always []string) Merg
 // mergeOwned says whose things are: addresses and officer accounts by member, and why each officer
 // link is paused. An account whose addresses name different members has "" as its member. visits are
 // those of others under an address of the two members (both), by row and address.
-type mergeOwned struct{ emails, officers, paused, visits map[string]string }
+type mergeOwned struct {
+	emails                   map[string]emailOwner
+	officers, paused, visits map[string]string
+	// written are the addresses of the officer accounts, each as account and address.
+	written [][2]string
+}
 
 func (q *Queries) mergeOwners(ctx context.Context, both string) (o mergeOwned, err error) {
-	if o.emails, err = q.textPairs(ctx, `SELECT email, person_id FROM member_email`); err != nil {
+	if o.emails, err = q.emailOwners(ctx); err != nil {
 		return o, err
 	}
-	if o.officers, err = q.textPairs(ctx, `SELECT user_id, coalesce(person_id,'') FROM officer_member`); err != nil {
+	if err = o.readOfficers(ctx, q); err != nil {
 		return o, err
 	}
 	if o.paused, err = q.textPairs(ctx, `SELECT user_id, coalesce(paused,'') FROM officer_links`); err != nil {
 		return o, err
 	}
-	o.visits, err = q.textPairs(ctx, `SELECT g.id||'/'||r.email, g.member_id FROM member_email o
-	 JOIN (SELECT id AS row, email FROM event_guests UNION SELECT guest_row_id, email FROM event_guest_addresses WHERE former = 0) r ON r.email = o.email
-	 JOIN event_guests g ON g.id = r.row
-	 WHERE o.person_id IN (SELECT value FROM json_each(?1)) AND g.member_id NOT IN (SELECT value FROM json_each(?1))`, both)
+	var two, theirs []string
+	if err := json.Unmarshal([]byte(both), &two); err != nil {
+		return o, err
+	}
+	for email, of := range o.emails {
+		if slices.Contains(two, of.person) {
+			theirs = append(theirs, email)
+		}
+	}
+	o.visits, err = q.textPairs(ctx, `WITH theirs AS MATERIALIZED (SELECT value FROM json_each(?2)), two AS MATERIALIZED (SELECT value FROM json_each(?1))
+	 SELECT id||'/'||email, member_id FROM event_guests WHERE email IN theirs AND member_id NOT IN two
+	 UNION ALL SELECT g.id||'/'||a.email, g.member_id FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id
+	 WHERE a.former = 0 AND a.email IN theirs AND g.member_id NOT IN two`, both, jsonList(theirs))
 	return o, err
 }
 
@@ -122,32 +136,40 @@ const recordEmails = `SELECT m.person_id, lower(trim(e.value, char(9,10,13,32)))
 // third member. The next sync would do the same. An address that somebody has only because it is
 // confirmed for them isn't decided there, and neither is an account that changes by one.
 func (q *Queries) dropDecided(ctx context.Context, both string, was, is mergeOwned) error {
-	changed := []string{}
+	var two, open []string
+	if err := json.Unmarshal([]byte(both), &two); err != nil {
+		return err
+	}
+	changed := map[string]bool{}
 	for _, o := range []mergeOwned{was, is} {
 		for e := range o.emails {
-			if was.emails[e] != is.emails[e] {
-				changed = append(changed, e)
+			if was.emails[e].person != is.emails[e].person && !changed[e] {
+				changed[e] = true
+				if !is.emails[e].alias() {
+					open = append(open, e)
+				}
 			}
 		}
 	}
-	decided, err := q.texts(ctx, `SELECT DISTINCT value FROM json_each(?1) WHERE value NOT IN (SELECT email FROM member_email WHERE via = 'alias') 
-	 AND value IN (SELECT email FROM (`+recordEmails+`) WHERE person_id NOT IN (SELECT value FROM json_each(?2)))`, jsonList(changed), both)
+	decided, err := q.textSet(ctx, `SELECT DISTINCT value FROM json_each(?1)
+	 WHERE value IN (SELECT email FROM (`+recordEmails+`) WHERE person_id NOT IN (SELECT value FROM json_each(?2)))`, jsonList(open), both)
 	if err != nil {
 		return err
 	}
-	accounts, err := q.texts(ctx, `SELECT a.user_id FROM officer_address a LEFT JOIN member_email m ON m.email = a.email GROUP BY a.user_id
-	 HAVING max(a.email IN (SELECT value FROM json_each(?1)) OR coalesce(m.person_id NOT IN (SELECT value FROM json_each(?2)), 0))
-	  AND NOT max(coalesce(m.via, '') = 'alias' AND a.email IN (SELECT value FROM json_each(?3)))`, jsonList(decided), both, jsonList(changed))
-	if err != nil {
-		return err
+	drop, keep := map[string]bool{}, map[string]bool{}
+	for _, w := range is.written {
+		of, owned := is.emails[w[1]]
+		drop[w[0]] = drop[w[0]] || decided[w[1]] || owned && !slices.Contains(two, of.person)
+		keep[w[0]] = keep[w[0]] || of.alias() && changed[w[1]]
 	}
+	account := func(id, _ string) bool { return drop[id] && !keep[id] }
 	for _, o := range []mergeOwned{was, is} {
-		maps.DeleteFunc(o.emails, func(e, _ string) bool { return slices.Contains(decided, e) })
-		maps.DeleteFunc(o.officers, func(id, _ string) bool { return slices.Contains(accounts, id) })
-		maps.DeleteFunc(o.paused, func(id, _ string) bool { return slices.Contains(accounts, id) })
+		maps.DeleteFunc(o.emails, func(e string, _ emailOwner) bool { return decided[e] })
+		maps.DeleteFunc(o.officers, account)
+		maps.DeleteFunc(o.paused, account)
 		maps.DeleteFunc(o.visits, func(key, _ string) bool {
 			_, email, _ := strings.Cut(key, "/")
-			return slices.Contains(decided, email)
+			return decided[email]
 		})
 	}
 	return nil
@@ -172,18 +194,29 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 		return err
 	}
 	gained := []string{}
-	for kind, pair := range map[string][2]map[string]string{"address": {was.emails, is.emails}, "officer": {was.officers, is.officers}} {
-		keys := maps.Clone(pair[0])
-		maps.Copy(keys, pair[1])
-		for key := range keys {
-			from, to := pair[0][key], pair[1][key]
-			switch {
-			case fine(from, to):
-			case from != "" || gains == nil || to != *gains:
-				things.add(kind, key, from, to)
-			default:
-				gained = append(gained, key)
-			}
+	compare := func(kind, key, from, to string) {
+		switch {
+		case fine(from, to):
+		case from != "" || gains == nil || to != *gains:
+			things.add(kind, key, from, to)
+		default:
+			gained = append(gained, key)
+		}
+	}
+	for email, of := range is.emails {
+		compare("address", email, was.emails[email].person, of.person)
+	}
+	for email, of := range was.emails {
+		if _, still := is.emails[email]; !still {
+			compare("address", email, of.person, "")
+		}
+	}
+	for id, member := range is.officers {
+		compare("officer", id, was.officers[id], member)
+	}
+	for id, member := range was.officers {
+		if _, still := is.officers[id]; !still {
+			compare("officer", id, member, "")
 		}
 	}
 	pauses := maps.Clone(was.paused)

@@ -250,7 +250,7 @@ func (q *Queries) moveAlumMark(ctx context.Context, m MergeMove) error {
 // with an address that was nobody's while both records had it is the kept member now.
 func (q *Queries) moveVisits(ctx context.Context, m MergeMove, emails string) error {
 	who := AuditEntry{ActorUserID: m.By, CreatedAt: Ms(m.Now)}
-	match, err := q.newMatcher(ctx, nil, m.Now)
+	whose, err := q.visitOwners(ctx)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func (q *Queries) moveVisits(ctx context.Context, m MergeMove, emails string) er
 			theirs = append(theirs, r.Email)
 		}
 		to := MemberMatch{m.Kept.ID, g.Match}
-		if o, ok := match.members[Fold(g.Email)]; ok && o.PersonID == m.Kept.ID {
+		if o := whose(g.Email); o.PersonID == m.Kept.ID {
 			to.Via = o.Via
 		}
 		if _, err := q.giveToMember(ctx, g, theirs, to); err != nil {
@@ -283,8 +283,14 @@ func (q *Queries) moveVisits(ctx context.Context, m MergeMove, emails string) er
 	}); err != nil {
 		return err
 	}
+	var match *matcher // most merges have no such guest
 	for _, a := range guests {
-		if o, ok := match.members[Fold(a.Email)]; ok && o.PersonID == m.Kept.ID {
+		if o := whose(a.Email); o.PersonID == m.Kept.ID {
+			if match == nil {
+				if match, err = q.newMatcher(ctx, nil, m.Now); err != nil {
+					return err
+				}
+			}
 			if _, err := q.mergeAttendee(ctx, match, a, o, "", who); err != nil {
 				return err
 			}
