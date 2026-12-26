@@ -47,6 +47,8 @@ type OfficerDTO struct {
 	SignInUses  *string `json:"signInUses,omitempty"`
 	// Access is their Cloudflare access state, under the same rule as AccessEmail.
 	Access *AccessStateDTO `json:"access,omitempty"`
+	// Former: someone made them a former officer. For the same viewers as AccessEmail.
+	Former *FormerOfficerDTO `json:"former,omitempty"`
 }
 
 func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store.Invite, privileged, showAccess bool) OfficerDTO {
@@ -106,8 +108,7 @@ func (c *Ctx) officerInvites(ctx context.Context, q *store.Queries) (map[string]
 }
 
 func (c *Ctx) officersList() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	privileged := c.has(auth.EditOfficers)
@@ -131,8 +132,16 @@ func (c *Ctx) officersList() error {
 	}
 	out := []OfficerDTO{}
 	var access *accesssync.StateIndex
+	var former map[string]*store.FormerRecord
+	res := map[string]any{"canManage": privileged}
 	if privileged && c.Agent == "" {
 		if access, err = c.accessIndex(ctx, q); err != nil {
+			return err
+		}
+		if former, err = q.FormerRecords(ctx); err != nil {
+			return err
+		}
+		if res["formerPeople"], err = c.formerPeople(ctx, q, users, former); err != nil {
 			return err
 		}
 	}
@@ -147,6 +156,7 @@ func (c *Ctx) officersList() error {
 			p = &v
 		}
 		o := officerDTO(u, p, people, invites[u.ID], privileged, c.Agent == "")
+		o.Former = formerOfficerDTO(former[u.ID], people)
 		if access != nil {
 			o.Access = accessState(access, u.AccessEmail, u.Active)
 		}
@@ -156,68 +166,16 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged}
+	res["officers"], res["subteams"] = out, teams
 	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
 	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
-		attention, err := signInAttention(ctx, q, users)
-		if err != nil {
+		if res["signInAttention"], err = signInAttention(ctx, q, users); err != nil {
 			return err
 		}
-		res["signInAttention"] = attention
 	}
 	writeJSON(c.W, 200, res)
 	return nil
-}
-
-// SignInAttentionDTO is one active person whose sign-in email needs a look. Kind "missing":
-// they have none yet. Kind "unconfirmed": they have no sign-in address, and Email is the
-// address on record (typed by themself) that an admin confirms or a verified sign-in proves. Kind "conflict": Email could not become their sign-in email, or they
-// signed in to Cloudflare with Email although their sign-in email is another address. Source
-// says where Email came from: "cloudflare_access" (they signed in to Cloudflare with it) or
-// "migration" (it is their school email). HeldByName (an account, or an open invite when
-// HeldBy is "invite") already has it; HeldBy is empty when they signed in with an address
-// that is neither their school nor their personal email.
-type SignInAttentionDTO struct {
-	UserID     string  `json:"userId"`
-	Name       string  `json:"name"`
-	Kind       string  `json:"kind"`
-	Email      *string `json:"email"`
-	HeldBy     *string `json:"heldBy"`
-	HeldByName *string `json:"heldByName"`
-	Source     *string `json:"source"`
-}
-
-func signInAttention(ctx context.Context, q *store.Queries, users []store.User) ([]SignInAttentionDTO, error) {
-	conflicts, err := q.AccessEmailConflicts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	byUser := map[string]store.AccessEmailConflict{}
-	for _, c := range conflicts {
-		byUser[c.UserID] = c
-	}
-	out := []SignInAttentionDTO{}
-	for i := range users {
-		u := &users[i]
-		// Everyone active with no sign-in email, and anyone with an open conflict: an
-		// address they signed in with that is not their sign-in email.
-		if _, conflict := byUser[u.ID]; !u.Active || (u.AccessEmail != nil && !conflict) {
-			continue
-		}
-		a := SignInAttentionDTO{UserID: u.ID, Name: u.Name, Kind: "missing"}
-		// A school email on record that nobody confirmed (the person typed it themself, before
-		// this release): an admin confirms it, or a verified Cloudflare sign-in with it does.
-		if eff := userEmails(u).effective(); u.AccessEmail == nil && eff != nil {
-			a.Kind, a.Email = "unconfirmed", eff
-		}
-		if c, ok := byUser[u.ID]; ok {
-			c := c
-			a.Kind, a.Email, a.HeldBy, a.HeldByName, a.Source = "conflict", &c.Email, &c.HeldBy, &c.HeldByName, &c.Source
-		}
-		out = append(out, a)
-	}
-	return out, nil
 }
 
 // visibleOfficer reads an officer's account. A former officer's is only for the privileged.
@@ -253,13 +211,17 @@ func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, priv
 			return nil, err
 		}
 		o.Access = accessState(access, u.AccessEmail, u.Active)
+		former, err := q.FormerRecord(ctx, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		o.Former = formerOfficerDTO(former, people)
 	}
 	return &o, nil
 }
 
 func (c *Ctx) officerDetail() error {
-	_, err := c.officer()
-	if err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
 	o, err := c.loadOfficer(c.Context(), c.S.db.Read(), c.R.PathValue("id"), c.has(auth.EditOfficers))
@@ -304,6 +266,9 @@ func (c *Ctx) officerUpdate() error {
 			}
 		}
 		if teamsSet {
+			if err := notFormer(ctx, q, &store.User{ID: before.ID, Name: before.Name}); err != nil {
+				return err
+			}
 			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
 			}
@@ -611,7 +576,7 @@ func (c *Ctx) profilePut() error {
 	ctx := c.Context()
 	var resp map[string]any
 	var messages []optionalDM
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	err = c.officerWrite(func(q *store.Queries) error { // a save under way gives a former officer nothing back
 		before, err := q.ProfileByUser(ctx, u.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err

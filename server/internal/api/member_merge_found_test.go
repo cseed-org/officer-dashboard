@@ -333,6 +333,8 @@ func TestMergeUndoAfterAnEdit(t *testing.T) {
 			[]string{"first name “Rowan”", "major “Physics”"}, []string{"Wren", "Art"}, ""},
 		"an empty text": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET campus='Tacoma' WHERE person_id='m-rowan'`, `UPDATE People SET campus='' WHERE person_id='m-rowan'`,
 			[]string{"no campus", "put that back in the membership database"}, nil, `UPDATE People SET campus='' WHERE person_id='m-rowan'`},
+		"a former officer mark": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET has_been_cseed_officer=1 WHERE person_id='m-rowan'`, `UPDATE People SET has_been_cseed_officer=0 WHERE person_id='m-rowan'`,
+			[]string{"It is about: former officer mark. Right after the merge it had: no former officer mark. If", "put that back, undo"}, []string{"isn't shown"}, `UPDATE People SET has_been_cseed_officer=0`},
 		"an email that isn't one": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET personal_email=NULL WHERE person_id='m-rowan'`, `UPDATE People SET personal_email='none yet' WHERE person_id='m-rowan'`,
 			[]string{"“none yet”", "put that back in the membership database"}, nil, `UPDATE People SET personal_email='none yet' WHERE person_id='m-rowan'`},
 	} {
@@ -366,4 +368,19 @@ func TestMergeUndoAfterAnEdit(t *testing.T) {
 			l.mustOK(l.confirmUndo(l.mustOK(l.get(mergePath+"/undo", l.owner())), l.owner()))
 		})
 	}
+}
+
+// The mark that a merge brought along, taken off and put back with the buttons of the profile. It ends
+// the undo only without a form of their own: else having none is as before the merge.
+func TestMergeUndoAfterTheFormerMark(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	l.mustOK(l.confirm(l.look(l.owner()), l.owner()))
+	l.mustOK(l.do("DELETE", "/api/members/"+keptID+"/former-officer", nil, l.owner()))
+	l.mustOK(l.get(mergePath+"/undo", l.owner()))
+	l.d1.exec(`DELETE FROM Membership_submissions WHERE submission_id='r1'`)
+	r := l.get(mergePath+"/undo", l.owner())
+	wantRefusal(t, "without the mark", r, 409, "It is about: former officer mark. Right after the merge it had: the former officer mark. If this is still the same person, put that back, undo")
+	l.mustOK(l.do("PUT", "/api/members/"+keptID+"/former-officer", nil, l.owner()))
+	l.mustOK(l.confirmUndo(l.mustOK(l.get(mergePath+"/undo", l.owner())), l.owner()))
 }

@@ -64,6 +64,10 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
     void copyText(u.discordId).then((ok) => (ok ? said(`Copied ${u.name}’s Discord ID.`, 'positive') : failed()));
   };
 
+  // Only the Officers page turns a former officer's account on, because it also gives them a team.
+  const sayFormer = (u: AdminUser) =>
+    setNotice({ tone: 'negative', text: `${u.name} is a former officer, so their account can’t be turned on here. Someone with Edit officers and Deactivate accounts can choose “Make officer again” on their page in Officers.`, n: Date.now() });
+
   const ownership = async (u: AdminUser, action: 'add' | 'remove' | 'transfer') => {
     const [title, body, button] = action === 'transfer'
       ? [`Transfer ownership to ${u.name}?`, 'They become an owner and you stop being one; your teams then determine your permissions. Other co-owners keep their access.', 'Transfer ownership']
@@ -105,6 +109,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
             ask={ask}
             busyId={busyId}
             patch={patch}
+            sayFormer={sayFormer}
             copyId={copyId}
             q={q}
             setQ={setQ}
@@ -149,6 +154,7 @@ function UserList({
   ask,
   busyId,
   patch,
+  sayFormer,
   copyId,
   q,
   setQ,
@@ -164,6 +170,7 @@ function UserList({
   ask: Ask;
   busyId: string | null;
   patch: (u: AdminUser, body: { active?: boolean }, msg: string) => void;
+  sayFormer: (u: AdminUser) => void;
   copyId: (u: AdminUser) => void;
   q: string;
   setQ: (s: string) => void;
@@ -219,7 +226,7 @@ function UserList({
                     {u.name}
                     {u.isOwner && <em>Owner</em>}
                     {u.id === meId && <em>You</em>}
-                    {!u.active && <em>Deactivated</em>}
+                    {!u.active && <em>{u.former ? 'Former officer' : 'Deactivated'}</em>}
                   </b>
                   {u.title && <span class="people-title">{u.title}</span>}
                 </span>
@@ -250,6 +257,7 @@ function UserList({
                             : {
                                 label: 'Reactivate',
                                 onSelect: async () => {
+                                  if (u.former) return sayFormer(u);
                                   if (!(await ask({ of: u.id, title: `Reactivate ${u.name}?`, body: 'They can sign in with Discord again.', confirm: 'Reactivate' }))) return;
                                   void patch(u, { active: true }, `${u.name} is active again.`);
                                 },

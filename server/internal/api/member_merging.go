@@ -53,6 +53,9 @@ var mergeColumns = []struct{ column, name string }{
 	{"major", "major"}, {"grad_year", "graduation year"}, {"campus", "campus"}, {"pronouns", "pronouns"}, {"join_date", "join date"},
 }
 
+// mergeShown are the details that a refusal names.
+var mergeShown = append(slices.Clone(mergeColumns), struct{ column, name string }{formerColumn, "former officer mark"})
+
 // mergeAsk is a merge that an officer looks at or confirms.
 type mergeAsk struct {
 	kept, extra cloudflare.Person
@@ -376,7 +379,7 @@ func (c *Ctx) mergeAnswer(err error, undo bool) error {
 // doesn't show stay unnamed.
 func (c *Ctx) mergeInTheWay(r *cfsync.MergeRefused) string {
 	names, out := []string{}, ""
-	for _, m := range mergeColumns {
+	for _, m := range mergeShown {
 		if slices.Contains(r.Columns, m.column) {
 			names = append(names, m.name)
 		}
