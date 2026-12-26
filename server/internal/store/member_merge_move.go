@@ -30,6 +30,8 @@ type MergeMove struct {
 	WasKept, WasExtra, Kept cloudflare.Person
 	// Submissions are all the kept member has now.
 	Submissions []cloudflare.Submission
+	// Made: D1 has the merge already, so an address of a third member's record is whose D1 says.
+	Made bool
 }
 
 func (m MergeMove) both() string { return jsonList([]string{m.WasKept.ID, m.WasExtra.ID}) }
@@ -88,7 +90,7 @@ func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, erro
 			return out, err
 		}
 	}
-	if err := q.checkOwners(ctx, m.both(), owners, func(from, to string) bool {
+	if err := q.checkOwners(ctx, m.both(), owners, m.Made, func(from, to string) bool {
 		return from == to || from == m.WasExtra.ID && to == m.Kept.ID
 	}, &m.Kept.ID); err != nil {
 		return out, err

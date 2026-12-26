@@ -68,6 +68,7 @@ func moveLocal(ctx context.Context, q *store.Queries, m store.MemberMerge, now c
 	if err != nil {
 		return nil, err
 	}
+	move.Made = true
 	out, err := q.MoveMerged(ctx, move)
 	return &out, err
 }

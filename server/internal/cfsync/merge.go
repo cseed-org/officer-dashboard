@@ -14,7 +14,8 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Merging two member records in D1, and undoing it. Nothing calls Merge or UndoMerge yet.
+// Merging two member records in D1, and undoing it. api/member_merging.go calls both,
+// and is switched off.
 //
 // cloudflare.MergePlan has the statements and why they can't run at the wrong moment. The rules here:
 //   - The plan is on disk before D1 is called, and every attempt is, before it is sent.
