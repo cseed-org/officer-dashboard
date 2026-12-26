@@ -232,6 +232,7 @@ var unavailable = map[string]bool{
 	"DELETE /api/settings/connections/{name}": true,
 	// Nor is the member directory in Cloudflare D1.
 	"PATCH /api/members/{id}": true, "GET /api/members/{id}/delete-preview": true,
+	"PUT /api/members/{id}/former-officer": true, "DELETE /api/members/{id}/former-officer": true,
 	"POST /api/members/{id}/remove": true, "POST /api/members/{id}/restore": true,
 }
 

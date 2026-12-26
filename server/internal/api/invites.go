@@ -157,7 +157,7 @@ func (c *Ctx) hasAccount(ctx context.Context, q *store.Queries, owner *store.Use
 		return conflict(fmt.Sprintf("That Discord account already belongs to %s. They can sign in now.", owner.Name))
 	}
 	if _, err := c.canIn(q, auth.EditOfficers); err != nil || c.Agent != "" {
-		return conflict(fmt.Sprintf("That Discord account belongs to %s, whose account is off. Ask someone with Edit officers to bring them back instead of inviting.", owner.Name))
+		return conflict(fmt.Sprintf("That Discord account belongs to %s, whose account is off. Ask someone with Edit officers and Deactivate accounts to bring them back instead of inviting.", owner.Name))
 	}
 	if err := notFormer(ctx, q, owner); err != nil {
 		return err

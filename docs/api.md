@@ -213,6 +213,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PATCH | `/api/members/:id` | `edit_officers` | `MemberUpdateRequest` | `MemberUpdateResponse` |  |
 | POST | `/api/members/:id/delete` | `edit_officers` | `MemberDeleteRequest` | `MemberDeletedResponse` | for a member with an officer account, also `deactivate_accounts` |
 | GET | `/api/members/:id/delete-preview` | `edit_officers` |  | `MemberDeletePreviewResponse` | agents refused |
+| PUT | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
+| DELETE | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
 | PUT | `/api/members/:id/potential-alum` | `admin` | `MemberAlumRequest` | `MemberAlumResponse` |  |
 | DELETE | `/api/members/:id/potential-alum` | `admin` |  | `MemberAlumResponse` |  |
 | POST | `/api/members/:id/remove` | `edit_officers` | `MemberRemoveRequest` | `MemberRemovedResponse` | for a member with an officer account, also `deactivate_accounts` |
@@ -628,6 +630,24 @@ and has no `former`.
   about the teams. Calendar invitations through a team, the person or everyone stop. One typed in as an email
   address stays: remove it from the meeting by hand.
 - Deleting a team still moves its people to another team, and makes nobody a former officer.
+
+**The mark on a member.** `PUT` and `DELETE /api/members/:id/former-officer` set and clear
+`has_been_cseed_officer` on the member's record in Cloudflare D1. It is about the past: no account goes on or
+off, and turning an account off doesn't set it.
+
+- Both need `edit_officers`, in the browser. They are refused (409) for a member with an officer account that is
+  on, for one who is removed, and while a removal, a merge or an undo of either isn't confirmed.
+- D1 changes only if it still has the registration and the value the directory shows. The record is then read
+  back, and the directory takes what D1 has. If that isn't what was asked, the answer is 409. When D1 refuses,
+  or nobody knows whether it did it, the answer is 502.
+
+**The list.** `formerPeople` in `GET /api/officers`, for `edit_officers` in the browser, has one line per person:
+every account that is off, and every marked member. Accounts and members are put together by the
+[rule for which member an officer is](#officers-and-their-member-records), and an account it can't place keeps its own line. Someone with an account
+that is on is a current officer and isn't listed; neither is a removed member. `reason` says why the line is
+there: `former`, `account_off` or `marked`. While an account is on, every member it
+names counts as a current officer, here and for the mark: by its link, or by an address in any field of their
+record, also when several records have that address and the rule gives the account to one of them or to none.
 
 ### Sign-in emails
 

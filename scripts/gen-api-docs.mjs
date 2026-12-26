@@ -51,6 +51,8 @@ export const NOTES = {
   matchReviewDecide: '`confirm` needs `edit_officers`',
   memberDelete: 'for a member with an officer account, also `deactivate_accounts`',
   memberDeletePreview: 'agents refused',
+  memberFormerClear: 'browser only',
+  memberFormerMark: 'browser only',
   memberRemove: 'for a member with an officer account, also `deactivate_accounts`',
   memberRestore: 'for a member with an officer account, also `deactivate_accounts`',
   mergeUndo: 'agents refused',

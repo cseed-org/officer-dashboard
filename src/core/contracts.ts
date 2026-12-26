@@ -1786,8 +1786,15 @@ export const SignInAttention = z.object({
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
-/** signInAttention is present only for people with Approve sign-in changes, in the browser (never an agent). */
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
+/**
+ * A line under Former officers: one person. `former`: someone made them a former officer.
+ * `account_off`: their account is only off. `marked`: a member whose record has the mark, with no account known to be theirs.
+ * `accounts` are all their accounts, the one that gives the reason first; `memberId` is the member they are.
+ */
+export const FormerPerson = z.object({ accounts: z.array(Id), memberId: MemberId.nullable(), name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), reason: z.enum(['former', 'account_off', 'marked']) });
+export type FormerPerson = z.infer<typeof FormerPerson>;
+/** signInAttention is present only for people with Approve sign-in changes, and formerPeople for people with Edit officers; both in the browser (never an agent). */
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), formerPeople: z.array(FormerPerson).optional(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
@@ -2137,6 +2144,8 @@ export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit)
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});
+/** The member as Cloudflare has them after the former officer mark (`has_been_cseed_officer`) changed. */
+export const MemberFormerResponse = z.object({member:Member});
 /** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. emailsShared: emails this edit added that another member's record has too, with that member's name. */
 export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative(),emailsShared:z.array(z.object({email:z.string(),member:z.string()}))});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
@@ -2630,6 +2639,8 @@ export const ENDPOINTS = {
   memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
+  memberFormerMark: {method:'PUT',path:'/api/members/:id/former-officer',auth: 'edit_officers',response:MemberFormerResponse},
+  memberFormerClear: {method:'DELETE',path:'/api/members/:id/former-officer',auth: 'edit_officers',response:MemberFormerResponse},
   memberAlumClear: {method:'DELETE',path:'/api/members/:id/potential-alum',auth: 'admin',response:MemberAlumResponse},
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},

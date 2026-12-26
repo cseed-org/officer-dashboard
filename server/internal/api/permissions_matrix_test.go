@@ -41,6 +41,8 @@ POST /api/members/missing/remove
 POST /api/members/missing/restore
 GET /api/members/missing/delete-preview
 POST /api/members/missing/delete
+PUT /api/members/missing/former-officer
+DELETE /api/members/missing/former-officer
 POST /api/people/merges/missing/undo
 POST /api/people/duplicates/dismiss
 POST /api/people/duplicates/undo

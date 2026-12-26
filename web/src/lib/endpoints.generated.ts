@@ -86,6 +86,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   memberDeletePreview: { method: 'GET', path: '/api/members/:id/delete-preview' },
   memberDelete: { method: 'POST', path: '/api/members/:id/delete' },
   memberAlumMark: { method: 'PUT', path: '/api/members/:id/potential-alum' },
+  memberFormerMark: { method: 'PUT', path: '/api/members/:id/former-officer' },
+  memberFormerClear: { method: 'DELETE', path: '/api/members/:id/former-officer' },
   memberAlumClear: { method: 'DELETE', path: '/api/members/:id/potential-alum' },
   cloudflareSync: { method: 'POST', path: '/api/cloudflare/sync' },
   cloudflareWidgets: { method: 'GET', path: '/api/cloudflare/widgets' },
