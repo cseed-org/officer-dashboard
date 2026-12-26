@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// BenchmarkMergeTrial is how long asking for a merge keeps the one writer: 5,000 members, 150 events
+// mergeClub is a large club and a merge in it: 5,000 members, 150 events
 // with 200 guests each, two members who were at all of them, 200 officers with links and 2,000 open
 // questions.
-func BenchmarkMergeTrial(b *testing.B) {
+func mergeClub(b *testing.B) (*DB, MergeMove) {
 	db, ctx := duplicatesClub(b), context.Background()
 	if err := db.Write(ctx, func(q *Queries) error {
 		for i := range 200 {
@@ -57,8 +57,13 @@ func BenchmarkMergeTrial(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	move := MergeMove{ID: "op", Now: 1, WasKept: kept, WasExtra: extra, Kept: kept}
-	size := 0
+	return db, MergeMove{ID: "op", Now: 1, WasKept: kept, WasExtra: extra, Kept: kept}
+}
+
+// BenchmarkMergeTrial is how long asking for a merge keeps the one writer.
+func BenchmarkMergeTrial(b *testing.B) {
+	db, move := mergeClub(b)
+	ctx, size := context.Background(), 0
 	b.ResetTimer()
 	for b.Loop() {
 		if err := db.Write(ctx, func(q *Queries) error {
@@ -73,4 +78,23 @@ func BenchmarkMergeTrial(b *testing.B) {
 		}
 	}
 	b.ReportMetric(float64(size)/1024, "saved-KB")
+}
+
+// BenchmarkMergeUndo is the same club's merge taken back: what a look at the undo costs.
+func BenchmarkMergeUndo(b *testing.B) {
+	db, move := mergeClub(b)
+	ctx := context.Background()
+	var moved MergeLocal
+	if err := db.Write(ctx, func(q *Queries) (err error) { moved, err = q.MoveMerged(ctx, move); return err }); err != nil {
+		b.Fatal(err)
+	}
+	back := MergeBack{Merged: move.Kept, Kept: move.WasKept, Extra: move.WasExtra, Moved: moved}
+	b.ResetTimer()
+	for b.Loop() {
+		if err := db.Write(ctx, func(q *Queries) error {
+			return q.Trial(ctx, func() error { _, err := q.MoveBack(ctx, back); return err })
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

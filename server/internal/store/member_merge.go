@@ -210,3 +210,28 @@ func (q *Queries) MemberMergeUnsettled(ctx context.Context, personID string) (un
 func (q *Queries) unsettledMembers(ctx context.Context) ([]string, error) {
 	return q.texts(ctx, `SELECT kept_id FROM member_merges WHERE state<>'merged' UNION SELECT extra_id FROM member_merges WHERE state<>'merged'`)
 }
+
+// MergedMember is the member that this ID's last merged record is now. It is ErrNotFound when there
+// is none, or when that member is no longer listed as the same registration.
+func (q *Queries) MergedMember(ctx context.Context, oldID string) (string, error) {
+	return q.mergedMember(ctx, `SELECT person_id,person_joined FROM merged_members WHERE old_id=?1 ORDER BY merged_at DESC LIMIT 1`, oldID)
+}
+
+// memberSince is who a member that something named at a time is now: they, unless their record has
+// been merged since.
+func (q *Queries) memberSince(ctx context.Context, id string, at int64) (string, error) {
+	merged, err := q.exists(ctx, `merged_members WHERE old_id=? AND merged_at>=?`, id, at)
+	if err != nil || !merged {
+		return id, err
+	}
+	return q.mergedMember(ctx, `SELECT person_id,person_joined FROM merged_members WHERE old_id=?1 AND merged_at>=?2 ORDER BY merged_at LIMIT 1`, id, at)
+}
+
+// mergedMember follows a first step to where it ends, by ID and join date: one ID can have been
+// several people.
+func (q *Queries) mergedMember(ctx context.Context, first string, args ...any) (id string, err error) {
+	err = q.q.QueryRowContext(ctx, `WITH RECURSIVE way(id,joined,step) AS (SELECT *,1 FROM (`+first+`)
+	  UNION SELECT m.person_id,m.person_joined,step+1 FROM way JOIN merged_members m ON m.old_id=way.id AND m.old_joined=way.joined WHERE step<100)
+	 SELECT p.person_id FROM (SELECT * FROM way ORDER BY step DESC LIMIT 1) w JOIN members_mirror p ON p.person_id=w.id AND p.join_date=w.joined`, args...).Scan(&id)
+	return id, notFound(err)
+}

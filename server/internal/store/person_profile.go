@@ -29,12 +29,16 @@ func (q *Queries) Attendee(ctx context.Context, id string) (Attendee, error) {
 // MergedInto is the member an attendee became, so that an old link to the attendee still works.
 func (q *Queries) MergedInto(ctx context.Context, attendeeID string) (string, error) {
 	var to sql.NullString
-	err := q.q.QueryRowContext(ctx, `SELECT json_extract(after_json,'$.memberId') FROM audit_log
-		WHERE entity_type = 'attendee' AND entity_id = ? AND action = 'attendee.merged' ORDER BY created_at DESC, rowid DESC LIMIT 1`, attendeeID).Scan(&to)
+	var at int64
+	err := q.q.QueryRowContext(ctx, `SELECT json_extract(after_json,'$.memberId'), created_at FROM audit_log
+		WHERE entity_type = 'attendee' AND entity_id = ? AND action = 'attendee.merged' ORDER BY created_at DESC, rowid DESC LIMIT 1`, attendeeID).Scan(&to, &at)
 	if err == nil && !to.Valid {
 		return "", ErrNotFound
 	}
-	return to.String, notFound(err)
+	if err != nil {
+		return "", notFound(err)
+	}
+	return q.memberSince(ctx, to.String, at)
 }
 
 // PersonEvent is one event of one person.
@@ -137,7 +141,7 @@ type mergedRow struct {
 }
 
 func (q *Queries) merges(ctx context.Context, where string, args ...any) ([]PersonMerge, error) {
-	out := []PersonMerge{}
+	all, out := []PersonMerge{}, []PersonMerge{}
 	err := iter(q.q.QueryContext(ctx, `SELECT a.id, a.entity_id, a.actor_user_id, a.created_at, a.before_json, a.after_json FROM audit_log a
 		WHERE a.entity_type = 'attendee' AND a.action = 'attendee.merged' AND a.before_json IS NOT NULL AND a.after_json IS NOT NULL AND `+where+`
 		 AND NOT EXISTS (SELECT 1 FROM audit_log u WHERE u.entity_type = 'attendee' AND u.entity_id = a.entity_id AND u.action = 'attendee.unmerged' AND json_extract(u.before_json,'$.mergeId') = a.id)
@@ -162,21 +166,33 @@ func (q *Queries) merges(ctx context.Context, where string, args ...any) ([]Pers
 		}
 		m.Email, m.Name, m.member, m.review, m.rows, m.Answer = was.Email, was.Name, is.MemberID, is.ReviewID, is.Rows, is.Via == "alias"
 		m.attendee.Email, m.attendee.Name, m.attendee.FirstSeenAt, m.attendee.CreatedAt = was.Email, was.Name, was.FirstSeenAt, was.CreatedAt
+		all = append(all, m)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range all {
+		if m.member, err = q.memberSince(ctx, m.member, m.At); errors.Is(err, ErrNotFound) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
 		// One address can be merged twice; the newest entry stands for both.
 		if !slices.ContainsFunc(out, func(o PersonMerge) bool { return o.Email == m.Email && o.member == m.member }) {
 			out = append(out, m)
 		}
-		return nil
-	})
-	return out, err
+	}
+	return out, nil
 }
 
 // PersonMerges lists the guests merged into a member, newest first, and whether each can be undone.
 func (q *Queries) PersonMerges(ctx context.Context, personID string) ([]PersonMerge, error) {
-	out, err := q.merges(ctx, `json_extract(a.after_json,'$.memberId') = ?`, personID)
+	out, err := q.merges(ctx, `json_extract(a.after_json,'$.memberId') IN (WITH RECURSIVE ids(id) AS (SELECT ? UNION SELECT m.old_id FROM merged_members m JOIN ids ON m.person_id=ids.id) SELECT id FROM ids)`, personID)
 	if err != nil {
 		return nil, err
 	}
+	out = slices.DeleteFunc(out, func(m PersonMerge) bool { return m.member != personID })
 	for i := range out {
 		if _, err := q.mergeRows(ctx, &out[i]); err != nil {
 			return nil, err

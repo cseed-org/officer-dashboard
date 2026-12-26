@@ -140,7 +140,12 @@ func (l *mergeLab) undo() error {
 	if len(rows) != 1 {
 		l.t.Fatalf("%d merges to undo", len(rows))
 	}
-	return l.locked(func(s *cfsync.Service) error { return s.UndoMerge(l.t.Context(), rows[0].ID, "user-leadership") })
+	return l.undoAs(cfsync.UndoRequest{ID: rows[0].ID, By: "user-leadership"})
+}
+
+func (l *mergeLab) undoAs(r cfsync.UndoRequest) error {
+	l.t.Helper()
+	return l.locked(func(s *cfsync.Service) error { return s.UndoMerge(l.t.Context(), r) })
 }
 
 func (l *mergeLab) merges() []store.MemberMerge {
@@ -512,7 +517,6 @@ func TestMergeLateStatementsNeverMatchAgain(t *testing.T) {
 		if l.d1.dump() != before {
 			t.Fatalf("a late merge ran again:\n%s", l.d1.dump())
 		}
-		syncMembers(t, l.testEnv) // the undo doesn't bring the extra member back here yet
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}

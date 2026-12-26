@@ -90,7 +90,9 @@ func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, erro
 			return out, err
 		}
 	}
-	if err := q.checkOwners(ctx, m, owners); err != nil {
+	if err := q.checkOwners(ctx, m.both(), owners, m.Made, func(from, to string) bool {
+		return from == to || from == m.WasExtra.ID && to == m.Kept.ID
+	}, &m.Kept.ID); err != nil {
 		return out, err
 	}
 	after, err := q.mergeRowsNow(ctx, m.both(), emails)
@@ -122,21 +124,28 @@ func memberKeys(people ...cloudflare.Person) []string {
 	return out
 }
 
-// moveRecord makes the directory what D1 has, and moves what hangs on the extra member's row first:
-// deleting that takes the forms along and clears the builders.
-func (q *Queries) moveRecord(ctx context.Context, m MergeMove) error {
-	if err := q.SaveMember(ctx, m.Kept); err != nil {
-		return err
-	}
-	ids := []string{}
-	for _, s := range m.Submissions {
-		ids = append(ids, s.ID)
-		if err := q.Exec(ctx, `INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?)
-		 ON CONFLICT(submission_id) DO UPDATE SET person_id=excluded.person_id,payload_json=excluded.payload_json,received_at=excluded.received_at`, s.ID, m.Kept.ID, s.Payload, s.ReceivedAt); err != nil {
+// saveRecords writes these records of the two members (both), and exactly these forms of theirs.
+func (q *Queries) saveRecords(ctx context.Context, both string, forms []cloudflare.Submission, people ...cloudflare.Person) error {
+	for _, p := range people {
+		if err := q.SaveMember(ctx, p); err != nil {
 			return err
 		}
 	}
-	if err := q.Exec(ctx, `DELETE FROM members_submissions_mirror WHERE person_id IN (SELECT value FROM json_each(?)) AND submission_id NOT IN (SELECT value FROM json_each(?))`, m.both(), jsonList(ids)); err != nil {
+	ids := []string{}
+	for _, s := range forms {
+		ids = append(ids, s.ID)
+		if err := q.Exec(ctx, `INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?)
+		 ON CONFLICT(submission_id) DO UPDATE SET person_id=excluded.person_id,payload_json=excluded.payload_json,received_at=excluded.received_at`, s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
+			return err
+		}
+	}
+	return q.Exec(ctx, `DELETE FROM members_submissions_mirror WHERE person_id IN (SELECT value FROM json_each(?)) AND submission_id NOT IN (SELECT value FROM json_each(?))`, both, jsonList(ids))
+}
+
+// moveRecord makes the directory what D1 has, and moves what hangs on the extra member's row first:
+// deleting that takes the forms along and clears the builders.
+func (q *Queries) moveRecord(ctx context.Context, m MergeMove) error {
+	if err := q.saveRecords(ctx, m.both(), m.Submissions, m.Kept); err != nil {
 		return err
 	}
 	if err := q.Exec(ctx, `UPDATE buildspace_launchpad_people SET member_id=? WHERE member_id=?`, m.Kept.ID, m.WasExtra.ID); err != nil {
