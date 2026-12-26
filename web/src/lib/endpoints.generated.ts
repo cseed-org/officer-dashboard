@@ -133,6 +133,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   officerDetail: { method: 'GET', path: '/api/officers/:id' },
   officerActivity: { method: 'GET', path: '/api/officers/:id/activity' },
   officerUpdate: { method: 'PATCH', path: '/api/officers/:id' },
+  officerMakeFormer: { method: 'POST', path: '/api/officers/:id/make-former' },
+  officerMakeAgain: { method: 'POST', path: '/api/officers/:id/make-officer' },
   profileGet: { method: 'GET', path: '/api/me/profile' },
   profilePut: { method: 'PUT', path: '/api/me/profile' },
   onboardingSave: { method: 'PUT', path: '/api/me/onboarding' },

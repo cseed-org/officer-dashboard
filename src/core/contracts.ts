@@ -1391,6 +1391,8 @@ export const AdminUser = CurrentUser.extend({
   /** The sign-in email: schoolEmail, or personalEmail when usePersonalEmail. Read-only. */
   accessEmail: z.string().nullable(),
   active: z.boolean(),
+  /** Made a former officer: only POST /api/officers/:id/make-officer turns the account on. Only in the list, for Edit officers in the browser. */
+  former: z.boolean().optional(),
   lastLoginAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
 });
@@ -1762,6 +1764,8 @@ export const Officer = UserSummary.extend({
   signInUses: z.enum(['school', 'personal']).optional(),
   /** Their Cloudflare access state, under the same rule as accessEmail. */
   access: AccessState.optional(),
+  /** Someone made them a former officer: since when, who, and which of the teams they had still exist. Under the same rule as accessEmail; absent for an account that is only deactivated. */
+  former: z.object({ since: IsoDateTime, by: UserSummary.nullable(), subteams: z.array(Subteam) }).optional(),
 });
 export type Officer = z.infer<typeof Officer>;
 /**
@@ -1787,6 +1791,10 @@ export const OfficersResponse = z.object({ officers: z.array(Officer), subteams:
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
+/** POST /api/officers/:id/make-former — off every team, account off. The teams, account state and ownership the caller saw; 409 when they changed. */
+export const OfficerMakeFormerRequest = z.object({ subteamIds: z.array(Id).max(50), active: z.boolean(), isOwner: z.boolean() });
+/** POST /api/officers/:id/make-officer — account on, with these teams. 409 for anyone who isn't a former officer. */
+export const OfficerMakeAgainRequest = z.object({ subteamIds: SubteamIds });
 export const MyProfile = z.object({
   subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
@@ -2089,8 +2097,8 @@ export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable()});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
 export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
-/** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. `access`: it has Cloudflare access that the dashboard ends with it. */
-export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off']),access:z.boolean().default(false)});
+/** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. left_off: it did, and Undo leaves it off because they were made a former officer since (`off` for someone without Edit officers). `access`: it has Cloudflare access that the dashboard ends with it. */
+export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off','left_off']),access:z.boolean().default(false)});
 export type MemberAccount = z.infer<typeof MemberAccount>;
 /** A removed member. `removing`: Cloudflare never confirmed it; remove them again or undo it to finish. `restored`: undone, but Cloudflare doesn't hold all of it. `mismatch`: `back`, Cloudflare has a removed member again as they were; `gone`, it lacks rows of a restored one. After `undoUntil` the kept record is erased. `registeredAgainOn`: the join date of a different record Cloudflare has under the same ID since, so Undo, Remove and Delete need `registeredAgain`. */
 export const MemberRemoval = z.object({personId:MemberId,mismatch:z.enum(['back','gone']).nullable().default(null),state:z.enum(['removing','removed','restored']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess,accounts:z.array(MemberAccount).default([]),registeredAgainOn:z.string().nullable().default(null)});
@@ -2106,6 +2114,8 @@ export const MembersResponse = z.object({removals:z.array(MemberRemoval).default
 export const MemberResponse = z.object({member:Member});
 /** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. */
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([])});
+/** `accountsLeftOff`: names of the officer accounts the removal turned off that Undo leaves off, because their person was made a former officer since. */
+export const MemberRestoredResponse = z.object({member:Member,accountsLeftOff:z.array(z.string())});
 const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
 /** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: every merge route answers 409. */
 export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array(z.enum(MERGE_COLUMNS)).max(MERGE_COLUMNS.length)});
@@ -2633,7 +2643,7 @@ export const ENDPOINTS = {
   memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberDetailResponse},
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberUpdateResponse},
   memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',body:MemberRemoveRequest,response:MemberRemovedResponse},
-  memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberResponse},
+  memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberRestoredResponse},
   memberMergePreview: {method:'POST',path:'/api/members/:id/merge/preview',auth: 'edit_officers',body:MemberMergePreviewRequest,response:MemberMergePreview},
   memberMerge: {method:'POST',path:'/api/members/:id/merge',auth: 'edit_officers',body:MemberMergeRequest,response:MemberMergedResponse},
   memberMergeUndoPreview: {method:'GET',path:'/api/members/:id/merge/undo',auth: 'edit_officers',response:MemberMergeUndoPreview},
@@ -2690,6 +2700,8 @@ export const ENDPOINTS = {
   officerDetail: { method: 'GET', path: '/api/officers/:id', auth: 'officer', response: OfficerResponse },
   officerActivity: { method: 'GET', path: '/api/officers/:id/activity', auth: 'officer', response: OfficerActivityResponse },
   officerUpdate: { method: 'PATCH', path: '/api/officers/:id', auth: 'edit_officers', body: OfficerUpdateRequest, response: OfficerResponse },
+  officerMakeFormer: { method: 'POST', path: '/api/officers/:id/make-former', auth: 'edit_officers', body: OfficerMakeFormerRequest, response: OfficerResponse },
+  officerMakeAgain: { method: 'POST', path: '/api/officers/:id/make-officer', auth: 'edit_officers', body: OfficerMakeAgainRequest, response: OfficerResponse },
   profileGet: { method: 'GET', path: '/api/me/profile', auth: 'officer', response: ProfileResponse },
   profilePut: { method: 'PUT', path: '/api/me/profile', auth: 'officer', body: ProfileUpsertRequest, response: ProfileResponse },
   onboardingSave: { method: 'PUT', path: '/api/me/onboarding', auth: 'officer', body: OnboardingSaveRequest, response: OnboardingResponse },

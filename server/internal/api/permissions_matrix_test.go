@@ -34,6 +34,8 @@ POST /api/admin/users
 GET /api/admin/users
 PATCH /api/admin/users/missing
 PATCH /api/officers/missing
+POST /api/officers/missing/make-former
+POST /api/officers/missing/make-officer
 PATCH /api/members/missing
 POST /api/members/missing/merge/preview
 POST /api/members/missing/merge
