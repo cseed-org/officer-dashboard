@@ -451,22 +451,3 @@ func (q *Queries) MemberSubmissions(ctx context.Context, personID string) ([]clo
 	})
 	return out, err
 }
-
-// OtherMemberEmails is the set of folded emails on every mirrored member but one, so removing a
-// duplicate record never touches what still belongs to the person's other record.
-func (q *Queries) OtherMemberEmails(ctx context.Context, personID string) (map[string]bool, error) {
-	out := map[string]bool{}
-	err := iter(q.q.QueryContext(ctx, `SELECT coalesce(uw_email,''),coalesce(json_extract(record_json,'$.cs_email'),''),coalesce(json_extract(record_json,'$.personal_email'),'') FROM members_mirror WHERE person_id<>?`, personID)).each(func(rows *sql.Rows) error {
-		var emails [3]string
-		if err := rows.Scan(&emails[0], &emails[1], &emails[2]); err != nil {
-			return err
-		}
-		for _, e := range emails {
-			if e = Fold(strings.TrimSpace(e)); e != "" {
-				out[e] = true
-			}
-		}
-		return nil
-	})
-	return out, err
-}

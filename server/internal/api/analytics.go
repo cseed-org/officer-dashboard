@@ -438,7 +438,7 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		out[event] = append(out[event], d)
 	}
 	users := map[string]*store.User{}
-	unnamedUsers, err := v.q.FormerOfficers(ctx, v.users)
+	unnamedUsers, err := v.c.S.formerOfficers(ctx, v.q, v.users)
 	if err != nil {
 		return nil, err
 	}

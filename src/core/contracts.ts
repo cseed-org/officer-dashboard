@@ -2133,8 +2133,8 @@ export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array
 /** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
 export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
 export const MemberMergeUndoRequest = z.object({fingerprint:z.string().min(1).max(64)});
-/** What the other record has. `eventsJoined`: of `events`, those that both were at. `guests`: visits of guests with an email that was on both records, so it was nobody's. */
-export const MergeMoves = z.object({forms:z.number().int(),events:z.number().int(),eventsJoined:z.number().int(),guests:z.number().int(),builders:z.number().int(),officerLinks:z.number().int(),questions:z.number().int()});
+/** What the other record has. `formsDeleted`: forms that a merge deletes instead, because a member can have only one and the one that stays has its own; always 0 for an undo, where they count in `forms`. `linked`: rows in other tables of the membership database. `eventsJoined`: of `events`, those that both were at. `guests`: visits of guests with an email that was on both records, so it was nobody's. */
+export const MergeMoves = z.object({forms:z.number().int(),formsDeleted:z.number().int(),linked:z.array(z.object({table:z.string(),rows:z.number().int()})),events:z.number().int(),eventsJoined:z.number().int(),guests:z.number().int(),builders:z.number().int(),officerLinks:z.number().int(),questions:z.number().int()});
 export type MergeMoves = z.infer<typeof MergeMoves>;
 const MergeAccount = z.object({id:Id,name:z.string(),email:z.string()});
 /** What the officer lacks to confirm it, null for nothing. */

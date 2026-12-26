@@ -130,12 +130,12 @@ func (d *designCtx) staff() bool { return d.viewer.IsOwner }
 
 func (d *designCtx) worker() bool { return d.isDesigner(d.viewer.ID) || d.staff() }
 
-func loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*designCtx, error) {
+func (s *Server) loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*designCtx, error) {
 	cat, err := loadCatalog(ctx, q, true)
 	if err != nil {
 		return nil, err
 	}
-	if err := cat.loadFormer(ctx, q); err != nil { // the rail names each event's host
+	if err := cat.loadFormer(ctx, s, q); err != nil { // the rail names each event's host
 		return nil, err
 	}
 	ids, err := q.DesignTeamIDs(ctx)
@@ -154,7 +154,7 @@ func (c *Ctx) designCtxNow(w *store.Queries) (*designCtx, error) {
 	if !viewer.Active {
 		return nil, forbidden("Account inactive")
 	}
-	return loadDesignCtx(c.Context(), w, viewer)
+	return c.S.loadDesignCtx(c.Context(), w, viewer)
 }
 
 func (d *designCtx) designerSummaries() []UserSummary {
@@ -400,7 +400,7 @@ func (c *Ctx) designList() error {
 	}); err != nil {
 		return err
 	}
-	dc, err := loadDesignCtx(ctx, q, u)
+	dc, err := c.S.loadDesignCtx(ctx, q, u)
 	if err != nil {
 		return err
 	}
@@ -470,7 +470,7 @@ func (c *Ctx) designDetail() error {
 	if err != nil {
 		return notFoundErr("Record not found")
 	}
-	dc, err := loadDesignCtx(ctx, q, u)
+	dc, err := c.S.loadDesignCtx(ctx, q, u)
 	if err != nil {
 		return err
 	}
@@ -775,7 +775,7 @@ func (c *Ctx) designUpload() error {
 	if err != nil {
 		return notFoundErr("Record not found")
 	}
-	dc, err := loadDesignCtx(ctx, q, u)
+	dc, err := c.S.loadDesignCtx(ctx, q, u)
 	if err != nil {
 		return err
 	}

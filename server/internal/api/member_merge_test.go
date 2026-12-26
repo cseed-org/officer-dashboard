@@ -35,6 +35,8 @@ type mergeKind struct {
 	marked bool
 	// atomic: a batch that fails half way is undone.
 	atomic bool
+	// site: it has the membership site's own tables, and the two signed up there; see siteLab.
+	site string
 }
 
 var mergeKinds = []mergeKind{
@@ -76,6 +78,9 @@ func (l *mergeLab) heard() {
 
 func newMergeLab(t *testing.T, kind mergeKind) *mergeLab {
 	t.Helper()
+	if kind.site != "" {
+		return newSiteLab(t, kind)
+	}
 	e, d1 := newEnv(t), newFakeD1(t)
 	d1.atomic, d1.clock = kind.atomic, func() time.Time { return e.clock }
 	d1.exec(`CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id))`)
@@ -126,6 +131,9 @@ func (l *mergeLab) locked(f func(s *cfsync.Service) error) error {
 }
 
 func (l *mergeLab) request() cfsync.MergeRequest {
+	if l.kind.site != "" {
+		return l.siteRequest()
+	}
 	return cfsync.MergeRequest{KeptID: keptID, ExtraID: extraID, By: "user-leadership", Changes: map[string]any{
 		"uw_email": "rvale@uw.example", "preferred_name": "Ro", "major": nil, "join_date": "2025-10-01",
 	}}
@@ -221,6 +229,10 @@ func refuseD1(w http.ResponseWriter) {
 func (l *mergeLab) kept(when string) {
 	l.t.Helper()
 	copies := fmt.Sprint(l.scalar(`SELECT coalesce(group_concat(plan_json),'') FROM member_merges`))
+	if l.kind.site != "" {
+		l.keptSiteRows(when, copies)
+		return
+	}
 	for _, id := range []string{"r1", "v1", "v2"} {
 		if l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id=?`, id) == 0 && !strings.Contains(copies, `"`+id+`"`) {
 			l.t.Fatalf("%s: lost the form %s", when, id)
@@ -262,8 +274,11 @@ func mergeEnds(t *testing.T, kind mergeKind) (before, after string, steps, undoS
 }
 
 func eachMergeKind(t *testing.T, f func(t *testing.T, kind mergeKind)) {
-	for _, kind := range mergeKinds {
-		t.Run(kind.name, func(t *testing.T) { f(t, kind) })
+	for _, kind := range slices.Concat(mergeKinds, siteKinds) {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			f(t, kind)
+		})
 	}
 }
 
@@ -281,11 +296,16 @@ func TestMergeThereAndBack(t *testing.T) {
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}
-		if got := l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND uw_email='rvale@uw.example' AND preferred_name='Ro' AND major IS NULL AND grad_year='2027' AND join_date='2025-10-01'
- AND has_been_cseed_officer=1 AND demographics='kept private' AND site_only='kept “only” 7' AND personal_email='rowan@home.example' AND duplicate_person IS NULL`); got != 1 {
+		only, forms := `site_only='kept “only” 7' AND personal_email='rowan@home.example' AND duplicate_person IS NULL`, 3
+		if kind.site != "" {
+			only, forms = `duplicate_of IS NULL`, 1
+		}
+		r := l.request().Changes
+		if got := l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND uw_email=? AND preferred_name='Ro' AND major IS NULL AND grad_year='2027' AND join_date=?
+ AND has_been_cseed_officer=1 AND demographics='kept private' AND `+only, r["uw_email"], r["join_date"]); got != 1 {
 			t.Fatalf("the merged record is wrong:\n%s", l.d1.dump())
 		}
-		if l.d1.person(extraID) != 0 || l.d1.submissions(keptID) != 3 {
+		if l.d1.person(extraID) != 0 || l.d1.submissions(keptID) != forms {
 			t.Fatalf("the extra record is still there:\n%s", l.d1.dump())
 		}
 		if without(without(l.d1.dump(), keptID), extraID) != without(without(before, keptID), extraID) {
@@ -328,7 +348,10 @@ func TestMergeStopsAfterEachStatement(t *testing.T) {
 				if kind.atomic && s.k > 0 && s.k < s.n || how == "refused" && s.k == s.n && s.undo || strings.HasSuffix(how, "late") && s.k > 0 {
 					continue
 				}
-				t.Run(fmt.Sprintf("%s %s", s, how), func(t *testing.T) { s.stop(t, how) })
+				t.Run(fmt.Sprintf("%s %s", s, how), func(t *testing.T) {
+					t.Parallel()
+					s.stop(t, how)
+				})
 			}
 		})
 	})
@@ -446,7 +469,7 @@ func (l *mergeLab) unsettled(undo bool) {
 func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
-		for _, refuse := range []string{"UPDATE Membership_submissions SET person_id=?", "DELETE FROM People", `UPDATE People SET "has_been_cseed_officer"`} {
+		for _, refuse := range append(kind.formStep(), "DELETE FROM People", `UPDATE People SET "has_been_cseed_officer"`) {
 			l := newMergeLab(t, kind)
 			before := l.d1.dump()
 			l.d1.refuse, l.d1.reason = refuse, "CHECK constraint failed"
@@ -553,12 +576,19 @@ var mergeArrivals = []mergeArrival{
 // originals are kept, and once it is out of the way again the merge or undo settles.
 func TestMergeLeavesWhatArrivesInBetween(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []mergeKind{mergeKinds[1], mergeKinds[4]} {
+	for _, kind := range []mergeKind{mergeKinds[1], mergeKinds[4], siteKinds[1], siteKinds[2], {name: "site: one form, one by one", site: "form"}} {
 		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
 			eachMergeStep(t, kind, func(s mergeStep) {
-				for _, a := range mergeArrivals {
+				for i, a := range arrivalsOf(kind) {
 					for _, lost := range []bool{true, false} {
-						t.Run(fmt.Sprintf("%s: %s lost=%v", s, a.name, lost), func(t *testing.T) { s.arrives(t, a, lost) })
+						if kind.site != "" && lost == ((s.k+i)%2 == 0) {
+							continue // these are many: each takes one of the two
+						}
+						t.Run(fmt.Sprintf("%s: %s lost=%v", s, a.name, lost), func(t *testing.T) {
+							t.Parallel()
+							s.arrives(t, a, lost)
+						})
 					}
 				}
 			})
@@ -617,6 +647,9 @@ func (s mergeStep) outOfTheWay(t *testing.T, l *mergeLab, a mergeArrival) {
 	if l.merges()[0].Problem == nil {
 		t.Fatal("stuck without a word")
 	}
+	if a.away == "" { // nobody can say what it was
+		return
+	}
 	l.d1.exec(a.away)
 	l.clock = l.clock.Add(16 * time.Minute)
 	syncMembers(t, l.testEnv)
@@ -630,14 +663,22 @@ func (s mergeStep) outOfTheWay(t *testing.T, l *mergeLab, a mergeArrival) {
 // before the delete, which then doesn't happen.
 func TestMergeGuardsStandAlone(t *testing.T) {
 	t.Parallel()
-	eachMergeStep(t, mergeKinds[4], func(s mergeStep) {
-		for i, a := range mergeArrivals {
-			names := i == 4 || i == 5
-			if s.k < s.n && (!names || !s.undo) {
-				t.Run(fmt.Sprintf("%s: %s", s, a.name), func(t *testing.T) { s.alone(t, a, names) })
-			}
-		}
-	})
+	for _, kind := range []mergeKind{mergeKinds[4], siteKinds[1], siteKinds[2]} {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			eachMergeStep(t, kind, func(s mergeStep) {
+				for i, a := range arrivalsOf(kind) {
+					names := i == 4 || i == 5
+					if s.k < s.n && (!names || !s.undo) {
+						t.Run(fmt.Sprintf("%s: %s", s, a.name), func(t *testing.T) {
+							t.Parallel()
+							s.alone(t, a, names)
+						})
+					}
+				}
+			})
+		})
+	}
 }
 
 func (s mergeStep) alone(t *testing.T, a mergeArrival, names bool) {
@@ -747,12 +788,21 @@ func TestMergeRefusesBeforeWriting(t *testing.T) {
 		"submissions that cascade": func(l *mergeLab) {
 			l.d1.replaceIn("Membership_submissions", "REFERENCES People(person_id)", "REFERENCES People(person_id) ON DELETE CASCADE")
 		},
-		"a linked row of the extra member": d1Says(`INSERT INTO Alt_contacts VALUES('vale.alt@mail.example','m-vale')`),
-		"a third record that points at it": d1Says(`UPDATE People SET duplicate_person='m-vale' WHERE person_id='m-plain'`),
-		"another unique column":            d1Says(`CREATE UNIQUE INDEX one_personal ON People(personal_email)`),
-		"a unique pair":                    d1Says(`CREATE UNIQUE INDEX one_name ON People(uw_email,join_date)`),
-		"a unique expression":              d1Says(`CREATE UNIQUE INDEX one_cs ON People(lower(cs_email))`),
-		"one form a day":                   d1Says(`CREATE UNIQUE INDEX one_form ON Membership_submissions(person_id,received_at)`),
+		"an UPDATE trigger that skips":          d1Says(`CREATE TRIGGER u BEFORE UPDATE ON People WHEN NEW.major IS NULL BEGIN SELECT RAISE(IGNORE); END`),
+		"an UPDATE trigger that stops half way": d1Says(`CREATE TRIGGER u BEFORE UPDATE ON Membership_submissions WHEN NEW.submission_id='v2' BEGIN SELECT RAISE(FAIL,'no'); END`),
+		"an UPDATE trigger that also skips":     d1Says(`CREATE TRIGGER u BEFORE UPDATE ON People BEGIN SELECT RAISE(ABORT,'no') WHERE NEW.major='x'; SELECT RAISE/**/(IGNORE) WHERE NEW.major='y'; END`),
+		"an UPDATE trigger that copies":         d1Says(`CREATE TABLE Copies(name TEXT)`, `CREATE TRIGGER u AFTER UPDATE ON People BEGIN INSERT INTO Copies VALUES(NEW.first_name); END`),
+		"an UPDATE trigger that counts members": d1Says(`CREATE TRIGGER u AFTER UPDATE OF major ON People BEGIN UPDATE Alt_contacts SET contact = contact; END`),
+		"a linked table with one row a member":  d1Says(`CREATE UNIQUE INDEX one_contact ON Alt_contacts(person_id)`, `INSERT INTO Alt_contacts VALUES('vale.alt@mail.example','m-vale')`),
+		"a linked table with a rule in part":    d1Says(`CREATE UNIQUE INDEX one_contact ON Alt_contacts(contact) WHERE person_id='m-vale'`, `INSERT INTO Alt_contacts VALUES('vale.alt@mail.example','m-vale')`),
+		"a linked table with the ID in its key": d1Says(`CREATE TABLE Badges(badge TEXT, person_id TEXT NOT NULL REFERENCES People(person_id), PRIMARY KEY(badge,person_id)) WITHOUT ROWID`, `INSERT INTO Badges VALUES('b','m-vale')`),
+		"a linked table with a trigger":         d1Says(`CREATE TABLE Copies(name TEXT)`, `CREATE TRIGGER u AFTER UPDATE ON Alt_contacts BEGIN INSERT INTO Copies VALUES(NEW.contact); END`, `INSERT INTO Alt_contacts VALUES('vale.alt@mail.example','m-vale')`),
+		"a linked table with a computed column": d1Says(`ALTER TABLE Alt_contacts ADD COLUMN whose TEXT AS (person_id||'!')`, `INSERT INTO Alt_contacts VALUES('vale.alt@mail.example','m-vale')`),
+		"a third record that points at it":      d1Says(`UPDATE People SET duplicate_person='m-vale' WHERE person_id='m-plain'`),
+		"another unique column":                 d1Says(`CREATE UNIQUE INDEX one_personal ON People(personal_email)`),
+		"a unique pair":                         d1Says(`CREATE UNIQUE INDEX one_name ON People(uw_email,join_date)`),
+		"a unique expression":                   d1Says(`CREATE UNIQUE INDEX one_cs ON People(lower(cs_email))`),
+		"one form a day":                        d1Says(`CREATE UNIQUE INDEX one_form ON Membership_submissions(person_id,received_at)`),
 		"a unique rule that replaces": func(l *mergeLab) {
 			l.d1.replaceIn("People", "uw_email TEXT", "uw_email TEXT UNIQUE ON CONFLICT REPLACE")
 		},
@@ -804,8 +854,16 @@ func TestMergeRefusesBeforeWriting(t *testing.T) {
 	l.d1.exec(`CREATE TABLE Tally(one INTEGER PRIMARY KEY, n INTEGER)`)
 	l.d1.exec(`CREATE TRIGGER d AFTER DELETE ON People BEGIN UPDATE Tally SET n = n + 1 WHERE one = 1; END`)
 	l.d1.exec(`CREATE UNIQUE INDEX one_uw ON People(uw_email COLLATE NOCASE)`)
-	if err := l.merge(); err != nil {
-		t.Fatal(err)
+	l.d1.exec(`CREATE TRIGGER u AFTER UPDATE OF major, "uw_email" ON People FOR EACH ROW BEGIN UPDATE Tally SET n = n + 1 WHERE one = 1; END`)
+	l.d1.exec(`CREATE TRIGGER c BEFORE UPDATE ON Membership_submissions WHEN NOT json_valid(NEW.payload_json) BEGIN SELECT RAISE ( abort, 'Not a form' ); END`)
+	// A linked table that a merge can't touch doesn't matter while the extra record has nothing there.
+	l.d1.exec(`CREATE UNIQUE INDEX one_contact ON Alt_contacts(person_id)`)
+	before := l.d1.dump()
+	if err := errors.Join(l.merge(), l.undo()); err != nil || l.d1.dump() != before {
+		t.Fatalf("%v; D1 has\n%s", err, l.d1.dump())
+	}
+	for _, m := range l.merges() {
+		t.Errorf("left: %v", m.ID)
 	}
 }
 
@@ -993,12 +1051,12 @@ func TestMergeRefusedUndoneAndRunAgain(t *testing.T) {
 // the private copy, and once D1 answers again it holds one end or the other.
 func TestMergeRandomFailuresLoseNothing(t *testing.T) {
 	t.Parallel()
-	seeds := 60
+	seeds, kinds := 100, slices.Concat(mergeKinds, siteKinds)
 	if testing.Short() {
 		seeds = 10
 	}
 	for seed := range seeds {
-		kind := mergeKinds[seed%len(mergeKinds)]
+		kind := kinds[seed%len(kinds)]
 		t.Run(fmt.Sprintf("%d %s", seed, kind.name), func(t *testing.T) {
 			c := &mergeChaos{mergeLab: newMergeLab(t, kind), rng: rand.New(rand.NewSource(int64(seed)))}
 			c.before = c.d1.dump()

@@ -1,0 +1,356 @@
+{
+ "local": {
+  "version": 1,
+  "sections": {
+   "accounts": {
+    "original": {},
+    "intended": {}
+   },
+   "alum": {
+    "original": {},
+    "intended": {}
+   },
+   "attendees": {
+    "original": {},
+    "intended": {}
+   },
+   "builders": {
+    "original": {},
+    "intended": {}
+   },
+   "confirmed": {
+    "original": {
+     "rowan@uw.example": null,
+     "vale@cs.example": null
+    },
+    "intended": {
+     "rowan@uw.example": {
+      "member": "m-rowan",
+      "by": "user-leadership",
+      "at": 1793469600000
+     },
+     "vale@cs.example": {
+      "member": "m-rowan",
+      "by": "user-leadership",
+      "at": 1793469600000
+     }
+    }
+   },
+   "dismissals": {
+    "original": {},
+    "intended": {}
+   },
+   "guests": {
+    "original": {},
+    "intended": {}
+   },
+   "links": {
+    "original": {},
+    "intended": {}
+   },
+   "luma": {
+    "original": {},
+    "intended": {}
+   },
+   "merged": {
+    "original": {
+     "m-vale/2025-10-01": null
+    },
+    "intended": {
+     "m-vale/2025-10-01": {
+      "member": "m-rowan",
+      "joined": "2025-10-01",
+      "merge": "5ba5206a-4cdf-4a88-a4b4-0047fd3d9631"
+     }
+    }
+   },
+   "reviews": {
+    "original": {},
+    "intended": {}
+   }
+  }
+ },
+ "moved": {
+  "version": 1,
+  "sections": {
+   "accounts": {
+    "original": {},
+    "intended": {}
+   },
+   "alum": {
+    "original": {},
+    "intended": {}
+   },
+   "attendees": {
+    "original": {},
+    "intended": {}
+   },
+   "builders": {
+    "original": {},
+    "intended": {}
+   },
+   "confirmed": {
+    "original": {
+     "rowan@uw.example": null,
+     "vale@cs.example": null
+    },
+    "intended": {
+     "rowan@uw.example": {
+      "member": "m-rowan",
+      "by": "user-leadership",
+      "at": 1793469600000
+     },
+     "vale@cs.example": {
+      "member": "m-rowan",
+      "by": "user-leadership",
+      "at": 1793469600000
+     }
+    }
+   },
+   "dismissals": {
+    "original": {},
+    "intended": {}
+   },
+   "guests": {
+    "original": {},
+    "intended": {}
+   },
+   "links": {
+    "original": {},
+    "intended": {}
+   },
+   "luma": {
+    "original": {},
+    "intended": {}
+   },
+   "merged": {
+    "original": {
+     "m-vale/2025-10-01": null
+    },
+    "intended": {
+     "m-vale/2025-10-01": {
+      "member": "m-rowan",
+      "joined": "2025-10-01",
+      "merge": "5ba5206a-4cdf-4a88-a4b4-0047fd3d9631"
+     }
+    }
+   },
+   "reviews": {
+    "original": {},
+    "intended": {}
+   }
+  }
+ },
+ "plan": {
+  "keptId": "m-rowan",
+  "extraId": "m-vale",
+  "submissions": [
+   {
+    "payload_json": "{\"q\":\"kept\"}",
+    "person_id": "m-rowan",
+    "received_at": "2026-02-03",
+    "submission_id": "r1"
+   },
+   {
+    "payload_json": "{\"q\":\"it's “extra”\"}",
+    "person_id": "m-vale",
+    "received_at": "2025-10-01",
+    "submission_id": "v1"
+   },
+   {
+    "payload_json": "{}",
+    "person_id": "m-vale",
+    "received_at": "2025-11-01",
+    "submission_id": "v2"
+   }
+  ],
+  "own": [
+   "r1"
+  ],
+  "linked": [
+   {
+    "table": "Alt_contacts",
+    "column": "person_id",
+    "key": [
+     "contact"
+    ]
+   }
+  ],
+  "self": [
+   "duplicate_person"
+  ],
+  "structure": "table Alt_contacts Alt_contacts CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id));table Membership_submissions Membership_submissions CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL);table People People CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT, duplicate_person TEXT REFERENCES People(person_id))",
+  "states": [
+   {
+    "kept": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Seattle",
+     "cs_email": null,
+     "demographics": "kept private",
+     "duplicate_person": "m-vale",
+     "first_name": "Rowan",
+     "grad_year": "2027",
+     "has_been_cseed_officer": 0,
+     "join_date": "2026-02-03",
+     "last_name": "Vale",
+     "major": "Math",
+     "person_id": "m-rowan",
+     "personal_email": "rowan@home.example",
+     "preferred_name": null,
+     "pronouns": null,
+     "site_only": "kept “only” 7",
+     "uw_email": "rowan@uw.example"
+    },
+    "extra": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Bothell",
+     "cs_email": "vale@cs.example",
+     "demographics": "extra private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2028",
+     "has_been_cseed_officer": 1,
+     "join_date": "2025-10-01",
+     "last_name": "Vale",
+     "major": "Physics",
+     "person_id": "m-vale",
+     "personal_email": null,
+     "preferred_name": "Ro",
+     "pronouns": "they/them",
+     "site_only": "extra only",
+     "uw_email": "rvale@uw.example"
+    },
+    "extraOwns": [
+     "v1",
+     "v2"
+    ]
+   },
+   {
+    "kept": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Seattle",
+     "cs_email": null,
+     "demographics": "kept private",
+     "duplicate_person": "m-vale",
+     "first_name": "Rowan",
+     "grad_year": "2027",
+     "has_been_cseed_officer": 0,
+     "join_date": "2026-02-03",
+     "last_name": "Vale",
+     "major": "Math",
+     "person_id": "m-rowan",
+     "personal_email": "rowan@home.example",
+     "preferred_name": null,
+     "pronouns": null,
+     "site_only": "kept “only” 7",
+     "uw_email": "rowan@uw.example"
+    },
+    "extra": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Bothell",
+     "cs_email": "vale@cs.example",
+     "demographics": "extra private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2028",
+     "has_been_cseed_officer": 1,
+     "join_date": "2025-10-01",
+     "last_name": "Vale",
+     "major": "Physics",
+     "person_id": "m-vale",
+     "personal_email": null,
+     "preferred_name": "Ro",
+     "pronouns": "they/them",
+     "site_only": "extra only",
+     "uw_email": "rvale@uw.example"
+    },
+    "extraOwns": []
+   },
+   {
+    "kept": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Seattle",
+     "cs_email": null,
+     "demographics": "kept private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2027",
+     "has_been_cseed_officer": 0,
+     "join_date": "2026-02-03",
+     "last_name": "Vale",
+     "major": "Math",
+     "person_id": "m-rowan",
+     "personal_email": "rowan@home.example",
+     "preferred_name": null,
+     "pronouns": null,
+     "site_only": "kept “only” 7",
+     "uw_email": "rowan@uw.example"
+    },
+    "extra": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Bothell",
+     "cs_email": "vale@cs.example",
+     "demographics": "extra private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2028",
+     "has_been_cseed_officer": 1,
+     "join_date": "2025-10-01",
+     "last_name": "Vale",
+     "major": "Physics",
+     "person_id": "m-vale",
+     "personal_email": null,
+     "preferred_name": "Ro",
+     "pronouns": "they/them",
+     "site_only": "extra only",
+     "uw_email": "rvale@uw.example"
+    },
+    "extraOwns": []
+   },
+   {
+    "kept": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Seattle",
+     "cs_email": null,
+     "demographics": "kept private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2027",
+     "has_been_cseed_officer": 0,
+     "join_date": "2026-02-03",
+     "last_name": "Vale",
+     "major": "Math",
+     "person_id": "m-rowan",
+     "personal_email": "rowan@home.example",
+     "preferred_name": null,
+     "pronouns": null,
+     "site_only": "kept “only” 7",
+     "uw_email": "rowan@uw.example"
+    },
+    "extraOwns": []
+   },
+   {
+    "kept": {
+     "agreed_to_membership_agreement": 1,
+     "campus": "Seattle",
+     "cs_email": null,
+     "demographics": "kept private",
+     "duplicate_person": null,
+     "first_name": "Rowan",
+     "grad_year": "2027",
+     "has_been_cseed_officer": 1,
+     "join_date": "2025-10-01",
+     "last_name": "Vale",
+     "major": null,
+     "person_id": "m-rowan",
+     "personal_email": "rowan@home.example",
+     "preferred_name": "Ro",
+     "pronouns": null,
+     "site_only": "kept “only” 7",
+     "uw_email": "rvale@uw.example"
+    },
+    "extraOwns": []
+   }
+  ]
+ }
+}

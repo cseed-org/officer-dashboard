@@ -30,7 +30,7 @@ func memberWhere(f MemberFilter) (string, []any) {
 	where := " WHERE 1=1"
 	args := []any{}
 	if f.Search != "" {
-		where += " AND (instr(fold(first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'')),?)>0"
+		where += " AND (instr(" + folded("text") + ",?)>0"
 		args = append(args, Fold(f.Search))
 		if len(f.FoundOfficerIDs) > 0 {
 			where += " OR person_id IN (SELECT value FROM json_each(?))"
@@ -59,7 +59,40 @@ func memberWhere(f MemberFilter) (string, []any) {
 	}
 	return where, args
 }
+
+// memberTexts is members_mirror with what a search looks in as text. The LIMIT keeps SQLite from
+// working text out again at each place that uses it.
+const memberTexts = `(SELECT *, first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'') AS text FROM members_mirror LIMIT -1)`
+
+// searchMembers finds the members a search is for and counts them in one reading of the directory.
+// The one row there always is has the count, also past the last page.
+func (q *Queries) searchMembers(ctx context.Context, f MemberFilter) ([]cloudflare.Person, int, error) {
+	where, args := memberWhere(f)
+	out, total := []cloudflare.Person{}, 0
+	err := iter(q.q.QueryContext(ctx, `WITH hit AS MATERIALIZED (SELECT person_id, join_date FROM `+memberTexts+where+`)
+		SELECT n.total, m.record_json FROM (SELECT count(*) AS total FROM hit) n
+		LEFT JOIN (SELECT person_id, join_date FROM hit ORDER BY join_date DESC, person_id LIMIT ? OFFSET ?) p
+		LEFT JOIN members_mirror m ON m.person_id = p.person_id ORDER BY p.join_date DESC, p.person_id`, append(args, f.Limit, f.Offset)...)).each(func(rows *sql.Rows) error {
+		var raw sql.RawBytes
+		if err := rows.Scan(&total, &raw); err != nil || raw == nil {
+			return err
+		}
+		var p cloudflare.Person
+		err := json.Unmarshal(raw, &p)
+		out = append(out, p)
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+// Members lists the members a filter leaves, the newest first, and counts them all.
 func (q *Queries) Members(ctx context.Context, f MemberFilter) ([]cloudflare.Person, int, error) {
+	if f.Search != "" {
+		return q.searchMembers(ctx, f)
+	}
 	where, args := memberWhere(f)
 	var total int
 	if err := q.q.QueryRowContext(ctx, "SELECT count(*) FROM members_mirror"+where, args...).Scan(&total); err != nil {
@@ -108,12 +141,18 @@ func (q *Queries) MarkedFormerMembers(ctx context.Context) ([]cloudflare.Person,
 	return out, err
 }
 
+const saveMember = `INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,major,grad_year,campus,join_date,has_been_officer,record_json) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(person_id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,uw_email=excluded.uw_email,major=excluded.major,grad_year=excluded.grad_year,campus=excluded.campus,join_date=excluded.join_date,has_been_officer=excluded.has_been_officer,record_json=excluded.record_json`
+
+func memberValues(p cloudflare.Person, raw string) []any {
+	return []any{p.ID, p.FirstName, p.LastName, p.UWEmail, p.Major, p.GradYear, p.Campus, p.JoinDate, p.HasBeenOfficer, raw}
+}
+
 func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	return q.Exec(ctx, `INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,major,grad_year,campus,join_date,has_been_officer,record_json) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(person_id) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,uw_email=excluded.uw_email,major=excluded.major,grad_year=excluded.grad_year,campus=excluded.campus,join_date=excluded.join_date,has_been_officer=excluded.has_been_officer,record_json=excluded.record_json`, p.ID, p.FirstName, p.LastName, p.UWEmail, p.Major, p.GradYear, p.Campus, p.JoinDate, p.HasBeenOfficer, string(raw))
+	return q.Exec(ctx, saveMember, memberValues(p, string(raw))...)
 }
 
 // ReplaceMembers runs inside one write transaction, so failed pulls never erase the mirror.
@@ -124,7 +163,7 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 // kept (cfsync settles those), and a different record is flagged there too.
 // Both members of an unsettled merge stay as they were: D1 may be half way.
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
-	held, err := q.clearSubmissions(ctx)
+	held, err := q.unsettledMembers(ctx)
 	if err != nil {
 		return err
 	}
@@ -138,8 +177,8 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 			kept[s.PersonID] = s
 		}
 	}
-	listed := slices.Clone(held)
 	free := slices.DeleteFunc(slices.Clone(people), func(p cloudflare.Person) bool { return slices.Contains(held, p.ID) })
+	listed := free[:0]
 	for _, p := range free {
 		if s, ok := kept[p.ID]; ok {
 			var rec cloudflare.MemberRecord
@@ -158,16 +197,9 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 				continue
 			}
 		}
-		if err := q.SaveMember(ctx, p); err != nil {
-			return err
-		}
-		listed = append(listed, p.ID)
+		listed = append(listed, p)
 	}
-	ids, err := json.Marshal(listed)
-	if err != nil {
-		return err
-	}
-	if err := q.Exec(ctx, `DELETE FROM members_mirror WHERE person_id NOT IN (SELECT value FROM json_each(?))`, string(ids)); err != nil {
+	if err := q.syncMemberRows(ctx, listed, held); err != nil {
 		return err
 	}
 	for id, s := range kept {
@@ -180,29 +212,13 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 			}
 		}
 	}
-	for _, s := range submissions {
-		if kept[s.PersonID].State == MemberRemoved || slices.Contains(held, s.PersonID) {
-			continue
-		}
-		// The only one that can be there already is held for an unsettled merge, and D1 says whose it is.
-		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?) ON CONFLICT(submission_id) DO UPDATE SET person_id=excluded.person_id,payload_json=excluded.payload_json,received_at=excluded.received_at", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
-			return err
-		}
+	submissions = slices.DeleteFunc(slices.Clone(submissions), func(s cloudflare.Submission) bool {
+		return kept[s.PersonID].State == MemberRemoved || slices.Contains(held, s.PersonID)
+	})
+	if err := q.syncSubmissionRows(ctx, submissions, held); err != nil {
+		return err
 	}
 	return q.SyncState(ctx, "members", &now, "")
-}
-
-// clearSubmissions empties the submissions mirror, apart from the members it returns: those of an
-// unsettled merge.
-func (q *Queries) clearSubmissions(ctx context.Context) (held []string, err error) {
-	if held, err = q.unsettledMembers(ctx); err != nil {
-		return nil, err
-	}
-	ids, err := json.Marshal(held)
-	if err != nil {
-		return nil, err
-	}
-	return held, q.Exec(ctx, `DELETE FROM members_submissions_mirror WHERE person_id NOT IN (SELECT value FROM json_each(?))`, string(ids))
 }
 
 func (q *Queries) SyncState(ctx context.Context, kind string, success *int64, message string) error {
@@ -281,5 +297,45 @@ func (q *Queries) MemberSignupCounts(ctx context.Context, at time.Time) (map[str
 // person ID, as the member_email view writes it, so officers can be matched to an existing member
 // row without copying any member data.
 func (q *Queries) MemberIDsByEmail(ctx context.Context) (map[string]string, error) {
-	return q.textPairs(ctx, `SELECT email, person_id FROM member_email WHERE via = 'email'`)
+	fields := pack("person_id")
+	for _, key := range []string{memberUWKey, memberCSKey, memberPersonalKey} {
+		fields += `||` + pack(`coalesce(`+key+`,'')`)
+	}
+	n, rows, err := q.packed(ctx, `SELECT count(*), group_concat(`+fields+`,'') FROM members_mirror`)
+	if err != nil {
+		return nil, err
+	}
+	// The strongest field that has an address says whose it is, unless two members have it there.
+	type claim struct {
+		id    string
+		field int
+		twice bool
+	}
+	claims := make(map[string]claim, 2*n)
+	for range n {
+		id := rows.next()
+		for field := range 3 {
+			email := rows.next()
+			if email == "" {
+				continue
+			}
+			switch c, ok := claims[email]; {
+			case !ok || field < c.field:
+				claims[email] = claim{id, field, false}
+			case field == c.field && !c.twice:
+				c.twice = true
+				claims[email] = c
+			}
+		}
+	}
+	if rows.err != nil {
+		return nil, rows.err
+	}
+	out := make(map[string]string, len(claims))
+	for email, c := range claims {
+		if !c.twice {
+			out[email] = c.id
+		}
+	}
+	return out, nil
 }

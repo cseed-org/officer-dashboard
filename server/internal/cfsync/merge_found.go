@@ -41,7 +41,7 @@ func (s *Service) Found(ctx context.Context, m store.MemberMerge) (MergeFound, e
 	}
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
-	now, err := s.Client.ReadMerge(d1ctx, m.KeptID, m.ExtraID)
+	now, err := s.Client.ReadPlan(d1ctx, plan)
 	if err != nil && !errors.Is(err, cloudflare.ErrUnreadable) {
 		return MergeFound{Answer: "silent"}, nil
 	}

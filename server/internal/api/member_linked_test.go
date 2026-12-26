@@ -78,7 +78,7 @@ func (f *fakeD1) dump(apart ...string) string {
 	f.t.Helper()
 	lines := []string{}
 	for _, table := range f.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`) {
-		if name := fmt.Sprint(table[0]); !slices.Contains(apart, name) {
+		if name := fmt.Sprint(table[0]); name != f.tally && !slices.Contains(apart, name) {
 			some := []string{}
 			for _, row := range f.rows(`SELECT * FROM "` + name + `"`) {
 				some = append(some, fmt.Sprintf("%s %v", name, row))

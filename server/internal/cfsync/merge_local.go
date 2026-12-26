@@ -40,7 +40,7 @@ func mergeMove(m store.MemberMerge, kept json.RawMessage, submissions []json.Raw
 // when somebody else would gain or lose something, and changes nothing.
 func tryMove(ctx context.Context, q *store.Queries, m store.MemberMerge) (store.MergeLocal, error) {
 	var out store.MergeLocal
-	move, err := mergeMove(m, m.Plan.Last().Kept, m.Plan.Submissions, m.StartedAt)
+	move, err := mergeMove(m, m.Plan.Last().Kept, m.Plan.FormsAfter(), m.StartedAt)
 	if err != nil {
 		return out, unplanned(err)
 	}
@@ -129,6 +129,7 @@ func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cl
 	if err := errors.Join(errs[:]...); err != nil {
 		return out, unplanned(err)
 	}
+	out.Rows = undo.Rows
 	guests, err := q.GuestVisits(ctx)
 	if err != nil {
 		return out, err

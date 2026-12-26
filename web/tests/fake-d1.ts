@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,11 +7,20 @@ import { DatabaseSync } from 'node:sqlite';
  * A stand-in for Cloudflare D1's query API, with the two membership tables and made-up ones around
  * them, for a dev build started with CLOUDFLARE_API_URL. It is SQLite, so it enforces foreign keys
  * and runs triggers as D1 does. The Go tests use the same idea (newFakeD1 in member_admin_test.go,
- * linkTables in member_linked_test.go).
+ * linkTables in member_linked_test.go). With `site` it has the membership site's real tables instead,
+ * from the Go tests' copy of its migrations.
  */
-export async function fakeD1(port: number) {
+export async function fakeD1(port: number, { site = false } = {}) {
   const db = new DatabaseSync(':memory:');
-  db.exec(`
+  if (site) {
+    db.exec('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
+    const from = new URL('../../server/internal/api/testdata/membership-site/', import.meta.url);
+    for (const file of readdirSync(from).filter((f) => f.endsWith('.sql')).sort()) {
+      db.exec(readFileSync(new URL(file, from), 'utf8'));
+      db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').run(file);
+    }
+  } else
+    db.exec(`
     CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, duplicate_person TEXT REFERENCES People(person_id));
     CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL);
     CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id));
@@ -53,6 +63,23 @@ export async function fakeD1(port: number) {
       db.prepare(`INSERT INTO People(person_id, uw_email, first_name, last_name, join_date, agreed_to_membership_agreement) VALUES(?,?,?,?,'2026-01-02',1)`).run(id, email, first, last);
       db.prepare(`INSERT INTO Membership_submissions VALUES(?,?,'{}','2026-01-02')`).run(`s-${id}`, id);
     },
+    exec: (sql: string) => db.exec(sql),
+    /** Only with `site`: a sign-up with the site's own statements (backend/src/index.js). */
+    signUp(id: string, at: string, p: Record<string, string>) {
+      const fields = ['uw_email', 'first_name', 'last_name', 'preferred_name', 'major', 'grad_year', 'pronouns', 'demographics', 'cs_email', 'campus'];
+      const emails = [p.uw_email, p.cs_email].flatMap((e) => (e ? [e.toLowerCase()] : []));
+      if (emails.some((e) => db.prepare('SELECT 1 AS found FROM Member_identities WHERE email IN (?)').get(e))) return;
+      db.prepare(
+        `INSERT INTO People (person_id, ${fields.join(', ')}, join_date, agreed_to_membership_agreement, has_been_cseed_officer)
+         VALUES (?, ${fields.map(() => '?').join(', ')}, ?, 1, 0) ON CONFLICT(person_id) DO NOTHING`,
+      ).run(id, ...fields.map((f) => p[f] ?? null), at);
+      db.prepare('INSERT INTO Membership_submissions (submission_id, person_id, payload_json, received_at) VALUES (?, ?, ?, ?) ON CONFLICT(submission_id) DO NOTHING').run(id, id, JSON.stringify(p), at);
+      for (const e of emails) db.prepare('INSERT INTO Member_identities (email, person_id) VALUES (?, ?)').run(e, id);
+    },
+    /** Only with `site`: every row of these people. */
+    all: (...ids: string[]) =>
+      ['People', 'Membership_submissions', 'Member_identities', 'Graduation_email_submissions'].flatMap((table) =>
+        db.prepare(`SELECT * FROM ${table} WHERE person_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)).map((r) => `${table} ${JSON.stringify(r)}`)).sort(),
     /** Adds or changes a record: any columns of People. */
     save(id: string, columns: Record<string, string | null>) {
       const all = Object.entries({ first_name: 'Made', last_name: 'Up', join_date: '2026-01-02', ...columns });

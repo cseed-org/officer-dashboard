@@ -122,17 +122,29 @@ has to correct it. The page shows no private details, so the saved copy is neede
    ```
 
    For a merge use `plan_json`, for an undo `undo_json`. `states` has what Cloudflare holds after each step, the
-   first from before and the last from after it. `extraOwns` are the forms of the extra record then; the others
-   are the kept one's. `submissions` has every form.
-3. In the membership database, make the two records and their forms the same as in the first or the last state.
-   The one with a single record is easier: the extra record is gone, its forms are the kept one's, and the first
-   name, the last name, the join date and what differs between the states are as in that state. Newer forms may stay, and so may other newer details when a
-   form listed under `own` is still there. The one with both records needs every column and every form exactly
-   as saved. If a column was added to `People` since, only the one with a single record can be reached.
+   first from before and the last from after it. In each state:
+
+   - `extraOwns` are the forms of the extra record; the others are the kept one's. `submissions` has every form.
+   - `gone` are the forms that must not be in the membership database, because a member can have only one.
+   - `moved` are the linked tables, such as `Member_identities`, whose saved rows belong to the kept record. Those of
+     the other tables belong to the extra one. `rows` has them all, by `table`; `column` says whose a row is.
+
+   Without `gone`, `moved` or `rows` there are none.
+3. In the membership database, make the two records, their forms and the saved linked rows the same as in the first
+   or the last state. Every one of `rows` has to be there as saved, apart from whose it is.
+   - **The one with a single record** is easier. The saved linked rows are the kept record's, and so are the forms,
+     except those under `gone`: delete them. Then delete the extra record. The first name, the last name, the join
+     date and what differs between the states are as in that state. Newer forms may stay, and so may other newer
+     details when a form listed under `own` is still there.
+   - **The one with both records** needs every column and every form exactly as saved, also a form that is under
+     `gone` in the other states. Write the extra record first, then its forms, and give it its linked rows back.
+
+   Newer linked rows of the kept record may stay. If a column was added to `People` since, only the one with a single
+   record can be reached.
 4. Choose **Look again**.
 
-If a form can't be put back, neither state can be reached: ask a developer. Never delete the row in
-`member_merges`. It is the only complete copy of both records.
+If a form or a linked row that has to be there can't be put back, neither state can be reached: ask a developer.
+Never delete the row in `member_merges`. It is the only complete copy of both records.
 
 ## Google calendar
 

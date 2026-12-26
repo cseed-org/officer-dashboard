@@ -147,9 +147,24 @@ func (q *Queries) AllRequests(ctx context.Context) ([]Request, error) {
 	return q.requests(ctx, `SELECT `+requestCols+` FROM purchase_requests ORDER BY rowid`)
 }
 
-// RequestsByEvent lists the requests linked to an event.
-func (q *Queries) RequestsByEvent(ctx context.Context, eventID string) ([]Request, error) {
-	return q.requests(ctx, `SELECT `+requestCols+` FROM purchase_requests WHERE event_id = ? ORDER BY created_at DESC, id DESC`, eventID)
+// EventExpense is what a request linked to an event adds to its expenses.
+type EventExpense struct {
+	Status           string
+	TotalCents       int64
+	ActualTotalCents *int64
+}
+
+// EventExpenses lists the expenses of every event by its ID, in one read.
+func (q *Queries) EventExpenses(ctx context.Context) (map[string][]EventExpense, error) {
+	out := map[string][]EventExpense{}
+	err := iter(q.q.QueryContext(ctx, `SELECT event_id, status, total_cents, actual_total_cents FROM purchase_requests WHERE event_id IS NOT NULL`)).each(func(rows *sql.Rows) error {
+		var id string
+		var e EventExpense
+		err := rows.Scan(&id, &e.Status, &e.TotalCents, &e.ActualTotalCents)
+		out[id] = append(out[id], e)
+		return err
+	})
+	return out, err
 }
 
 func (q *Queries) requests(ctx context.Context, query string, args ...any) ([]Request, error) {
