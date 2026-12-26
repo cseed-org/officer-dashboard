@@ -70,7 +70,7 @@ func (c *Ctx) readMerged(d1 *cloudflare.Client, t *memberTarget, remove bool) er
 		return err
 	}
 	unclear := len(taken)+len(t.merged.Shared) > 0
-	why, once := "someone is registered under that record's ID now", "nobody has that ID"
+	why, once := "someone is registered under that record's ID, or was and is only removed", "nothing is kept about them"
 	if len(taken) == 0 {
 		why, once = "the ID of that record was also that of a record merged into somebody else", "nothing is kept about that other member any more"
 	}
@@ -81,7 +81,7 @@ func (c *Ctx) readMerged(d1 *cloudflare.Client, t *memberTarget, remove bool) er
 		until := time.UnixMilli(m.UndoUntil).In(c.S.clubLocation(ctx, q)).Format("January 2, 3:04 PM")
 		switch {
 		case m.KeptID != id || !slices.Contains(slices.Concat(t.merged.IDs, t.merged.Reused, t.merged.Shared), m.ExtraID):
-			return conflict("Nothing was changed: another member had this ID before, and a merge of their records can still be undone until " + until + ". Try again after that.")
+			return conflict("Nothing was changed: this member's join date changed after a merge, or another member had this ID before. That merge can still be undone until " + until + ". Try again after that.")
 		case !remove && unclear:
 			return conflict("Nothing was changed: another record was merged into this member, and " + why + ", so what is about whom isn't clear. From " + until + " on you can remove them instead, which erases that record's saved names and addresses 30 days later. Deleting works only once " + once + ".")
 		case remove && slices.Contains(taken, m.ExtraID):
@@ -122,6 +122,8 @@ func (c *Ctx) mergedTaken(d1 *cloudflare.Client, t memberTarget) ([]string, erro
 			case p.JoinDate == t.person.JoinDate:
 			case t.state() == store.MemberRemoved:
 				return nil, conflict("Nothing was changed: another record was merged into this member, and someone registered again under their ID since. Try again when the 30 days of this removal are over.")
+			case t.status != nil: // not confirmed, so no sync changes the saved copy
+				return nil, conflict("Nothing was changed: Cloudflare never confirmed this removal, and they registered again since. Undo the removal first, which keeps the newer registration. Then remove or delete them.")
 			default:
 				return nil, conflict("Nothing was changed: another record was merged into this member, and their own record has another join date in Cloudflare now. Run a sync, then look at them again.")
 			}
