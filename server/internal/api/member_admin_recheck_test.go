@@ -148,11 +148,11 @@ func TestMemberActionsWhileTheCopyIsKept(t *testing.T) {
 		}
 		// Officers without Edit officers see an ordinary member.
 		e.mustOK(e.get("/api/members/m-priya", e.officer()))
-		// Refused: they go back to what they were.
+		// Refused: D1 may still run it, so they are unsettled until a sync.
 		d1.refuse, d1.reason = deletePeople, "D1 is busy"
 		expectStatus(t, "refused", e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner), 502)
 		d1.refuse = ""
-		if got := e.mustOK(e.get("/api/members/m-priya", owner)); got.at("removal") != nil || savedCopies(e) == "none" || d1.submissions("m-priya") != 2 {
+		if got := e.mustOK(e.get("/api/members/m-priya", owner)); got.str("removal", "state") != "removing" || savedCopies(e) == "none" || d1.submissions("m-priya") != 2 {
 			t.Fatalf("after a refusal: %s", got.Raw)
 		}
 		e.mustOK(e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner))
@@ -310,7 +310,7 @@ func TestMemberRegisteredAgainWhileUnconfirmed(t *testing.T) {
 	})
 }
 
-// "Nothing was changed" has to be true: a refusal puts back what D1 had, not what the copy has.
+// A refusal puts back what D1 had, not what the copy has. The copy then has both.
 func TestMemberRefusedDeleteWritesNothingOldBack(t *testing.T) {
 	t.Parallel()
 	for _, refuse := range []string{"DELETE FROM Membership_submissions", deletePeople} {
@@ -320,18 +320,17 @@ func TestMemberRefusedDeleteWritesNothingOldBack(t *testing.T) {
 		e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 		d1.exec(priyaAgain)
 		d1.exec(`INSERT INTO Membership_submissions VALUES('n1','m-priya','{"new":1}','2026-11-01')`)
-		before := savedCopies(e)
 		d1.refuse, d1.reason = refuse, "D1 is busy"
 		r := e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner)
 		d1.refuse = ""
-		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "nothing was changed") {
+		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "Nothing is known to have changed") {
 			t.Fatalf("%d %s", r.Status, r.Raw)
 		}
 		if d1.submissions("m-priya") != 1 || d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id='n1'`) != 1 {
 			t.Errorf("%s refused: D1 has %d submissions", refuse, d1.submissions("m-priya"))
 		}
-		if got := savedCopies(e); got != before {
-			t.Errorf("%s refused: the copy changed: %s", refuse, got)
+		if got := e.scalar(`SELECT state||snapshot_json FROM member_status`).(string); !strings.HasPrefix(got, "removed") || !strings.Contains(got, `"s1"`) || !strings.Contains(got, `"n1"`) {
+			t.Errorf("%s refused: the copy is %s", refuse, got)
 		}
 	}
 }

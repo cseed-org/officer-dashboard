@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/store"
 )
 
@@ -235,6 +237,33 @@ func TestMergeKeptIDRegisteredAgain(t *testing.T) {
 	}
 	if l.scalar(`SELECT active FROM users WHERE id='u-vale'`) != int64(1) {
 		t.Error("an account was found by an address of the old record")
+	}
+}
+
+// D1 refused a removal and could still run it, which would take the merged record: no merge until
+// that is settled.
+func TestMergeWaitsForARefusedRemoval(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{keptID, extraID} {
+		l := newMergeLab(t, mergeKinds[0])
+		l.p.on(func(w http.ResponseWriter, body string, _ func()) bool {
+			if strings.Contains(body, deletePeople) {
+				refuseD1(w)
+				return true
+			}
+			return false
+		})
+		expectStatus(t, "refused", l.post("/api/members/"+id+"/remove", map[string]any{}, l.owner()), 502)
+		l.p.on(nil)
+		var refused *cfsync.MergeRefused
+		if err := l.merge(); !errors.As(err, &refused) || !strings.Contains(refused.Reason, "isn't settled yet") {
+			t.Fatalf("%s: %v", id, err)
+		}
+		l.clock = l.clock.Add(16 * time.Minute)
+		l.srv.MemberUpkeep(t.Context())
+		if err := l.merge(); err != nil {
+			t.Fatalf("%s, settled: %v", id, err)
+		}
 	}
 }
 

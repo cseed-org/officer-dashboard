@@ -7,7 +7,7 @@
   "internal/api Ctx.memberDelete": 152,
   "internal/api Ctx.orgEventWrite": 186,
   "internal/api Ctx.profilePut": 208,
-  "internal/api Ctx.takeFromD1": 180,
+  "internal/api Ctx.takeFromD1": 176,
   "internal/api Server.orgPull": 152,
   "internal/api Server.reconcileOfficerCalendar": 204,
   "internal/api Server.registerDev": 224,
