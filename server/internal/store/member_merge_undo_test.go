@@ -81,10 +81,6 @@ func (l *moveLab) settled() string {
 	return regexp.MustCompile(`updated_at\S*`).ReplaceAllString(strings.Join(out, "\n"), "") + strings.Join(l.rows(`SELECT user_id, person_id, join_date, linked_by, linked_at, paused FROM officer_links ORDER BY 1`), "\n")
 }
 
-func (l *moveLab) officer(id string) {
-	l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,email) VALUES(?1,?1,?1,'officer',0,1,?1||'@desk.example')`, id)
-}
-
 func (l *moveLab) link(user, member string) {
 	l.t.Helper()
 	l.write(func(q *Queries) error { _, err := q.SaveOfficerLink(l.ctx, user, member, nil, 1); return err })

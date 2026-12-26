@@ -96,7 +96,7 @@ func (q *Queries) MoveBack(ctx context.Context, m MergeBack) ([]MergeStay, error
 		}
 	}
 	ours := []string{m.Kept.ID, m.Extra.ID, ""}
-	return b.stays, q.checkOwners(ctx, both, owners, func(from, to string) bool {
+	return b.stays, q.checkOwners(ctx, both, owners, false, func(from, to string) bool {
 		return from == to || slices.Contains(ours[:2], from) && slices.Contains(ours, to) || from == "" && slices.Contains(ours, to)
 	}, nil)
 }
