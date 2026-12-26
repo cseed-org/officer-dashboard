@@ -25,34 +25,10 @@ func TestMemberSearchFindsWhatFoldingFinds(t *testing.T) {
 	ctx, r := context.Background(), rand.New(rand.NewPCG(5, 5))
 	words := []string{"Ann", "RENÉE", "renée", "Kay", "\u212aay", "İpek", "ipek", "O'Neil", "100%", "a_b", "Σίσυφος", "σίσυφοσ", "李", "Lee ", "lee", "", "\u00a0", "ß", "ẞ", "Ann Lee"}
 	pick := func() string { return words[r.IntN(len(words))] }
-	people := []cloudflare.Person{}
-	if err := db.Write(ctx, func(w *Queries) error {
-		for i := range 150 {
-			p := cloudflare.Person{ID: fmt.Sprintf("m-%03d", r.IntN(1000)*1000+i), FirstName: pick(), LastName: pick(), JoinDate: fmt.Sprintf("2025-01-%02d", 1+r.IntN(5)), HasBeenOfficer: r.IntN(2)}
-			for _, f := range []**string{&p.UWEmail, &p.CSEmail, &p.PersonalEmail, &p.PreferredName, &p.Campus, &p.GradYear} {
-				if r.IntN(3) > 0 {
-					v := pick()
-					*f = &v
-				}
-			}
-			people = append(people, p)
-			if err := w.SaveMember(ctx, p); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	people := searchPeople(t, db, r, pick)
 	slices.SortFunc(people, func(a, b cloudflare.Person) int {
 		return cmp.Or(cmp.Compare(b.JoinDate, a.JoinDate), cmp.Compare(a.ID, b.ID))
 	})
-	text := func(s *string) string {
-		if s == nil {
-			return ""
-		}
-		return *s
-	}
 	found := 0
 	for range 600 {
 		needle := []rune(cmp.Or(pick(), "e") + []string{"", " " + pick()}[r.IntN(2)])
@@ -71,10 +47,7 @@ func TestMemberSearchFindsWhatFoldingFinds(t *testing.T) {
 		f.Officer = []string{"", "yes", "no"}[r.IntN(3)]
 		want := []cloudflare.Person{}
 		for _, p := range people {
-			all := strings.Join([]string{p.FirstName, p.LastName, text(p.UWEmail), text(p.CSEmail), text(p.PersonalEmail), text(p.PreferredName)}, " ")
-			officer := p.HasBeenOfficer == 1 || slices.Contains(f.CurrentOfficerIDs, p.ID)
-			if (strings.Contains(Fold(all), Fold(f.Search)) || slices.Contains(f.FoundOfficerIDs, p.ID)) &&
-				(f.Campus == "" || text(p.Campus) == f.Campus) && (f.GradYear == "" || text(p.GradYear) == f.GradYear) && (f.Officer == "" || officer == (f.Officer == "yes")) {
+			if searchedByHand(f, p) {
 				want = append(want, p)
 			}
 		}
@@ -95,6 +68,46 @@ func TestMemberSearchFindsWhatFoldingFinds(t *testing.T) {
 	if found == 0 {
 		t.Error("the data tests nothing")
 	}
+}
+
+// searchPeople saves members whose names and addresses are made of a few words.
+func searchPeople(t *testing.T, db *DB, r *rand.Rand, pick func() string) []cloudflare.Person {
+	t.Helper()
+	ctx := context.Background()
+	people := []cloudflare.Person{}
+	if err := db.Write(ctx, func(w *Queries) error {
+		for i := range 150 {
+			p := cloudflare.Person{ID: fmt.Sprintf("m-%03d", r.IntN(1000)*1000+i), FirstName: pick(), LastName: pick(), JoinDate: fmt.Sprintf("2025-01-%02d", 1+r.IntN(5)), HasBeenOfficer: r.IntN(2)}
+			for _, f := range []**string{&p.UWEmail, &p.CSEmail, &p.PersonalEmail, &p.PreferredName, &p.Campus, &p.GradYear} {
+				if r.IntN(3) > 0 {
+					v := pick()
+					*f = &v
+				}
+			}
+			people = append(people, p)
+			if err := w.SaveMember(ctx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return people
+}
+
+// searchedByHand says whether a filter leaves a member.
+func searchedByHand(f MemberFilter, p cloudflare.Person) bool {
+	text := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	all := strings.Join([]string{p.FirstName, p.LastName, text(p.UWEmail), text(p.CSEmail), text(p.PersonalEmail), text(p.PreferredName)}, " ")
+	officer := p.HasBeenOfficer == 1 || slices.Contains(f.CurrentOfficerIDs, p.ID)
+	return (strings.Contains(Fold(all), Fold(f.Search)) || slices.Contains(f.FoundOfficerIDs, p.ID)) &&
+		(f.Campus == "" || text(p.Campus) == f.Campus) && (f.GradYear == "" || text(p.GradYear) == f.GradYear) && (f.Officer == "" || officer == (f.Officer == "yes"))
 }
 
 // SQLite's lower() may stand in for fold() only where they agree.
