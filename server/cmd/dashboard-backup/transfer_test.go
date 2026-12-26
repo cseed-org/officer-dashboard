@@ -150,13 +150,13 @@ func TestDownloadRefusesABadChunkAndLeavesNothing(t *testing.T) {
 		size   int64
 		want   string
 	}{
-		"whole chunk": {func(w http.ResponseWriter) { w.Write(full[:chunkSize]) }, 1, chunkSize, ""},
-		"oversize":    {func(w http.ResponseWriter) { w.Write(full) }, 1, chunkSize + 1, "oversize downloaded chunk"},
-		"short":       {func(w http.ResponseWriter) { w.Write(full[:5]) }, 1, 6, "ciphertext checksum mismatch"},
-		"long":        {func(w http.ResponseWriter) { w.Write(full[:5]) }, 2, 5, "ciphertext checksum mismatch"},
+		"whole chunk": {func(w http.ResponseWriter) { _, _ = w.Write(full[:chunkSize]) }, 1, chunkSize, ""},
+		"oversize":    {func(w http.ResponseWriter) { _, _ = w.Write(full) }, 1, chunkSize + 1, "oversize downloaded chunk"},
+		"short":       {func(w http.ResponseWriter) { _, _ = w.Write(full[:5]) }, 1, 6, "ciphertext checksum mismatch"},
+		"long":        {func(w http.ResponseWriter) { _, _ = w.Write(full[:5]) }, 2, 5, "ciphertext checksum mismatch"},
 		"cut off": {func(w http.ResponseWriter) {
 			w.Header().Set("Content-Length", "10")
-			w.Write(full[:5])
+			_, _ = w.Write(full[:5])
 		}, 1, 10, "incomplete data"},
 		"status": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }, 1, 1, "backup sink returned status 404"},
 	} {

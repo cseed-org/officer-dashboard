@@ -186,7 +186,7 @@ func TestBenchSink(t *testing.T) {
 //
 //	go test -run '^$' -bench Backup -benchtime 1x -count 10 ./cmd/dashboard-backup
 func BenchmarkBackup(b *testing.B) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // backups refuse post-quantum recipients
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -195,79 +195,84 @@ func BenchmarkBackup(b *testing.B) {
 	server := httptest.NewServer(newBenchSink(b.TempDir()))
 	defer server.Close()
 	b.Setenv("BACKUP_SINK_URL", server.URL)
-	schedule := backupcadence.DefaultSettings().D1()
 	for _, size := range benchSizes {
-		b.Run(size.name, func(b *testing.B) {
-			source := benchDB(b, size.name, size.members, size.events)
-			dir := b.TempDir()
-			live := filepath.Join(dir, "dashboard.db")
-			if err := copyDatabase(source, live); err != nil {
-				b.Fatal(err)
-			}
-			b.Setenv("DB_PATH", live)
-			sealed := filepath.Join(dir, "sealed.age")
-			if err := encrypt(live, sealed); err != nil {
-				b.Fatal(err)
-			}
-			s, err := newSink()
-			if err != nil {
-				b.Fatal(err)
-			}
-			_, sealedSize, err := drivebackup.Digest(sealed)
-			if err != nil {
-				b.Fatal(err)
-			}
-			// upload refuses a larger snapshot, so such a club has no upload to measure.
-			fits := sealedSize <= 13*chunkSize
-			var stored snapshot
-			if fits {
-				if stored, err = s.upload(sealed, "hourly", schedule); err != nil {
-					b.Fatal(err)
-				}
-			}
-			info, err := os.Stat(live)
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.Logf("database %d bytes, ciphertext %d bytes in %d chunks, fits the sink: %t", info.Size(), sealedSize, stored.Chunks, fits)
-			target := filepath.Join(dir, "target")
-			stage := func(name string, clean func() error, fn func() error) {
-				b.Run(name, func(b *testing.B) {
-					b.ReportAllocs()
-					for i := 0; i < b.N; i++ {
-						b.StopTimer()
-						if err := clean(); err != nil {
-							b.Fatal(err)
-						}
-						b.StartTimer()
-						if err := fn(); err != nil {
-							b.Fatal(err)
-						}
-					}
-				})
-			}
-			clean := func() error { return removeDatabase(target) }
-			none := func() error { return nil }
-			stage("copy+integrity", clean, func() error { return copyDatabase(live, target) })
-			stage("integrity", none, func() error { return integrity(live) })
-			stage("gzip+age", clean, func() error { return encrypt(live, target) })
-			stage("sha256", none, func() error { _, _, err := drivebackup.Digest(sealed); return err })
-			if fits {
-				stage("upload+verify", none, func() error { _, err := s.upload(sealed, "hourly", schedule); return err })
-				stage("download", clean, func() error { return s.download(stored, target) })
-				stage("backup", none, func() error { _, err := backupWithPublish(schedule, "hourly", nil); return err })
-			}
-			stage("checkpoint", func() error {
-				return errors.Join(removeCheckpoint(), removeDatabase(filepath.Join(dir, ".migration-check.db")))
-			}, func() error { return run([]string{"checkpoint"}) })
-			stage("rollback", func() error {
-				record, err := readCheckpointRecord()
-				if err != nil || record == nil {
-					return errors.Join(err, errors.New("no checkpoint"))
-				}
-				record.Restored = false
-				return writeCheckpointRecord(*record)
-			}, func() error { return run([]string{"rollback"}) })
-		})
+		b.Run(size.name, func(b *testing.B) { benchClub(b, size.name, size.members, size.events) })
 	}
+}
+
+// benchStage times fn alone; clean runs before each.
+func benchStage(b *testing.B, clean, fn func() error) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		if err := clean(); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		if err := fn(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func benchClub(b *testing.B, name string, members, events int) {
+	schedule := backupcadence.DefaultSettings().D1()
+	source := benchDB(b, name, members, events)
+	dir := b.TempDir()
+	live := filepath.Join(dir, "dashboard.db")
+	if err := copyDatabase(source, live); err != nil {
+		b.Fatal(err)
+	}
+	b.Setenv("DB_PATH", live)
+	sealed := filepath.Join(dir, "sealed.age")
+	if err := encrypt(live, sealed); err != nil {
+		b.Fatal(err)
+	}
+	s, err := newSink()
+	if err != nil {
+		b.Fatal(err)
+	}
+	_, sealedSize, err := drivebackup.Digest(sealed)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// upload refuses a larger snapshot, so such a club has no upload to measure.
+	fits := sealedSize <= 13*chunkSize
+	var stored snapshot
+	if fits {
+		if stored, err = s.upload(sealed, "hourly", schedule); err != nil {
+			b.Fatal(err)
+		}
+	}
+	info, err := os.Stat(live)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Logf("database %d bytes, ciphertext %d bytes in %d chunks, fits the sink: %t", info.Size(), sealedSize, stored.Chunks, fits)
+	target := filepath.Join(dir, "target")
+	stage := func(name string, clean, fn func() error) {
+		b.Run(name, func(b *testing.B) { benchStage(b, clean, fn) })
+	}
+	clean := func() error { return removeDatabase(target) }
+	none := func() error { return nil }
+	stage("copy+integrity", clean, func() error { return copyDatabase(live, target) })
+	stage("integrity", none, func() error { return integrity(live) })
+	stage("gzip+age", clean, func() error { return encrypt(live, target) })
+	stage("sha256", none, func() error { _, _, err := drivebackup.Digest(sealed); return err })
+	if fits {
+		stage("upload+verify", none, func() error { _, err := s.upload(sealed, "hourly", schedule); return err })
+		stage("download", clean, func() error { return s.download(stored, target) })
+		stage("backup", none, func() error { _, err := backupWithPublish(schedule, "hourly", nil); return err })
+	}
+	stage("checkpoint", func() error {
+		return errors.Join(removeCheckpoint(), removeDatabase(filepath.Join(dir, ".migration-check.db")))
+	}, func() error { return run([]string{"checkpoint"}) })
+	stage("rollback", func() error {
+		record, err := readCheckpointRecord()
+		if err != nil || record == nil {
+			return errors.Join(err, errors.New("no checkpoint"))
+		}
+		record.Restored = false
+		return writeCheckpointRecord(*record)
+	}, func() error { return run([]string{"rollback"}) })
 }
