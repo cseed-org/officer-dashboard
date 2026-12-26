@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,7 @@ func (l *mergeBench) measure(name string, before func() any, do func(any), after
 		b.ReportAllocs()
 		var sum d1Meter
 		var took time.Duration
+		var each []time.Duration
 		for b.Loop() {
 			b.StopTimer()
 			var with any
@@ -189,7 +191,8 @@ func (l *mergeBench) measure(name string, before func() any, do func(any), after
 			b.StartTimer()
 			do(with)
 			b.StopTimer()
-			took += time.Since(began)
+			each = append(each, time.Since(began))
+			took += each[len(each)-1]
 			sum.requests, sum.statements, sum.sent, sum.took = sum.requests+l.meter.requests, sum.statements+l.meter.statements, sum.sent+l.meter.sent, sum.took+l.meter.took
 			if after != nil {
 				after()
@@ -201,6 +204,10 @@ func (l *mergeBench) measure(name string, before func() any, do func(any), after
 		b.ReportMetric(float64(sum.statements)/n, "D1-stmt/op")
 		b.ReportMetric(float64(sum.sent)/n, "D1-sent-B/op")
 		b.ReportMetric(float64((took-sum.took).Microseconds())/1000/n, "own-ms/op")
+		slices.Sort(each)
+		for _, p := range []int{50, 95, 99} {
+			b.ReportMetric(float64(each[(len(each)*p+99)/100-1].Microseconds())/1000, fmt.Sprintf("p%d-ms", p))
+		}
 	})
 }
 
