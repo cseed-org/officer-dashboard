@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -70,6 +71,26 @@ func TestMergeOwnersFollowTheViews(t *testing.T) {
 	for _, what := range []string{"addresses", "sources", "officers", "visits"} {
 		if kinds[what] < 100 {
 			t.Errorf("only %d %s were compared", kinds[what], what)
+		}
+	}
+}
+
+// The clubs above can't show a rule they have no example of, such as one more address field. So the
+// text of the views whose rule member_merge_owners.go repeats is held too.
+func TestMergeOwnersKnowTheViews(t *testing.T) {
+	t.Parallel()
+	l := newPeopleEnv(t)
+	for view, known := range map[string]string{
+		"member_email":           "8cf175832dd15260",
+		"officer_address_member": "13414d892c042217",
+		"officer_member":         "e37d402782d9eef3",
+	} {
+		var text string
+		if err := l.db.R.QueryRowContext(l.ctx, `SELECT sql FROM sqlite_master WHERE type = 'view' AND name = ?`, view).Scan(&text); err != nil {
+			t.Fatalf("%s: %v", view, err)
+		}
+		if is := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(strings.Fields(text), " "))))[:16]; is != known {
+			t.Errorf("the view %s has changed: update member_merge_owners.go to the same rule, give oddClub an example of it, and then put %q here", view, is)
 		}
 	}
 }
