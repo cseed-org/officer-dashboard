@@ -30,7 +30,7 @@ func memberWhere(f MemberFilter) (string, []any) {
 	where := " WHERE 1=1"
 	args := []any{}
 	if f.Search != "" {
-		where += " AND (instr(fold(first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'')),?)>0"
+		where += " AND (instr(" + folded("text") + ",?)>0"
 		args = append(args, Fold(f.Search))
 		if len(f.FoundOfficerIDs) > 0 {
 			where += " OR person_id IN (SELECT value FROM json_each(?))"
@@ -59,7 +59,40 @@ func memberWhere(f MemberFilter) (string, []any) {
 	}
 	return where, args
 }
+
+// memberTexts is members_mirror with what a search looks in as text. The LIMIT keeps SQLite from
+// working text out again at each place that uses it.
+const memberTexts = `(SELECT *, first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'') AS text FROM members_mirror LIMIT -1)`
+
+// searchMembers finds the members a search is for and counts them in one reading of the directory.
+// The one row there always is has the count, also past the last page.
+func (q *Queries) searchMembers(ctx context.Context, f MemberFilter) ([]cloudflare.Person, int, error) {
+	where, args := memberWhere(f)
+	out, total := []cloudflare.Person{}, 0
+	err := iter(q.q.QueryContext(ctx, `WITH hit AS MATERIALIZED (SELECT person_id, join_date FROM `+memberTexts+where+`)
+		SELECT n.total, m.record_json FROM (SELECT count(*) AS total FROM hit) n
+		LEFT JOIN (SELECT person_id, join_date FROM hit ORDER BY join_date DESC, person_id LIMIT ? OFFSET ?) p
+		LEFT JOIN members_mirror m ON m.person_id = p.person_id ORDER BY p.join_date DESC, p.person_id`, append(args, f.Limit, f.Offset)...)).each(func(rows *sql.Rows) error {
+		var raw sql.RawBytes
+		if err := rows.Scan(&total, &raw); err != nil || raw == nil {
+			return err
+		}
+		var p cloudflare.Person
+		err := json.Unmarshal(raw, &p)
+		out = append(out, p)
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+// Members lists the members a filter leaves, the newest first, and counts them all.
 func (q *Queries) Members(ctx context.Context, f MemberFilter) ([]cloudflare.Person, int, error) {
+	if f.Search != "" {
+		return q.searchMembers(ctx, f)
+	}
 	where, args := memberWhere(f)
 	var total int
 	if err := q.q.QueryRowContext(ctx, "SELECT count(*) FROM members_mirror"+where, args...).Scan(&total); err != nil {

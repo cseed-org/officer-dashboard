@@ -31,6 +31,12 @@ import (
 // needle with the same code.
 func Fold(s string) string { return strings.ToLower(s) }
 
+// folded is fold() of a text column in SQL. What is only ASCII, which is nearly everything, SQLite's
+// own lower() folds the same without a call into Go for every row.
+func folded(text string) string {
+	return `CASE WHEN length(` + text + `)=octet_length(` + text + `) THEN lower(` + text + `) ELSE fold(` + text + `) END`
+}
+
 const driverName = "sqlite3_fold"
 
 func init() {
