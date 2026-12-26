@@ -102,10 +102,8 @@ const covers = (entry, file) => (entry.endsWith("/") ? file.startsWith(entry) : 
 const isTest = (file) => /^scripts\/([^/]+\.test\.mjs|test_[^/]+\.py)$/.test(file);
 const unlisted = (files, map) => files.filter((file) => !isTest(file) && !notOperations.some((entry) => covers(entry, file)) && !map.includes(`](../../${file})`));
 
-// Git leaves out what a host or a build puts in these folders. A release package has no git files; CI must have them.
-const noGit = !existsSync(new URL("../.git", import.meta.url)) && !process.env.GITHUB_ACTIONS && "not a git checkout";
-
-test("the operations tooling map links every operations script", { skip: noGit }, () => {
+test("the operations tooling map links every operations script", () => {
+  // Git leaves out what a host or a build puts in these folders.
   const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "scripts", "server/scripts", "server/deploy"], {
     cwd: new URL("..", import.meta.url), encoding: "utf8",
   }).split("\n").filter((file) => file && existsSync(new URL(`../${file}`, import.meta.url)));

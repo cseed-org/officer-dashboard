@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the slim release package for one release tag: the tracked source that
 // `git archive` exports (so the exclusion list lives only in .gitattributes),
-// without screenshots and benchmarks, as officer-dashboard-<version>.tar.gz, .zip and
+// without tests and screenshots, as officer-dashboard-<version>.tar.gz, .zip and
 // SHA256SUMS. release-package.yml attaches them to the GitHub Release.
 //
 //   node scripts/release-package.mjs build --ref vX.Y.Z --out dist (--published <file> | --backfill)
@@ -10,8 +10,8 @@
 //
 // Before writing anything it checks the release number (checkVersion), that no
 // image but EXTRA_IMAGES sits outside web/public, and that the package stays under the size
-// ceiling. Links into docs/evidence, which the package leaves out, are
-// rewritten in the packaged Markdown to GitHub URLs at the release tag.
+// ceiling. Links to files the package leaves out are rewritten in the packaged
+// Markdown to GitHub URLs at the release tag. Running the tests needs the repository.
 // Node standard library only; runs on Linux, macOS and Windows.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -62,8 +62,11 @@ export function checkVersion({ ref, versionTxt, packageJson, webPackageJson, pub
   return version;
 }
 
-/** The repository path a Markdown link target names when it lands in docs/evidence, else null. */
-function evidenceTarget(target, file) {
+/**
+ * The repository path a Markdown link target names when the package leaves it out, else null: anything
+ * in docs/evidence, and what `leftOut` (a Map of path to "blob" or "tree") lists.
+ */
+function leftOutTarget(target, file, leftOut) {
   const bare = target.replace(/^<|>$/g, '');
   if (!bare || bare.startsWith('#') || bare.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(bare)) return null;
   const [, raw, suffix] = /^([^?#]*)(.*)$/.exec(bare);
@@ -71,16 +74,15 @@ function evidenceTarget(target, file) {
     ? path.posix.normalize(raw.slice(1))
     : path.posix.normalize(path.posix.join(path.posix.dirname(file), raw));
   const clean = resolved.replace(/\/$/, '');
-  if (clean !== EVIDENCE && !clean.startsWith(`${EVIDENCE}/`)) return null;
-  return { resolved, suffix };
+  const kind = leftOut?.get(clean);
+  if (!kind && clean !== EVIDENCE && !clean.startsWith(`${EVIDENCE}/`)) return null;
+  return { resolved, suffix, kind: kind ?? (resolved.endsWith('/') || !path.posix.extname(resolved) ? 'tree' : 'blob') };
 }
 
-function evidenceUrl(target, file, { repo, ref }, embedded) {
-  const hit = evidenceTarget(target, file);
+function leftOutUrl(target, file, { repo, ref, leftOut }, embedded) {
+  const hit = leftOutTarget(target, file, leftOut);
   if (!hit) return null;
-  const folder = hit.resolved.endsWith('/') || !path.posix.extname(hit.resolved);
-  const kind = embedded ? 'raw' : folder ? 'tree' : 'blob';
-  return `https://github.com/${repo}/${kind}/${ref}/${hit.resolved}${hit.suffix}`;
+  return `https://github.com/${repo}/${embedded ? 'raw' : hit.kind}/${ref}/${hit.resolved}${hit.suffix}`;
 }
 
 // The `](target "title")` end of [text](target) and ![alt](target). Matching only the end keeps the
@@ -99,33 +101,41 @@ function isImage(text, close) {
 const REFERENCE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm;
 const HTML_ATTRIBUTE = /\b(src|href)=(["'])([^"'\n]+)\2/g;
 // Looser than the patterns above on purpose: it also sees HTML attributes with spaces around "=" or
-// no quotes, which are not rewritten, so a link into docs/evidence in such a shape fails the build.
+// no quotes, which are not rewritten, so a link to a left-out file in such a shape fails the build.
 const ANY_TARGET = /(?:\]\(\s*|\]:[ \t]*|\b(?:src|href)[ \t]*=[ \t]*["']?)(<[^>\n]*>|[^\s()"'<>]+)/g;
 
 /**
- * Rewrites relative links into docs/evidence in one Markdown file to absolute
- * GitHub URLs at `ref`: /raw/ for embedded images, /tree/ for folders, /blob/
+ * Rewrites relative links to left-out files (leftOutTarget) in one Markdown file to
+ * absolute GitHub URLs at `ref`: /raw/ for embedded images, /tree/ for folders, /blob/
  * otherwise. Everything else is returned exactly as written.
  */
-export function rewriteEvidenceLinks(text, file, at) {
+export function rewriteLinks(text, file, at) {
   return text
     .replace(INLINE_TARGET, (match, target, title, offset) => {
-      const url = evidenceUrl(target, file, at, isImage(text, offset));
+      const url = leftOutUrl(target, file, at, isImage(text, offset));
       return url ? `](${url}${title})` : match;
     })
     .replace(REFERENCE, (match, lead, target) => {
-      const url = evidenceUrl(target, file, at, EMBEDDABLE.test(target.replace(/[?#].*$/, '').replace(/>$/, '')));
+      const url = leftOutUrl(target, file, at, EMBEDDABLE.test(target.replace(/[?#].*$/, '').replace(/>$/, '')));
       return url ? lead + url : match;
     })
     .replace(HTML_ATTRIBUTE, (match, name, quote, target) => {
-      const url = evidenceUrl(target, file, at, name === 'src');
+      const url = leftOutUrl(target, file, at, name === 'src');
       return url ? `${name}=${quote}${url}${quote}` : match;
     });
 }
 
-/** Link targets that still point into docs/evidence after rewriting (a shape the rewriter does not know). */
-function leftoverEvidenceLinks(text, file) {
-  return [...text.matchAll(ANY_TARGET)].map((match) => match[1]).filter((target) => evidenceTarget(target, file));
+/** Link targets that still point to left-out files after rewriting (a shape the rewriter does not know). */
+function leftoverLinks(text, file, leftOut) {
+  return [...text.matchAll(ANY_TARGET)].map((match) => match[1]).filter((target) => leftOutTarget(target, file, leftOut));
+}
+
+/** What is in the commit but not in the package: a Map of each such file ("blob") and folder ("tree"). */
+function leftOutPaths(tracked, packaged) {
+  const folders = (file) => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+  const kept = new Set(packaged.flatMap((file) => [file, ...folders(file)]));
+  const all = tracked.flatMap((file) => [[file, 'blob'], ...folders(file).map((folder) => [folder, 'tree'])]);
+  return new Map(all.filter(([name]) => !kept.has(name)));
 }
 
 const MARK_START = '<!-- release-package:start -->';
@@ -138,7 +148,7 @@ export function upsertDownloads(body, { repo = DEFAULT_REPO, tag, version }) {
     MARK_START,
     '## Downloads',
     '',
-    `- ${asset(`${NAME}-${version}.tar.gz`)}: app source, scripts, tests and docs, without screenshots`,
+    `- ${asset(`${NAME}-${version}.tar.gz`)}: app source, scripts and docs, without tests and screenshots`,
     `- ${asset(`${NAME}-${version}.zip`)}: the same files as a zip`,
     `- ${asset('SHA256SUMS')}: finds a damaged download with \`sha256sum -c SHA256SUMS --ignore-missing\`; verify a download with \`gh attestation verify <file> --repo ${repo} --signer-workflow ${repo}/.github/workflows/release-package.yml\``,
     `- [Documentation at ${tag}](https://github.com/${repo}/tree/${tag}/docs)`,
@@ -301,13 +311,15 @@ export function buildPackage({ cwd = process.cwd(), ref, outDir, repo = DEFAULT_
   }
 
   // Links name the tag when there is one, so they read as the release; a snapshot has only its commit.
-  const at = { repo, ref: STABLE_TAG.test(ref) ? ref : commit };
+  const tracked = git(['ls-tree', '-r', '-z', '--name-only', commit], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  const leftOut = leftOutPaths(tracked, files.map((file) => file.path));
+  const at = { repo, ref: STABLE_TAG.test(ref) ? ref : commit, leftOut };
   for (const file of files) {
     if (!/\.md$/i.test(file.path)) continue;
     const before = file.data.toString('utf8');
-    const after = rewriteEvidenceLinks(before, file.path, at);
-    const left = leftoverEvidenceLinks(after, file.path);
-    if (left.length) throw new Error(`${file.path}: link(s) into ${EVIDENCE} could not be rewritten: ${left.join(', ')}.`);
+    const after = rewriteLinks(before, file.path, at);
+    const left = leftoverLinks(after, file.path, leftOut);
+    if (left.length) throw new Error(`${file.path}: link(s) to files the package leaves out could not be rewritten: ${left.join(', ')}.`);
     if (after !== before) file.data = Buffer.from(after, 'utf8');
   }
 

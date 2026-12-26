@@ -15,12 +15,28 @@ server/internal/store/schema.sql text eol=lf
 # Both are gone from main, but older tags have them and are packaged with this file.
 docs/evidence export-ignore
 web/design/**/*.png export-ignore
-# So do the benchmarks: only somebody with the repository runs them.
-bench_test.go export-ignore
-*_bench_test.go export-ignore
-# This one stays: multipart_test.go uses its token.
-server/internal/files/upload_bench_test.go -export-ignore
-web/tests/perf export-ignore
+# So do the tests, and the helpers and tools that only tests or CI run.
+*_test.go export-ignore
+testdata export-ignore
+# Go packages of stand-ins and test helpers, named so: accessfake, lumamock, storetest, archtest.
+server/internal/**/*fake export-ignore
+server/internal/**/*mock export-ignore
+server/internal/**/*test export-ignore
+# These stay: building the image (server/Dockerfile) runs them to check the bundled backup Worker.
+server/internal/setup/sinkbundle/*_test.go -export-ignore
+server/deploy/backup-sink/test export-ignore
+*.test.mjs export-ignore
+web/tests export-ignore
+web/playwright.config.ts export-ignore
+compose.e2e-*.yaml export-ignore
+scripts/test_*.py export-ignore
+scripts/backup-roundtrip.mjs export-ignore
+scripts/fake-docker.mjs export-ignore
+scripts/file-sizes.json export-ignore
+scripts/mcp-sdk-e2e.mjs export-ignore
+scripts/release-smoke.mjs export-ignore
+scripts/setup_e2e.py export-ignore
+scripts/update-rehearsal.mjs export-ignore
 # Only the release workflow installs from this one.
 .github/release-please/package-lock.json export-ignore
 # age files are binary; a CRLF checkout would break their MAC (dashboard-backup testdata).
