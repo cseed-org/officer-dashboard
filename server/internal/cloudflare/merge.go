@@ -780,16 +780,15 @@ func takes(statements []Statement) bool {
 	return err == nil && len(raw) <= mostRequest
 }
 
-// Feasible: D1 would take every statement of the plan, there and back, and the extra member's rows
-// can be written back as they were.
-func (c *Client) Feasible(ctx context.Context, p MergePlan) (bool, error) {
+// Feasible: "" when D1 would take every statement of the plan, there and back, and the extra member's
+// rows can be written back as they were. Else it says why not, without any of their data.
+func (c *Client) Feasible(ctx context.Context, p MergePlan) (string, error) {
 	if !p.fits() {
-		return false, nil
+		return "a statement would be larger than D1 takes", nil
 	}
 	extra := p.First().Extra
 	if extra == nil {
 		extra = p.Last().Extra
 	}
-	blocker, err := c.UndoBlocker(ctx, MemberRecord{Person: extra, Submissions: p.Submissions})
-	return blocker == "", err
+	return c.UndoBlocker(ctx, MemberRecord{Person: extra, Submissions: p.Submissions})
 }

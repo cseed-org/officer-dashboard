@@ -22,6 +22,9 @@ import (
 //   - While an attempt has no answer, nothing more is sent and nothing is decided until D1's own
 //     clock is past its deadline. The dashboard's clock says nothing about that. Until the merge is
 //     settled neither member can be changed here (api.mergeSettled).
+//   - A refusal isn't final: Cloudflare could still run what it refused. It may go on or be taken
+//     back at once, as a statement only fits the state it was made for. But the start, which an old
+//     statement fits, is only believed after the deadline.
 //   - The private copy goes only when D1 is shown to hold both original records and their forms.
 //   - One server is the supported setup. Should two run, the row's revision lets only one go on.
 //   - What Cloudflare or a failed statement says can hold a member's data. It stays in here: the
@@ -49,6 +52,9 @@ const (
 var (
 	// ErrMergeUnconfirmed means nobody knows yet what D1 did. The upkeep finds out.
 	ErrMergeUnconfirmed = errors.New("D1 did not confirm the merge")
+	// ErrMergeRefusedByD1 is an ErrMergeUnconfirmed too: D1 refused and has what it had, but a refusal
+	// isn't final.
+	ErrMergeRefusedByD1 = errors.New("D1 refused the merge")
 	// ErrMergeStuck means D1 holds something no plan expects, so a person has to look.
 	ErrMergeStuck = errors.New("a member merge stopped half way")
 )
@@ -72,9 +78,8 @@ func (e *MergeRefused) Error() string { return "the merge can't be made" }
 
 func refuse(reason string) error { return &MergeRefused{Reason: reason} }
 
-// MergeNotMade means D1 holds what it held before. Refused: D1 answered with a refusal; without it,
-// D1 only found that something had changed.
-type MergeNotMade struct{ Refused bool }
+// MergeNotMade means D1 holds what it held before, and nothing that was sent can still run.
+type MergeNotMade struct{}
 
 func (e *MergeNotMade) Error() string { return "D1 did not make the merge" }
 
@@ -460,12 +465,13 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 
 // feasible refuses a plan that D1 would never take, there or back.
 func (s *Service) feasible(ctx context.Context, plan cloudflare.MergePlan) error {
-	ok, err := s.Client.Feasible(ctx, plan)
+	why, err := s.Client.Feasible(ctx, plan)
 	if err != nil {
 		return refuse(mergeUnread)
 	}
-	if !ok {
-		return refuse("These records are too large for Cloudflare to change in one go, or hold something that couldn't be written back.")
+	if why != "" {
+		s.logger().Warn("two records stand in the way of their merge or its undo", "why", why)
+		return refuse("These records are too large for Cloudflare to change in one go, or hold something that couldn't be written back. The dashboard's log says what.")
 	}
 	return nil
 }
@@ -514,7 +520,7 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		case !errors.Is(err, cloudflare.ErrUnreadable):
 			return s.unconfirmed(ctx, m, actor, begin)
 		case unsent:
-			return s.settle(ctx, m, now, actor, false, false)
+			return s.settle(ctx, m, now, actor, false)
 		default:
 			return s.stuck(ctx, m, actor, "Cloudflare holds more about these two than the dashboard can read, or something that isn't a member")
 		}
@@ -528,10 +534,12 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		}
 		startable := begin && err == nil && at == 0 && now.Structure == plan.Structure
 		switch {
+		case !unsent && at == 0 && refused:
+			return errors.Join(ErrMergeRefusedByD1, s.unconfirmed(ctx, m, actor, begin))
 		case unsent && !startable, !unsent && at == 0:
-			return s.settle(ctx, m, now, actor, false, refused)
+			return s.settle(ctx, m, now, actor, false)
 		case at == end:
-			return s.settle(ctx, m, now, actor, true, false)
+			return s.settle(ctx, m, now, actor, true)
 		case at < 0:
 			return s.stuck(ctx, m, actor, "a record or a form was changed in Cloudflare or is gone, or it can't be told whose it is")
 		case now.Structure != plan.Structure:
@@ -567,7 +575,7 @@ func taken(err error) error {
 // settle records that D1 holds the end of the plan (done) or its start. now is what D1 has. When a
 // merge or undo is done, the dashboard's own rows move in the same transaction; when that fails
 // nothing of it is kept, and it waits as it was.
-func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflare.MergeView, actor *string, done, refused bool) error {
+func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflare.MergeView, actor *string, done bool) error {
 	undo := m.State == store.MergeUndoing
 	action := "member.merged"
 	switch {
@@ -615,7 +623,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 		return s.auditMerge(ctx, q, m, actor, action, about)
 	})
 	if err == nil && !done {
-		return &MergeNotMade{Refused: refused}
+		return &MergeNotMade{}
 	}
 	if err != nil && done && !errors.Is(err, store.ErrMergeTaken) {
 		return errors.Join(err, s.notMoved(ctx, was, actor, err))
