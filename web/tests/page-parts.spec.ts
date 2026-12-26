@@ -199,7 +199,7 @@ test('the agenda says which items run on into a day', async ({ page }) => {
 });
 
 const member = (id: string, first: string) => ({ person_id: id, first_name: first, preferred_name: null, last_name: 'Example', uw_email: null, cs_email: null, personal_email: null, major: null, grad_year: null, campus: null, pronouns: null, demographics: null, join_date: '2026-09-01', agreed_to_membership_agreement: 1, has_been_cseed_officer: 0 });
-const found = (...items: object[]) => ({ officers: [], officerRows: [], items, total: items.length, limit: 8, offset: 0, connected: true, lastSync: null, syncError: '', facets: { campus: [], grad_year: [] } });
+const found = (...items: object[]) => ({ officers: [], officerRows: [], items, total: items.length, limit: 8, offset: 0, connected: true, lastSync: null, syncError: '', stuckMerges: [], facets: { campus: [], grad_year: [] } });
 
 test('Enter never links a member found for the words before, nor sends the form', async ({ page }) => {
   const { held, release } = gate();
