@@ -376,6 +376,13 @@ func TestMergePreviewOfTwoMarks(t *testing.T) {
 				t.Errorf("%v, ends with %v", seen.at("alum"), seen.at("undoEndsWith"))
 			}
 			l.mustOK(l.confirm(seen, owner))
+			editor := grant(t, l.testEnv, auth.EditOfficers)
+			if p := l.mustOK(l.get("/api/people/"+keptID, owner)); p.at("merge", "alumMark") != c.ends {
+				t.Errorf("the profile has %v", p.at("merge"))
+			}
+			if p := l.mustOK(l.get("/api/people/"+keptID, editor)); p.at("merge", "alumMark") != false {
+				t.Error("the profile tells about the mark without Admin")
+			}
 			if !c.ends {
 				l.exec(`UPDATE member_flags SET note='edited'`)
 			}
@@ -383,7 +390,7 @@ func TestMergePreviewOfTwoMarks(t *testing.T) {
 			if undo.at("alum", "extra", "note") != c.extra || undo.at("alum", "kept") == nil {
 				t.Errorf("after the undo %v", undo.at("alum"))
 			}
-			if editor := l.mustOK(l.get(mergePath+"/undo", grant(t, l.testEnv, auth.EditOfficers))); editor.at("alum") != nil {
+			if theirs := l.mustOK(l.get(mergePath+"/undo", editor)); theirs.at("alum") != nil {
 				t.Error("the marks are shown without Admin")
 			}
 			l.mustOK(l.confirmUndo(undo, owner))
@@ -394,6 +401,27 @@ func TestMergePreviewOfTwoMarks(t *testing.T) {
 	if seen := l.look(l.owner()); seen.str("alum", "note") != "only theirs" || slices.Contains(seen.list("undoEndsWith"), any("alum_mark")) {
 		t.Errorf("%v, ends with %v", seen.at("alum"), seen.at("undoEndsWith"))
 	}
+}
+
+// Clearing a mark that only the extra record had is the way back, and marking them anew isn't.
+func TestMergedMarkOfTheExtraRecord(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	owner := l.owner()
+	l.mark(extraID, "graduated early")
+	l.mustOK(l.confirm(l.look(owner), owner))
+	ends := func(want bool) {
+		t.Helper()
+		if p := l.mustOK(l.get("/api/people/"+keptID, owner)); p.at("merge", "alumMark") != want {
+			t.Errorf("the profile has %v", p.at("merge"))
+		}
+	}
+	ends(false)
+	l.exec(`DELETE FROM member_flags`)
+	l.mustOK(l.get(mergePath+"/undo", owner))
+	ends(true)
+	l.mark(keptID, "again")
+	wantRefusal(t, "marked anew", l.get(mergePath+"/undo", owner), 409, "alum mark was changed since the merge")
 }
 
 // Which later edits end the undo depends on whether the kept member has a sign-up form of their own.

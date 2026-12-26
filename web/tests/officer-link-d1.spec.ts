@@ -78,7 +78,7 @@ test('a suggested officer is linked, becomes one line, and is unlinked on the pr
     'Officer Marlo Placeholder · VP Events · marlo-sample@u.washington.edu',
     'Member Marlo Placeholder · marlo-sample@uw.edu · joined Oct 3, 2025',
   ]);
-  await expect(rows(page).nth(1).getByRole('button')).toHaveText(['Not the same person']);
+  await expect(rows(page).nth(1).getByRole('button')).toHaveText(['Compare and merge', 'Not the same person']);
   expect(await overflow(page)).toEqual([]);
   await shot(review(page), info, 'suggestion');
   await page.getByLabel('Search members').fill('Marlo');

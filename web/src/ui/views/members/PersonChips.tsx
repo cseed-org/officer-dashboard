@@ -36,6 +36,7 @@ export function PersonChips({ p }: { p: PersonProfile }) {
         <PeopleChip hue="green">Member</PeopleChip>
       )}
       {p.officers.length ? <PeopleChip hue="blue"><OfficerCount n={p.officers.length} /></PeopleChip> : !!p.member?.has_been_cseed_officer && <PeopleChip>Former officer</PeopleChip>}
+      {p.merge && p.merge.state !== 'merged' && <PeopleChip hue="amber">{p.merge.state === 'undoing' ? 'Undo' : 'Merge'} not confirmed</PeopleChip>}
       {p.potentialAlum && <PeopleChip hue="violet">Potential alum</PeopleChip>}
     </>
   );

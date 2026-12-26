@@ -10,6 +10,7 @@ import { AnswerLive, AnswerSaid, DuplicateMembers, focusReview, type Said, useDu
 import { OfficerConflicts, PausedLinks } from './OfficerLinkReviews';
 import { focusNext, nowhere } from './panel';
 import { errorMessage, ErrorState, Notice } from './states';
+import { UndoMergeMembers } from './UndoMergeMembers';
 import './people-reviews.css';
 
 /** Tells the form around a question that its answer is being written. */
@@ -208,6 +209,8 @@ export function NeedsReview({ version = 0, onLinks }: { version?: number; onLink
   };
   const saidDone = useCallback((done: Said) => setSaid((now) => (now === done ? null : now)), []);
   const duplicates = useDuplicates(say);
+  /** The member whose merge is being undone. Here, since the list goes with its last pair. */
+  const [undoing, setUndoing] = useState('');
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;
@@ -250,7 +253,7 @@ export function NeedsReview({ version = 0, onLinks }: { version?: number; onLink
         </h2>
         {!inList && message}
         {pairs && (pairs.total > 0 || pairs.crowded.length > 0) && (
-          <DuplicateMembers duplicates={duplicates} message={inList && message} onLinked={onLinks} />
+          <DuplicateMembers duplicates={duplicates} message={inList && message} onLinked={onLinks} onUndoMerge={setUndoing} />
         )}
         {conflicts.length > 0 && <OfficerConflicts items={conflicts} />}
         {paused.length > 0 && (
@@ -284,6 +287,22 @@ export function NeedsReview({ version = 0, onLinks }: { version?: number; onLink
           </div>
         )}
       </section>}
+      {undoing && (
+        <UndoMergeMembers
+          id={undoing}
+          onClose={() => {
+            setUndoing('');
+            requestAnimationFrame(() => nowhere() && focusReview());
+          }}
+          onStale={onLinks}
+          onDone={(done) => {
+            setUndoing('');
+            say({ text: done.text });
+            onLinks();
+            requestAnimationFrame(() => nowhere() && focusReview());
+          }}
+        />
+      )}
     </>
   );
 }

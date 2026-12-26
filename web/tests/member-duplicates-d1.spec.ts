@@ -71,7 +71,7 @@ test('"Not the same person" is remembered, until there is a stronger reason', as
   await sync(page);
   await page.goto('/members');
   await expect(rows(page)).toHaveCount(4);
-  await expect(review(page)).not.toContainText(/merg/i);
+  await expect(rows(page).getByRole('button', { name: /^Compare and merge: / })).toHaveCount(4);
   expect(await overflow(page)).toEqual([]);
   await page.screenshot({ path: info.outputPath('duplicates.png'), animations: 'disabled' });
 

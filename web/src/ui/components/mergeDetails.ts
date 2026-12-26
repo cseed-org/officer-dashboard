@@ -28,7 +28,7 @@ export function movedList(m: MergeMoves): string {
     m.forms && plural(m.forms, 'sign-up form'),
     m.builders && plural(m.builders, 'Launchpad link'),
     m.officerLinks && plural(m.officerLinks, 'officer link'),
-    m.guests && plural(m.guests, 'guest'),
+    m.guests && plural(m.guests, 'guest visit'),
     m.questions && plural(m.questions, 'question about a guest', 'questions about guests'),
   ].filter(Boolean) as string[];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
@@ -42,15 +42,15 @@ export function moveLines(p: MemberMergePreview): string[] {
     m.forms && `${plural(m.forms, 'sign-up form')}.`,
     m.builders && `${plural(m.builders, 'Launchpad builder link')}.`,
     m.officerLinks && `${plural(m.officerLinks, 'link')} to an officer account.`,
-    m.guests && `${plural(m.guests, 'guest')} whose email was on both records, so ${m.guests === 1 ? 'it' : 'they'} counted for neither.`,
+    m.guests && `${plural(m.guests, 'visit')} of a guest whose email was on both records, so ${m.guests === 1 ? 'it' : 'they'} counted for neither.`,
     m.questions && `${plural(m.questions, 'question')} under Needs review.`,
     p.alum?.extra && (p.alum.kept ? 'The potential alum mark. Both have one, and they become one with both notes.' : 'The potential alum mark.'),
   ].filter(Boolean) as string[];
 }
 
-const ENDS = { name: 'the name', join_date: 'the join date', chosen: 'a detail that this merge changed', alum_mark: 'the potential alum mark' };
+const ENDS = { any_detail: 'any detail of this member', name: 'the name', join_date: 'the join date', chosen: 'a detail that this merge changed', alum_mark: 'the potential alum mark' };
 /** "the name, the join date or a detail that this merge changed" */
 export const undoEnds = (p: MemberMergePreview) => {
   const what = p.undoEndsWith.map((k) => ENDS[k]);
-  return `${what.slice(0, -1).join(', ')} or ${what.at(-1)}`;
+  return what.length > 1 ? `${what.slice(0, -1).join(', ')} or ${what.at(-1)}` : what[0];
 };

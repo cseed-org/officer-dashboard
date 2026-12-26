@@ -2237,8 +2237,8 @@ export const PersonProfile = z.object({
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
   /** This officer may merge them with another member. False while merging is switched off. */
   merging: z.boolean().default(false),
-  /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. */
-  merge: z.object({ state: z.enum(['merging', 'merged', 'undoing']), stuck: z.boolean(), otherId: MemberId, otherName: z.string(), by: z.string().nullable(), at: IsoDateTime, undoUntil: IsoDateTime }).nullable().default(null),
+  /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
+  merge: z.object({ state: z.enum(['merging', 'merged', 'undoing']), stuck: z.boolean(), otherId: MemberId, otherName: z.string(), by: z.string().nullable(), at: IsoDateTime, undoUntil: IsoDateTime, alumMark: z.boolean() }).nullable().default(null),
 });
 export type PersonProfile = z.infer<typeof PersonProfile>;
 /** POST /api/people/merges/:id/undo. `events` moved to `personId`: the guest again, or the member named in `member` who has the email by now. 409 says why it can't be done. */

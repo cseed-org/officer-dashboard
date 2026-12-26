@@ -3,6 +3,7 @@
 .merge-body {display:grid;gap:20px;padding-bottom:16px;}
 .merge-body h3 {margin:0 0 4px;font-size:var(--fs-14);}
 .merge-body :is(p,ul,dl) {margin:0;}
+.merge-body > .btn {justify-self:start;align-self:start;}
 .merge-body .choice {padding:12px;}
 .merge-body .choice-row {margin-top:8px;}
 .merge-body .choice-sub {overflow-wrap:anywhere;}
@@ -22,6 +23,7 @@
 .merge-pick input {appearance:none;flex:none;width:16px;height:16px;margin:2px 0 0;border:1.5px solid var(--control);border-radius:50%;background:var(--surface);cursor:inherit;outline:none;}
 .merge-pick input:checked {border-color:var(--text);background:radial-gradient(circle, var(--text) 0 3.5px, var(--surface) 4px);}
 .merge-of {display:none;font-size:var(--fs-12);font-weight:400;color:var(--muted);}
+.merge-body .merge-final {margin-top:8px;}
 .merge-final {display:grid;grid-template-columns:minmax(112px,150px) minmax(0,1fr);gap:6px 16px;font-size:var(--fs-13);}
 .merge-final dt {color:var(--muted);}
 .merge-final dd {margin:0;overflow-wrap:anywhere;}
