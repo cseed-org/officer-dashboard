@@ -90,7 +90,14 @@ func (c *matcherCase) change(ctx context.Context, q *Queries) error {
 			return err
 		}
 	}
+	nul := "a\x00É@x.example"
+	if err := q.SaveMember(ctx, cloudflare.Person{ID: "m-nul", FirstName: "Nul", LastName: "Byte", UWEmail: &nul, JoinDate: "2026-01-01"}); err != nil {
+		return err
+	}
 	if err := q.Exec(ctx, `DELETE FROM member_emails`); err != nil {
+		return err
+	}
+	if err := q.Exec(ctx, `INSERT INTO member_emails(email,person_id,confirmed_at) VALUES(lower(?),'m-nul',1)`, "b\x00É@x.example"); err != nil {
 		return err
 	}
 	for range 10 {
@@ -108,6 +115,12 @@ func (c *matcherCase) checkEmails(ctx context.Context, q *Queries) {
 		c.t.Fatal(err)
 	}
 	var asked []string
+	if c.rnd.IntN(3) == 0 { // the whole list is read for these, so not in every round
+		asked = append(asked, []string{"a\x00é@x.example", "b\x00é@x.example"}[c.rnd.IntN(2)])
+		if all[asked[0]].PersonID != "m-nul" {
+			c.t.Fatalf("the whole list has %v for %q", all[asked[0]], asked[0])
+		}
+	}
 	for range c.rnd.IntN(12) {
 		asked = append(asked, strings.ToLower(strings.TrimSpace(*c.pick(c.emails))))
 	}
@@ -163,8 +176,8 @@ func (c *matcherCase) checkSomebodyElse(ctx context.Context, q *Queries) {
 }
 
 // The matcher reads less than the whole member list, and must say the same as the whole list does:
-// for addresses that several members have, in any of the three columns, confirmed ones, and ones that
-// SQLite and Go fold differently.
+// for addresses that several members have, in any of the three columns, confirmed ones, ones that
+// SQLite and Go fold differently, and ones with a NUL before such a letter.
 func TestMatcherSaysWhatTheWholeListSays(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

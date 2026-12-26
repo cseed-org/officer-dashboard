@@ -40,10 +40,14 @@ func plainMatchKey(s string) (key string, ok bool) {
 
 // MemberMatchesOf is MemberMatches for these emails and perhaps a few more. It has the rule of the
 // member_email view, which can't be asked for some emails without working out all of them. SQLite
-// folds only ASCII, so other addresses are always read.
+// folds only ASCII, so other addresses are always read. GLOB stops at a NUL, so for an
+// email with one, which only a malformed one has, it is all of MemberMatches.
 func (q *Queries) MemberMatchesOf(ctx context.Context, emails []string) (map[string]MemberMatch, error) {
 	wanted := make([]string, 0, len(emails))
 	for _, e := range emails {
+		if strings.Contains(e, "\x00") {
+			return q.MemberMatches(ctx)
+		}
 		wanted = append(wanted, Fold(e))
 	}
 	return q.memberMatches(ctx, `WITH held AS (
