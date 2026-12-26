@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -49,6 +50,9 @@ func (q *Queries) AnalyticsInput(ctx context.Context) (analytics.Input, error) {
 			v.Person.ID = visits.next()
 		}
 		at, err := strconv.ParseInt(visits.next(), 10, 64)
+		if visits.err != nil {
+			return in, visits.err
+		}
 		if err != nil {
 			return in, fmt.Errorf("check-in time: %w", err)
 		}
@@ -62,37 +66,52 @@ func (q *Queries) AnalyticsInput(ctx context.Context) (analytics.Input, error) {
 	for i := range in.Members {
 		in.Members[i] = analytics.Member{ID: members.next(), Name: members.next(), JoinDate: members.next()}
 	}
-	return in, nil
+	return in, members.err
 }
 
 // pack writes a value that isn't NULL so that packed can be read back: its length, a colon and the value.
 func pack(value string) string { return `octet_length(` + value + `)||':'||` + value }
 
 // packed is many rows in one text. Read one by one, a list of everybody makes a piece of memory for
-// every value of every row; here the values are parts of the one text.
-type packed string
+// every value of every row; here the values are parts of the one text. When the text ends early or isn't
+// what pack writes, err says so and every value after that is empty.
+type packed struct {
+	text string
+	err  error
+}
+
+var errPacked = errors.New("a row has a value that can't be read")
 
 // packed runs a query for one row: how many rows were packed, and the text (NULL for none).
 func (q *Queries) packed(ctx context.Context, query string, args ...any) (n int, p packed, err error) {
 	var text sql.NullString
 	err = q.q.QueryRowContext(ctx, query, args...).Scan(&n, &text)
-	return n, packed(text.String), err
+	return n, packed{text: text.String}, err
 }
 
 func (p *packed) byte() byte {
-	b := (*p)[0]
-	*p = (*p)[1:]
+	if p.text == "" {
+		p.err = errPacked
+		return 0
+	}
+	b := p.text[0]
+	p.text = p.text[1:]
 	return b
 }
 
 func (p *packed) next() string {
-	n := 0
-	for b := p.byte(); b != ':'; b = p.byte() {
-		n = n*10 + int(b-'0')
+	n, at := 0, 0
+	for ; at < len(p.text) && p.text[at] != ':'; at++ {
+		n = n*10 + int(p.text[at]-'0')
 	}
-	v := (*p)[:n]
-	*p = (*p)[n:]
-	return string(v)
+	at++
+	if n < 0 || at > len(p.text) || n > len(p.text)-at {
+		p.text, p.err = "", errPacked
+		return ""
+	}
+	v := p.text[at : at+n]
+	p.text = p.text[at+n:]
+	return v
 }
 
 func personID(member, attendee *string) analytics.PersonID {

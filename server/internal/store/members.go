@@ -345,6 +345,9 @@ func (q *Queries) MemberIDsByEmail(ctx context.Context) (map[string]string, erro
 			}
 		}
 	}
+	if rows.err != nil {
+		return nil, rows.err
+	}
 	out := make(map[string]string, len(claims))
 	for email, c := range claims {
 		if !c.twice {

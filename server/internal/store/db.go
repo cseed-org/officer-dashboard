@@ -293,6 +293,12 @@ type Queries struct {
 // Writing says that what is read here may never be committed, so nothing may be kept of it.
 func (q *Queries) Writing() bool { return q.writing }
 
+// InTx says that everything read here is from one moment of the database, over one connection.
+func (q *Queries) InTx() bool {
+	_, ok := q.q.(*sql.Tx)
+	return ok
+}
+
 // prepared returns the cached statement for query. Preparing can wait for a free
 // connection, so it happens outside the lock.
 func (q *Queries) prepared(ctx context.Context, query string) (*sql.Stmt, error) {

@@ -51,11 +51,6 @@ func (c *catalog) loadFormer(ctx context.Context, s *Server, q *store.Queries) e
 	return err
 }
 
-// formerOfficers is store.FormerOfficers with the addresses of the members the server may have already.
-func (s *Server) formerOfficers(ctx context.Context, q *store.Queries, users []store.User) (map[string]bool, error) {
-	return q.FormerOfficersBy(ctx, users, func() (map[string]string, error) { return s.cachedMemberEmails(ctx, q) })
-}
-
 // host is an event's host as the event shows them. The id stays, so that saving the event keeps them.
 func (c *catalog) host(u *store.User) UserSummary {
 	if c.former[u.ID] {

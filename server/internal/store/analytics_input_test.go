@@ -57,3 +57,27 @@ func TestAnalyticsInputIsTheRows(t *testing.T) {
 		}
 	}
 }
+
+// A row that can't be packed, or a text that pack didn't write, is an error and never a panic.
+func TestPackedRowsThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"", "5", "5:", "5:abcd", ":", "x:a", "-1:a", "99999999999999999999:a", "3:abc2:x"} {
+		p := packed{text: text}
+		for range 3 {
+			p.next()
+		}
+		if p.byte(); p.err == nil {
+			t.Errorf("%q: no error", text)
+		}
+	}
+	e := mixUp(t, 1)
+	if _, err := e.db.W.Exec(`INSERT INTO members_mirror(person_id,first_name,last_name,join_date,has_been_officer,record_json) VALUES(NULL,'A','B','2025-01-01',0,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Read().AnalyticsInput(e.ctx); err == nil {
+		t.Error("analytics reads a member without an ID")
+	}
+	if _, err := e.db.Read().MemberIDsByEmail(e.ctx); err == nil {
+		t.Error("the addresses of a member without an ID are read")
+	}
+}
