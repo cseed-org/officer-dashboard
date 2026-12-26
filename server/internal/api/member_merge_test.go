@@ -325,7 +325,7 @@ func TestMergeStopsAfterEachStatement(t *testing.T) {
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		eachMergeStep(t, kind, func(s mergeStep) {
 			for _, how := range []string{"refused", "refused late", "lost", "late"} {
-				if kind.atomic && s.k > 0 && s.k < s.n || how == "refused" && s.k == s.n || strings.HasSuffix(how, "late") && s.k > 0 {
+				if kind.atomic && s.k > 0 && s.k < s.n || how == "refused" && s.k == s.n && s.undo || strings.HasSuffix(how, "late") && s.k > 0 {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s %s", s, how), func(t *testing.T) { s.stop(t, how) })
@@ -383,11 +383,13 @@ func (s mergeStep) stop(t *testing.T, how string) {
 	err := act()
 	l.kept("at once")
 	if how == "refused" && s.k > 0 {
-		// The rest is asked for at once.
-		if err != nil || l.d1.dump() != s.to {
+		// The rest is asked for at once. A merge still waits: undone now, it could run once more.
+		if l.d1.dump() != s.to || s.undo && err != nil {
 			t.Fatalf("%v; D1 has\n%s\nwant\n%s", err, l.d1.dump(), s.to)
 		}
-		return
+		if s.undo {
+			return
+		}
 	}
 	if !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
 		t.Fatalf("answer: %v", err)
@@ -1019,7 +1021,8 @@ func (c *mergeChaos) fail(w http.ResponseWriter, body string, _ func()) bool {
 	case how < 8:
 		c.pending = append(c.pending, body)
 		panic(http.ErrAbortHandler)
-	case how == 8:
+	case how == 8: // refused, and run later, or now and then once more
+		c.some(body, some)
 		c.pending = append(c.pending, body)
 	case !c.kind.atomic:
 		c.some(body, min(some, n-1))

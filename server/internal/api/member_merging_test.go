@@ -316,7 +316,7 @@ func TestMergeAnswersWhenCloudflareFails(t *testing.T) {
 		merge, undo string
 		waits       bool
 	}{
-		"refused": {func(w http.ResponseWriter, _ string) { refuseD1(w) }, "in about ten minutes. If nothing changed, it closes this, and both members are free again", "in about ten minutes", true},
+		"refused": {func(w http.ResponseWriter, _ string) { refuseD1(w) }, "in about ten minutes. If nothing changed, it closes this, and both members are free again", "in about ten minutes. If nothing changed, the records are still merged, and you can try the undo again", true},
 		"nothing done": {func(w http.ResponseWriter, _ string) {
 			_, _ = w.Write([]byte(`{"success":true,"result":[{"success":true}]}`))
 		}, "Both records are as they were", "still merged", false},

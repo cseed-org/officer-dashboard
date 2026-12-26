@@ -24,7 +24,8 @@ import (
 //     settled neither member can be changed here (api.mergeSettled).
 //   - A refusal isn't final: Cloudflare could still run what it refused. It may go on or be taken
 //     back at once, as a statement only fits the state it was made for. But the start, which an old
-//     statement fits, is only believed after the deadline.
+//     statement fits, is only believed after the deadline. So is the end of a merge after a refusal:
+//     an undo would make it that start again.
 //   - The private copy goes only when D1 is shown to hold both original records and their forms.
 //   - One server is the supported setup. Should two run, the row's revision lets only one go on.
 //   - What Cloudflare or a failed statement says can hold a member's data. It stays in here: the
@@ -538,6 +539,9 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 			return errors.Join(ErrMergeRefusedByD1, s.unconfirmed(ctx, m, actor, begin))
 		case unsent && !startable, !unsent && at == 0:
 			return s.settle(ctx, m, now, actor, false)
+		case at == end && refused && m.State == store.MergeMerging:
+			// Settled now, it could be undone now, and then what was refused could still run.
+			return s.unconfirmed(ctx, m, actor, begin)
 		case at == end:
 			return s.settle(ctx, m, now, actor, true)
 		case at < 0:
