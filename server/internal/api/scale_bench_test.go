@@ -489,7 +489,8 @@ func scaleChange(t testing.TB, e *testEnv) {
 }
 
 // TestScaleCrowd has 1, 5, 10 and 20 people open one page at the same moment, right after a member
-// changed, and prints how long it took until all of them had it, as benchstat reads it.
+// changed, and prints how long it took until all of them had it, as benchstat reads it. PERF_ROUNDS
+// sets how often, to compare the memory of two versions after the same work.
 // PERF_CROWD=<page> PERF_SIZE=high go test -run ScaleCrowd -v ./internal/api
 func TestScaleCrowd(t *testing.T) {
 	page := slices.IndexFunc(scalePaths, func(p struct{ name, path string }) bool { return p.name == os.Getenv("PERF_CROWD") })
@@ -499,8 +500,9 @@ func TestScaleCrowd(t *testing.T) {
 	size := scaleSizes[slices.IndexFunc(scaleSizes, func(s scaleSize) bool { return s.name == cmp.Or(os.Getenv("PERF_SIZE"), "low") })]
 	e := scaleEnv(t, size)
 	ck, patience := e.login("user-leadership"), 40*time.Second
+	fixed, _ := strconv.Atoi(os.Getenv("PERF_ROUNDS"))
 	for _, people := range []int{1, 5, 10, 20} {
-		for spent, rounds := time.Duration(0), 0; rounds < 2 || spent < 1500*time.Millisecond && rounds < 60; rounds++ {
+		for spent, rounds := time.Duration(0), 0; fixed > 0 && rounds < fixed || fixed == 0 && (rounds < 2 || spent < 1500*time.Millisecond && rounds < 60); rounds++ {
 			scaleChange(t, e)
 			ctx, cancel := context.WithTimeout(context.Background(), patience)
 			var failed atomic.Int32
@@ -524,7 +526,7 @@ func TestScaleCrowd(t *testing.T) {
 			}
 			fmt.Printf("BenchmarkCrowd/%s/%s/people=%d 1 %d ns/op\n", size.name, scalePaths[page].name, people, took.Nanoseconds())
 			spent += took
-			if took > 8*time.Second {
+			if fixed == 0 && took > 8*time.Second {
 				break // far too slow for a second look
 			}
 		}
