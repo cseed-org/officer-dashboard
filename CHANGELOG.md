@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.2](https://github.com/cseed-org/officer-dashboard/compare/v1.4.1...v1.4.2) (2026-12-26)
+
+
+### Performance
+
+* **jobs:** make member sync, guest matching and Drive jobs cheaper ([#496](https://github.com/cseed-org/officer-dashboard/issues/496)) ([b1f2058](https://github.com/cseed-org/officer-dashboard/commit/b1f20582e0385bf0147bb3433a9dadd7ea41a3b5))
+* **members:** read the directory once when a merge checks whose things are ([#500](https://github.com/cseed-org/officer-dashboard/issues/500)) ([200018a](https://github.com/cseed-org/officer-dashboard/commit/200018a8e3bc8ccaddf63f8b26a57a2c62f06ef6))
+* **web:** keep the event rows as they are while someone types a search ([#495](https://github.com/cseed-org/officer-dashboard/issues/495)) ([1313294](https://github.com/cseed-org/officer-dashboard/commit/13132941bf31d0ccfff10510dd6fd572eeba9af7))
+
 ## [1.4.1](https://github.com/cseed-org/officer-dashboard/compare/v1.4.0...v1.4.1) (2026-12-26)
 
 
