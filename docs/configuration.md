@@ -63,6 +63,7 @@ Each is off until set, unless its default says otherwise.
 | `ORG_CALENDAR_PUSH` | on | `off` stops [live updates from Google](org-calendar.md#live-updates-from-google); changes then arrive with the five-minute pull. Also off when `APP_URL` isn't a public `https` address |
 | `ORG_CALENDAR_PERSONAL_MODE` | off | `1` offers officers the [CSEED calendar](org-calendar.md#officer-delivery-modes) delivery mode. Leave it off until the [live check](org-calendar.md#operator-live-check-before-enabling) passes |
 | `LIVE_TYPING` | on | `off` turns off [live typing](live-typing.md#live-typing); the editor works without it |
+| `MEMBER_MERGING` | on | `off` stops officers from [merging two member records](members.md). Merges that were made can still be undone, and unfinished ones settled |
 | `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder everything is filed under. Usually chosen in Settings → Google accounts → Google Drive; set here, it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures against; it alerts at 70 % |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | a Google service-account key, used while no Google account is connected for Drive. Only as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE`; a direct value stops startup. Needs `DRIVE_ROOT_FOLDER_ID` |

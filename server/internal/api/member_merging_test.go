@@ -44,6 +44,38 @@ func (l *mergeLab) mark(id, note string) {
 	l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,note) VALUES(?,1,?)`, id, note)
 }
 
+// MEMBER_MERGING=off stops new merges only: one that was made can still be undone.
+func TestMemberMergingOff(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	owner := l.owner()
+	profile := func() reply { return l.mustOK(l.get("/api/people/"+keptID, owner)) }
+	seen := l.look(owner)
+	l.srv.cfg.MemberMergingOff = true
+	before := l.d1.dump()
+	l.d1.seen = nil
+	wantRefusal(t, "preview", l.post(mergePath+"/preview", mergeBody(), owner), 409, "switched off")
+	wantRefusal(t, "merge", l.confirm(seen, owner), 409, "switched off")
+	expectStatus(t, "an officer without the right", l.post(mergePath+"/preview", mergeBody(), l.officer()), 403)
+	if l.d1.dump() != before || len(l.d1.seen) != 0 || l.state() != "" {
+		t.Fatalf("it went to Cloudflare: %q", l.d1.seen)
+	}
+	if profile().at("merging") != false || l.mustOK(l.get("/api/people/duplicates", owner)).at("merging") != false {
+		t.Error("the pages offer merging")
+	}
+
+	l.srv.cfg.MemberMergingOff = false
+	l.mustOK(l.confirm(l.look(owner), owner))
+	l.srv.cfg.MemberMergingOff = true
+	if p := profile(); p.at("merging") != false || p.str("merge", "state") != store.MergeMerged {
+		t.Errorf("the profile after a merge: %v %v", p.at("merging"), p.at("merge"))
+	}
+	l.mustOK(l.confirmUndo(l.mustOK(l.get(mergePath+"/undo", owner)), owner))
+	if l.member(extraID) != 1 {
+		t.Error("the undo didn't bring the record back")
+	}
+}
+
 func TestMergePreviewIsWhatHappens(t *testing.T) {
 	t.Parallel()
 	l := openMergeLab(t)

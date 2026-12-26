@@ -23,7 +23,18 @@ import (
 // is in internal/cfsync/merge.go. member_merge_preview.go has what an officer sees first.
 
 // mayMerge says to a page whether to offer merging.
-func (c *Ctx) mayMerge() bool { return c.canChangeMembers() == nil }
+func (c *Ctx) mayMerge() bool { return c.mergingAllowed() == nil }
+
+// mergingAllowed is asked before a new merge. Undoing or settling one asks only canChangeMembers.
+func (c *Ctx) mergingAllowed() error {
+	if err := c.canChangeMembers(); err != nil {
+		return err
+	}
+	if c.S.cfg.MemberMergingOff {
+		return conflict("Merging members is switched off on this server. A merge that was made can still be undone.")
+	}
+	return nil
+}
 
 // mergeColumns are the details that can come from the record that goes, with their names in words.
 var mergeColumns = []struct{ column, name string }{
@@ -110,7 +121,7 @@ func personColumns(p cloudflare.Person) (out map[string]any, err error) {
 
 // memberMerge makes one member of two.
 func (c *Ctx) memberMerge() error {
-	if err := c.canChangeMembers(); err != nil {
+	if err := c.mergingAllowed(); err != nil {
 		return err
 	}
 	ask, unlock, err := c.readMergeAsk(true)

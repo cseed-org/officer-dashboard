@@ -71,6 +71,9 @@ type Config struct {
 	// LiveTypingOff (LIVE_TYPING=off) turns the live typing channel off: /api/live answers 404
 	// and the editors work without presence.
 	LiveTypingOff bool
+	// MemberMergingOff (MEMBER_MERGING=off) stops new merges of two members. Undoing and settling
+	// one goes on.
+	MemberMergingOff bool
 	// Google is the OAuth client for the club calendar and Google Drive; nil when it is not
 	// configured.
 	Google *calendar.Google
