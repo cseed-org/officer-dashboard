@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.1](https://github.com/cseed-org/officer-dashboard/compare/v1.4.0...v1.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **members:** merge on the membership site's own tables ([#493](https://github.com/cseed-org/officer-dashboard/issues/493)) ([6981a7d](https://github.com/cseed-org/officer-dashboard/commit/6981a7d413d8d7bc49536be06bb583dab66b34ad))
+
+
+### Performance
+
+* **api:** make people, event, search and analytics pages cheaper ([#497](https://github.com/cseed-org/officer-dashboard/issues/497)) ([d1ee27b](https://github.com/cseed-org/officer-dashboard/commit/d1ee27b00fbd07b099bbbc307b27df7839c075a8))
+* **backups:** halve an update's checkpoint time and stream snapshot chunks ([#494](https://github.com/cseed-org/officer-dashboard/issues/494)) ([60617e7](https://github.com/cseed-org/officer-dashboard/commit/60617e75e288990d5ffceba0b08fcffa6c0d87a0))
+
 ## [1.4.0](https://github.com/cseed-org/officer-dashboard/compare/v1.3.1...v1.4.0) (2026-12-26)
 
 
