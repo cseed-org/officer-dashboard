@@ -2,15 +2,27 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 )
 
+// oldPersonEvents asks the person_events view, which works out everybody's events.
+const oldPersonEvents = `WITH kept AS (SELECT value AS email FROM json_each(?3) WHERE value NOT IN (SELECT email FROM member_email WHERE person_id <> ?2)),
+	mine AS (
+	 SELECT event_id, rsvp, attended, hosted FROM person_events WHERE person_kind = ?1 AND person_id = ?2
+	 UNION ALL SELECT event_id, 0, 0, 1 FROM event_luma_hosts WHERE email IN (SELECT email FROM kept)
+	 UNION ALL SELECT event_id, 0, 0, 1 FROM event_host_officers WHERE user_id IN (SELECT value FROM json_each(?4)))
+	SELECT e.id, e.name, e.starts_at, e.status, e.ends_at, e.location, max(m.rsvp), max(m.attended), max(m.hosted),
+	 EXISTS (SELECT 1 FROM event_guests g WHERE g.event_id = e.id AND g.checked_in_at IS NOT NULL)
+	FROM mine m JOIN events e ON e.id = m.event_id WHERE e.starts_at IS NOT NULL AND e.status <> 'draft'
+	GROUP BY e.id HAVING max(m.rsvp) + max(m.attended) + max(m.hosted) > 0 ORDER BY instant_ms(e.starts_at) DESC, e.id`
+
 func TestAddressLookupsFollowTheView(t *testing.T) {
 	t.Parallel()
-	former := 0
+	hosted, former, kept := 0, 0, 0
 	seeds := []uint64{0, 1, 2, 3, 4, 5, 50, 58} // 50 and 58 have an empty address confirmed for a member
 	for _, seed := range seeds {
 		e := mixUp(t, seed)
@@ -74,8 +86,40 @@ func TestAddressLookupsFollowTheView(t *testing.T) {
 			t.Errorf("seed %d: members with %q\n got %v, %v\nwant %v", seed, asked, got, err, some)
 		}
 
+		// One person's events.
+		people := [][2]string{{"member", "m-gone"}, {"attendee", "a-gone"}, {"member", "a-1"}, {"attendee", "m-1"}}
+		for i := range 9 {
+			people = append(people, [2]string{"member", fmt.Sprint("m-", i)}, [2]string{"attendee", fmt.Sprint("a-", i)})
+		}
+		for _, p := range people {
+			for _, had := range [][2][]string{{nil, nil}, {mixedAddresses[1:8], {"u-1", "u-2"}}, {{}, {}}} {
+				want := []PersonEvent{}
+				if err := iter(e.db.R.Query(oldPersonEvents, p[0], p[1], jsonList(had[0]), jsonList(had[1]))).each(func(rows *sql.Rows) error {
+					var v PersonEvent
+					err := rows.Scan(&v.ID, &v.Name, &v.StartsAt, &v.Status, &v.EndsAt, &v.Location, &v.RSVP, &v.Attended, &v.Hosted, &v.CheckIns)
+					want = append(want, v)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				got, err := q.PersonEvents(e.ctx, p[0], p[1], had[0], had[1], byEmail)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("seed %d: events of %v, kept %q\n got %+v\nwant %+v", seed, p, had, got, want)
+				}
+				for _, v := range want {
+					if v.Hosted && had[0] == nil {
+						hosted++
+					} else if v.Hosted {
+						kept++
+					}
+				}
+			}
+		}
 	}
-	if former == 0 {
-		t.Error("the data has no former officer")
+	if hosted == 0 || former == 0 || kept == 0 {
+		t.Errorf("the data tests nothing: %d hosted, %d former, %d kept", hosted, former, kept)
 	}
 }
