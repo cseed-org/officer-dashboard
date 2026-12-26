@@ -16,8 +16,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// A merge or undo that didn't finish: what an admin sees of it, and "Look again". Both work while
-// merging is switched off, because one that is stuck still has to be settled.
+// A merge or undo that didn't finish: what an admin sees of it, and "Look again".
 
 type mergeFoundDTO struct {
 	Kind  string         `json:"kind"` // merge | undo

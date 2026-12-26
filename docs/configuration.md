@@ -63,6 +63,7 @@ Each is off until set, unless its default says otherwise.
 | `ORG_CALENDAR_PUSH` | on | `off` stops [live updates from Google](org-calendar.md#live-updates-from-google); changes then arrive with the five-minute pull. Also off when `APP_URL` isn't a public `https` address |
 | `ORG_CALENDAR_PERSONAL_MODE` | off | `1` offers officers the [CSEED calendar](org-calendar.md#officer-delivery-modes) delivery mode. Leave it off until the [live check](org-calendar.md#operator-live-check-before-enabling) passes |
 | `LIVE_TYPING` | on | `off` turns off [live typing](live-typing.md#live-typing); the editor works without it |
+| `MEMBER_MERGING` | on | `off` stops officers from [merging two member records](members.md). Merges that were made can still be undone. One that is part of the way is still finished, so its other record can still be deleted after the restart. Any other value than `on` or `off` stops startup |
 | `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder everything is filed under. Usually chosen in Settings → Google accounts → Google Drive; set here, it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures against; it alerts at 70 % |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | a Google service-account key, used while no Google account is connected for Drive. Only as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE`; a direct value stops startup. Needs `DRIVE_ROOT_FOLDER_ID` |
@@ -141,7 +142,6 @@ reads them, so they don't belong in `dashboard.env`.
 | `DEV_AUTH` | – | `1` turns on the developer sign-in `/auth/dev`, in a `-tags dev` build only |
 | `DEV_AUTH_KEY` | – | the key every developer sign-in then needs (`-tags dev` builds only). **Required, at least 16 characters, when `APP_URL` or the listen address is not loopback. Test deployments only**: it signs anyone in as any active non-owner account. See [development](development.md#developer-mode-on-a-test-deployment) |
 | `CLOUDFLARE_API_URL` | – | `-tags dev` builds only: sends Cloudflare API calls to another address, such as the browser tests' stand-in |
-| `DEV_MEMBER_MERGING` | – | `-tags dev` builds only: `1` switches on merging two members, which is off everywhere else until it is finished |
 | `API_ORIGIN` | `http://localhost:8090` | the web dev server's API backend. Must match the Go server's `APP_URL` exactly |
 | `WEB_PORT` | `4340` | Playwright's dev-server port |
 | `WEB_ORIGIN` | `http://localhost:${WEB_PORT}` | an existing UI for Playwright; setting it skips starting a dev server |

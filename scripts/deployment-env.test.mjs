@@ -21,8 +21,8 @@ const allTemplates = template + "\n" + backupTemplate;
 const hasEntry = (source, key) => new RegExp(`(?:^|\\n)#?${key}(?:_FILE)?=`).test(source);
 
 // ADDR and DB_PATH are set by the systemd unit/container. Dev auth belongs only on
-// disposable test deployments. CLOUDFLARE_API_URL and DEV_MEMBER_MERGING work only in dev builds.
-const templateExclusions = new Set(["ADDR", "DB_PATH", "CLOUDFLARE_API_URL", "DEV_MEMBER_MERGING", "DEV_AUTH", "DEV_AUTH_KEY"]);
+// disposable test deployments. CLOUDFLARE_API_URL works only in dev builds.
+const templateExclusions = new Set(["ADDR", "DB_PATH", "CLOUDFLARE_API_URL", "DEV_AUTH", "DEV_AUTH_KEY"]);
 
 test("every server environment key is documented", () => {
   const missing = [...keys].filter((key) => !configuration.includes(`\`${key}\``));

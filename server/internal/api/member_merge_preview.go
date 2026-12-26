@@ -370,7 +370,7 @@ type mergeStayDTO struct {
 }
 
 func (c *Ctx) memberMergeUndoPreview() error {
-	if err := c.mergingAllowed(); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	_, unlock, err := c.lockMembers()

@@ -997,12 +997,12 @@ for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['membe
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
 }
-// Merging members is switched off.
+// Merging two members, too.
 for (const [name, body] of [['memberMergePreview', {extraId:'contract-other',take:[]}], ['memberMerge', {extraId:'contract-other',take:['major'],fingerprint:'none'}], ['memberMergeUndoPreview'], ['memberMergeUndo', {fingerprint:'none'}]]) {
-  await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:409});
+  await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
 }
-// Settling one works while it is off. There is none here.
+// There is no merge here to settle.
 for (const name of ['memberMergeFound', 'memberMergeLookAgain']) {
   await call(name,{who:syncOwner,params:{id:member.person_id},expect:name === 'memberMergeFound' ? 404 : 503});
   await call(name,{who:officer,params:{id:member.person_id},expect:403});
@@ -1205,13 +1205,12 @@ for (let i = 0; i < 31; i++) {
 
 // Every endpoint must have answered a success, except these.
 const D1 = 'requires a D1 connection';
-const MERGING = 'switched off: member_merging_test.go';
 const SETTLING = 'needs a merge that stopped half way: member_merge_found_test.go';
 const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
 const exceptions = {
   // Called here for the error only.
   errorOnly: {
-    memberMergePreview: MERGING, memberMerge: MERGING, memberMergeUndoPreview: MERGING, memberMergeUndo: MERGING, memberMergeFound: SETTLING, memberMergeLookAgain: SETTLING,
+    memberMergePreview: D1, memberMerge: D1, memberMergeUndoPreview: D1, memberMergeUndo: D1, memberMergeFound: SETTLING, memberMergeLookAgain: SETTLING,
     memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1, memberFormerMark: D1, memberFormerClear: D1,
     accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,

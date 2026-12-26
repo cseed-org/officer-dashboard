@@ -95,7 +95,7 @@ jobs:
         # The rest of ./internal/api ran above: only these tests need the dev build.
         # TestCIRunsEveryDevBuildTest fails when the pattern misses a dev-build test.
         run: |
-          go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix|TestMergingIsSwitchedOff)' ./internal/api
+          go test -tags dev -run '^(TestDev|TestCalendarCopyLiveCheck|TestP2AnonymousRouteMatrix|TestRouteAuthorizationMatrix)' ./internal/api
           go test -tags dev ./cmd/...
 
   contract:

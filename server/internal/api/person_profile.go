@@ -225,10 +225,6 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		if out.Merge, err = c.memberMergeState(ctx, q, p.ID, out.PotentialAlum != nil); err != nil {
 			return nil, err
 		}
-		// Switched off, only one that somebody has to settle still matters.
-		if !out.Merging && out.Merge != nil && out.Merge.State == store.MergeMerged {
-			out.Merge = nil
-		}
 	}
 	merges, err := q.PersonMerges(ctx, p.ID)
 	if err != nil {

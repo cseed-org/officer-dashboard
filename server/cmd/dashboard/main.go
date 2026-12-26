@@ -146,7 +146,6 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 type settings struct {
 	Cloudflare                      cloudflare.Config
 	CloudflareURL                   string // CLOUDFLARE_API_URL; only a dev build uses it
-	DevMemberMerging                bool   // DEV_MEMBER_MERGING; only a dev build uses it
 	Addr, DBPath, AppURL, StaticDir string
 	SetupDocsURL                    string
 	AppURLSet                       bool // APP_URL came from the environment or a flag
@@ -166,9 +165,11 @@ type settings struct {
 	ServiceAccountJSON, DriveRoot    string
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
-	OrgCalendarPushOff               bool // ORG_CALENDAR_PUSH=off
-	OrgCalendarPersonalMode          bool // ORG_CALENDAR_PERSONAL_MODE=1
-	LiveTypingOff                    bool // LIVE_TYPING=off
+	OrgCalendarPushOff               bool  // ORG_CALENDAR_PUSH=off
+	OrgCalendarPersonalMode          bool  // ORG_CALENDAR_PERSONAL_MODE=1
+	LiveTypingOff                    bool  // LIVE_TYPING=off
+	MemberMergingOff                 bool  // MEMBER_MERGING=off
+	MemberMergingErr                 error // another value than on and off, which only serve refuses
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -196,7 +197,6 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	}
 	s := settings{Cloudflare: cloudflare.FromEnv(getenv)}
 	s.CloudflareURL = env("CLOUDFLARE_API_URL", "")
-	s.DevMemberMerging = env("DEV_MEMBER_MERGING", "") == "1"
 	s.SetupDocsURL = env("SETUP_DOCS_URL", "")
 	fs.StringVar(&s.Addr, "addr", env("ADDR", "127.0.0.1:8090"), "listen address (ADDR); bind beyond loopback only with APP_URL set")
 	fs.StringVar(&s.DBPath, "db", env("DB_PATH", "./data/dashboard.db"), "SQLite file (DB_PATH)")
@@ -228,6 +228,13 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
 	s.OrgCalendarPersonalMode = env("ORG_CALENDAR_PERSONAL_MODE", "") == "1"
 	s.LiveTypingOff = strings.EqualFold(env("LIVE_TYPING", ""), "off")
+	switch v := env("MEMBER_MERGING", ""); strings.ToLower(strings.TrimSpace(v)) {
+	case "", "on":
+	case "off":
+		s.MemberMergingOff = true
+	default:
+		s.MemberMergingErr = fmt.Errorf("MEMBER_MERGING must be on or off (unset means on), not %q", v)
+	}
 	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
 	for _, key := range managed.Keys() {
 		if getenv(hostValuesKey) == "1" {
@@ -344,20 +351,16 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	}
 	logAccessMode(log, s, access)
 	cfClient := cloudflareClient(s, log)
-	if api.DevBuild && s.DevMemberMerging {
-		log.Warn("merging members is on (DEV_MEMBER_MERGING, dev build)")
-	}
 	cfg := api.Config{
-		DevMemberMerging: s.DevMemberMerging,
-		Setup:            api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
-		Access:           access,
-		TrustedProxies:   trusted,
-		Cloudflare:       &cfsync.Service{Client: cfClient, DB: db, Log: log},
-		DB:               db, Now: time.Now, AppURL: s.AppURL, Version: version, Log: log,
+		Setup:          api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
+		Access:         access,
+		TrustedProxies: trusted,
+		Cloudflare:     &cfsync.Service{Client: cfClient, DB: db, Log: log},
+		DB:             db, Now: time.Now, AppURL: s.AppURL, Version: version, Log: log,
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
 		OrgCalendarPushOff: s.OrgCalendarPushOff, OrgCalendarPersonalMode: s.OrgCalendarPersonalMode,
-		LiveTypingOff: s.LiveTypingOff,
+		LiveTypingOff: s.LiveTypingOff, MemberMergingOff: s.MemberMergingOff,
 	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")
@@ -457,6 +460,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	}
 	if s.AccessModeErr != nil {
 		return s.AccessModeErr
+	}
+	if s.MemberMergingErr != nil {
+		return s.MemberMergingErr
 	}
 	s.DBPath, err = filepath.Abs(s.DBPath)
 	if err != nil {

@@ -6,8 +6,8 @@ import type { fakeD1 } from './fake-d1';
 
 /**
  * Merging two member records against the real server: from Needs review and from a profile, refused,
- * unanswered, and without the right. Only Cloudflare D1 is a stand-in. Runs with compose.e2e-d1.yaml,
- * which switches merging on in its dev build, and skips itself anywhere else.
+ * unanswered, and without the right. Only Cloudflare D1 is a stand-in. Runs with compose.e2e-d1.yaml
+ * and skips itself anywhere else.
  */
 const port = Number(process.env.E2E_FAKE_D1);
 test.skip(!port, 'needs the server from compose.e2e-d1.yaml');

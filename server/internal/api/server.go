@@ -31,9 +31,6 @@ import (
 
 // Config wires the server to its collaborators.
 type Config struct {
-	// DevMemberMerging switches merging members on in a dev build (DEV_MEMBER_MERGING). A release
-	// build ignores it.
-	DevMemberMerging bool
 	// Setup holds presence flags, captured after host secret files are resolved, and the
 	// documentation URL.
 	Setup SetupConfig
@@ -74,6 +71,9 @@ type Config struct {
 	// LiveTypingOff (LIVE_TYPING=off) turns the live typing channel off: /api/live answers 404
 	// and the editors work without presence.
 	LiveTypingOff bool
+	// MemberMergingOff (MEMBER_MERGING=off) stops new merges of two members. Undoing and settling
+	// one goes on.
+	MemberMergingOff bool
 	// Google is the OAuth client for the club calendar and Google Drive; nil when it is not
 	// configured.
 	Google *calendar.Google
@@ -152,8 +152,6 @@ type Server struct {
 	removalReminder time.Time
 	// mergeReminder is the same for a merge that waits for a person.
 	mergeReminder time.Time
-	// mergesInTests lets the tests of this package merge members. Nothing else sets it (mergingMembers).
-	mergesInTests bool
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.
