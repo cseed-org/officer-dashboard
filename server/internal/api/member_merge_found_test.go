@@ -116,6 +116,42 @@ func TestMergeFoundWhatWasChanged(t *testing.T) {
 	}
 }
 
+// wayLab is a merge or undo of a potential alum that got no answer after its first steps.
+func wayLab(t *testing.T, s mergeStep) *mergeLab {
+	t.Helper()
+	l := newMergeLab(t, s.kind)
+	l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,name) VALUES('m-vale',1,'Rowan Vale')`)
+	act := l.merge
+	if s.undo {
+		if err := l.merge(); err != nil {
+			t.Fatal(err)
+		}
+		act = l.undo
+	}
+	l.once(func(w http.ResponseWriter, body string) { l.some(body, s.k); dropD1(w, body) })
+	if err := act(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// inTheWay is what the page lists: the kind, the name and the person of each.
+func (l *mergeLab) inTheWay() string {
+	l.t.Helper()
+	lines, seen := []string{}, l.found()
+	if seen.str("answer") != "read" {
+		l.t.Errorf("the answer is %s", seen.Raw)
+	}
+	for i := range seen.list("inTheWay") {
+		words := []string{seen.str("inTheWay", i, "kind"), seen.str("inTheWay", i, "name")}
+		if seen.at("inTheWay", i, "person") != nil {
+			words = append(words, seen.str("inTheWay", i, "person", "id"), seen.str("inTheWay", i, "person", "name"))
+		}
+		lines = append(lines, strings.TrimSpace(strings.Join(words, " ")))
+	}
+	return strings.Join(lines, "; ")
+}
+
 // What stops a merge or undo both ways is named, and only that. Once it is gone the page doesn't say so
 // any more, and looking again finishes it.
 func TestMergeFoundInTheWay(t *testing.T) {
@@ -154,37 +190,10 @@ func TestMergeFoundInTheWay(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := newMergeLab(t, mergeKinds[c.kind])
-			l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,name) VALUES('m-vale',1,'Rowan Vale')`)
-			act := l.merge
-			if c.undo {
-				if err := l.merge(); err != nil {
-					t.Fatal(err)
-				}
-				act = l.undo
-			}
-			l.once(func(w http.ResponseWriter, body string) { l.some(body, c.k); dropD1(w, body) })
-			if err := act(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
-				t.Fatal(err)
-			}
-			way := func() string {
-				lines := []string{}
-				seen := l.found()
-				for i := range seen.list("inTheWay") {
-					words := []string{seen.str("inTheWay", i, "kind"), seen.str("inTheWay", i, "name")}
-					if seen.at("inTheWay", i, "person") != nil {
-						words = append(words, seen.str("inTheWay", i, "person", "id"), seen.str("inTheWay", i, "person", "name"))
-					}
-					lines = append(lines, strings.TrimSpace(strings.Join(words, " ")))
-				}
-				if seen.str("answer") != "read" {
-					t.Errorf("the answer is %s", seen.Raw)
-				}
-				return strings.Join(lines, "; ")
-			}
+			l := wayLab(t, mergeStep{kind: mergeKinds[c.kind], undo: c.undo, k: c.k})
 			c.block(l)
 			l.expired()
-			if got := way(); got != c.want {
+			if got := l.inTheWay(); got != c.want {
 				t.Errorf("in the way: %q, want %q", got, c.want)
 			}
 			if c.want != "" {
@@ -193,12 +202,12 @@ func TestMergeFoundInTheWay(t *testing.T) {
 					t.Fatalf("%s:\n%s", got, l.d1.dump())
 				}
 				l.expired()
-				if got := way(); got != c.want {
+				if got := l.inTheWay(); got != c.want {
 					t.Errorf("after a look: %q, want %q", got, c.want)
 				}
 				c.settle(l)
 				// Between two steps only the reason of the last look is left; at the end nothing is.
-				if got := way(); c.k < 3 != strings.HasPrefix(got, "other ") || c.k == 3 && got != "" || strings.Contains(got, "D1") {
+				if got := l.inTheWay(); c.k < 3 != strings.HasPrefix(got, "other ") || c.k == 3 && got != "" || strings.Contains(got, "D1") {
 					t.Errorf("once it is gone: %q", got)
 				}
 			}
