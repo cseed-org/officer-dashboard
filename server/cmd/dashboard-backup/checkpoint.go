@@ -67,12 +67,15 @@ func checkIntegrity(db *sql.DB) error {
 // leaves it the disk and the processor.
 const copyPause = 10 * time.Millisecond
 
+// rest is replaced in tests, to see when a copy rests.
+var rest = time.Sleep
+
 func copyDatabase(source, target string) error {
 	return copyDatabaseFrom(source, "ro", target, copyPause)
 }
 
 // copyStopped is copyDatabase for a checkpoint, which an update takes while the dashboard is
-// stopped: a pause would only make that time longer.
+// stopped: a pause would only make that time longer. It still rests while something holds a lock.
 func copyStopped(source, target string) error { return copyDatabaseFrom(source, "ro", target, 0) }
 
 func copyDatabaseFrom(source, mode, target string, pause time.Duration) error {
@@ -103,6 +106,7 @@ func copyDatabaseFrom(source, mode, target string, pause time.Duration) error {
 			if err != nil {
 				return err
 			}
+			remaining := 0 // what SQLite answers before the first step that copies something
 			for {
 				if err := ctx.Err(); err != nil {
 					backup.Finish() //nolint:errcheck // moved as it was from main.go
@@ -116,7 +120,13 @@ func copyDatabaseFrom(source, mode, target string, pause time.Duration) error {
 				if done {
 					break
 				}
-				time.Sleep(pause)
+				// Step hides a held lock and returns at once, so without a rest this would spin.
+				last := remaining
+				if remaining = backup.Remaining(); remaining == last {
+					rest(copyPause)
+				} else if pause > 0 {
+					rest(pause)
+				}
 			}
 			return backup.Finish()
 		})

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,7 +19,9 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/drivebackup"
@@ -247,4 +250,199 @@ func TestStoppingHalfWayThroughTheCopyLeavesNoCheckpoint(t *testing.T) {
 	}
 	wantNoFiles(t, filepath.Join(filepath.Dir(path), ".update-before*"))
 	wantRecord(t, path, "live")
+}
+
+// The file is a private temporary one, so only a failing disk or a mistake changes it. The sink then
+// gets what is there and refuses the commit.
+func TestFileThatChangesDuringTheUploadIsRefusedByTheSink(t *testing.T) {
+	for name, tc := range map[string]struct {
+		size    int64
+		lengths []int
+	}{
+		"shrinks": {chunkSize + 5, []int{chunkSize, 5, 0}},
+		"grows":   {4 * chunkSize, []int{chunkSize, chunkSize, chunkSize}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, _ := ciphertextFile(t, 2*chunkSize+700000)
+			s, _, log := transferSink(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method == http.MethodPost && r.URL.Path == "/snapshots" {
+					if err := os.Truncate(path, tc.size); err != nil {
+						t.Error(err)
+					}
+				}
+				if strings.HasSuffix(r.URL.Path, "/commit") {
+					w.WriteHeader(http.StatusConflict)
+					return true
+				}
+				return false
+			})
+			_, err := s.upload(path, "hourly", backupcadence.DefaultSettings().D1())
+			if got := sanitize(err, io.Discard); got != "backup sink returned status 409" {
+				t.Errorf("error = %q", got)
+			}
+			var want, got []string
+			for n, length := range tc.lengths {
+				want = append(want, fmt.Sprintf("PUT /snapshots/ID/chunks/%d length=%d encoding=[]", n, length))
+			}
+			for _, line := range *log {
+				if strings.HasPrefix(line, "PUT ") {
+					got = append(got, line[:strings.Index(line, " type=")])
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("chunks %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// A local read error is shown as what it is, not as trouble with the network. Reading a directory
+// is one that needs no broken disk.
+func TestReadErrorDuringTheUploadIsNotANetworkError(t *testing.T) {
+	path, _ := ciphertextFile(t, 10)
+	var committed atomic.Bool
+	s, _, _ := transferSink(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "/commit") {
+			committed.Store(true)
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/snapshots" {
+			if err := errors.Join(os.Remove(path), os.Mkdir(path, 0700), os.WriteFile(filepath.Join(path, "entry"), nil, 0600)); err != nil {
+				t.Error(err)
+			}
+		}
+		return false
+	})
+	_, err := s.upload(path, "hourly", backupcadence.DefaultSettings().D1())
+	if got := sanitize(err, io.Discard); got != "is a directory" {
+		t.Errorf("error = %q", got)
+	}
+	if committed.Load() {
+		t.Error("committed a snapshot that could not be read")
+	}
+}
+
+type failingFile struct{ err error }
+
+func (f failingFile) ReadAt([]byte, int64) (int, error) { return 0, f.err }
+func (f failingFile) Write([]byte) (int, error)         { return 0, f.err }
+
+func TestChunkErrorsNameTheDisk(t *testing.T) {
+	answer := make([]byte, chunkSize+1)
+	size := chunkSize
+	s, _, _ := transferSink(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(answer[:size])
+		}
+		return true
+	})
+	for err, want := range map[error]string{syscall.EIO: "input/output error", io.EOF: "incomplete data"} {
+		if got := sanitize(s.request("/chunk", "PUT", &filePart{file: failingFile{err}, size: 10}, nil), io.Discard); got != want {
+			t.Errorf("reading: %q, want %q", got, want)
+		}
+	}
+	// A full disk is reported, but a chunk that is too large comes first, as it always did.
+	full := failingFile{syscall.ENOSPC}
+	if got := sanitize(s.request("/chunk", "GET", nil, full), io.Discard); got != "no space left on device" {
+		t.Errorf("writing: %q", got)
+	}
+	size++
+	if got := sanitize(s.request("/chunk", "GET", nil, full), io.Discard); got != "oversize downloaded chunk" {
+		t.Errorf("writing an oversize chunk: %q", got)
+	}
+}
+
+// countRests replaces rest and calls each, if set, with the number of rests so far.
+func countRests(t *testing.T, each func(int)) *int {
+	t.Helper()
+	count, previous := new(int), rest
+	rest = func(d time.Duration) {
+		if d != copyPause {
+			t.Errorf("rested %v", d)
+		}
+		*count++
+		if each != nil {
+			each(*count)
+		}
+	}
+	t.Cleanup(func() { rest = previous })
+	return count
+}
+
+// The backup of a running dashboard rests after every step but the last.
+func TestScheduledBackupRestsBetweenSteps(t *testing.T) {
+	backupRig(t)
+	execute(t, dbPath(), "INSERT INTO proof VALUES(zeroblob(5000000))")
+	db, err := openDB(dbPath(), "ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pages int
+	if err := errors.Join(db.QueryRow("PRAGMA page_count").Scan(&pages), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	rests := countRests(t, nil)
+	if err := scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if want := (pages+255)/256 - 1; want < 4 || *rests != want {
+		t.Errorf("%d rests for %d pages, want %d", *rests, pages, want)
+	}
+}
+
+// onceAsked calls act when it is asked for the nth time whether to stop: between two steps of a copy.
+type onceAsked struct {
+	context.Context
+	left atomic.Int64
+	act  func()
+}
+
+func (c *onceAsked) Err() error {
+	if c.left.Add(-1) == 0 {
+		c.act()
+	}
+	return nil
+}
+
+// A checkpoint takes no rest, except while another program holds a lock: then it must not spin.
+func TestCheckpointRestsOnlyWhileALockIsHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard.db")
+	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "live", 5000)
+	execute(t, path, "PRAGMA journal_mode=DELETE") // in WAL mode a writer does not stop a copy
+	free := countRests(t, nil)
+	if err := run([]string{"checkpoint"}); err != nil || *free != 0 {
+		t.Fatalf("%d rests with nothing in the way (%v)", *free, err)
+	}
+	if err := run([]string{"cleanup"}); err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	locked := false
+	previous, asked := operationContext, &onceAsked{Context: context.Background(), act: func() {
+		_, err := other.Exec("BEGIN EXCLUSIVE")
+		locked = err == nil
+	}}
+	asked.left.Store(12)
+	operationContext = asked
+	defer func() { operationContext = previous }()
+	rests := countRests(t, func(n int) {
+		if n == 3 {
+			if _, err := other.Exec("ROLLBACK"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err := run([]string{"checkpoint"}); err != nil {
+		t.Fatal(err)
+	}
+	if !locked || *rests != 3 {
+		t.Errorf("locked %t, %d rests, want one for each of the 3 steps that the lock stopped", locked, *rests)
+	}
+	wantRecord(t, checkpointPath(), "live")
 }

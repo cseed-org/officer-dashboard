@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"officerdashboard/internal/backupcadence"
@@ -63,11 +64,41 @@ func (s *sink) request(path, method string, body any, result any) error {
 	return s.requestContext(operationContext, path, method, body, result)
 }
 
-// requestContext sends body as JSON, or a part of a file as it is, without holding it in memory.
+// filePart is a part of a file as a request body, read while it is sent. It keeps a read error, which
+// the HTTP client would otherwise report as a failed request.
+type filePart struct {
+	file         io.ReaderAt
+	offset, size int64
+	failed       atomic.Pointer[error]
+}
+
+func (p *filePart) body() (io.ReadCloser, error) {
+	return io.NopCloser(&filePartReader{part: p, src: io.NewSectionReader(p.file, p.offset, p.size), left: p.size}), nil
+}
+
+type filePartReader struct {
+	part *filePart
+	src  io.Reader
+	left int64
+}
+
+func (r *filePartReader) Read(b []byte) (int, error) {
+	n, err := r.src.Read(b)
+	r.left -= int64(n)
+	if err == io.EOF && r.left > 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil && err != io.EOF {
+		r.part.failed.Store(&err)
+	}
+	return n, err
+}
+
+// requestContext sends body as JSON, or a filePart as it is, without holding it in memory.
 // An io.Writer as result gets the bytes of one chunk; anything else is decoded from JSON.
 func (s *sink) requestContext(ctx context.Context, path, method string, body any, result any) error {
 	var data []byte
-	part, isPart := body.(*io.SectionReader)
+	part, isPart := body.(*filePart)
 	if !isPart && body != nil {
 		var err error
 		data, err = json.Marshal(body)
@@ -79,21 +110,25 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 	if err != nil {
 		return err
 	}
-	if isPart {
+	if isPart && part.size > 0 {
 		// As NewRequest does for bytes: the length is declared, and a connection that the other
 		// side had closed is tried again from the start of the part.
-		req.ContentLength = part.Size()
-		req.GetBody = func() (io.ReadCloser, error) {
-			file, offset, size := part.Outer()
-			return io.NopCloser(io.NewSectionReader(file, offset, size)), nil
-		}
-		req.Body, _ = req.GetBody()
+		req.ContentLength, req.GetBody = part.size, part.body
+		req.Body, _ = part.body()
 	}
 	req.Header.Set("Authorization", "Bearer "+setting("BACKUP_BEARER_SECRET"))
 	req.Header.Set("CF-Access-Client-Id", setting("BACKUP_ACCESS_CLIENT_ID"))
 	req.Header.Set("CF-Access-Client-Secret", setting("BACKUP_ACCESS_CLIENT_SECRET"))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
+	if isPart {
+		if failed := part.failed.Load(); failed != nil {
+			if err == nil {
+				resp.Body.Close()
+			}
+			return *failed
+		}
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
@@ -105,8 +140,14 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 		return statusError(resp.StatusCode)
 	}
 	if target, ok := result.(io.Writer); ok {
-		size, err := io.Copy(target, io.LimitReader(resp.Body, chunkSize+1))
-		if size > chunkSize {
+		chunk := &io.LimitedReader{R: resp.Body, N: chunkSize + 1}
+		_, err := io.Copy(target, chunk)
+		if err != nil { // what is wrong with the chunk itself comes before a full disk
+			if _, readErr := io.Copy(io.Discard, chunk); readErr != nil {
+				err = readErr
+			}
+		}
+		if chunk.N <= 0 {
 			return diagnostic("oversize downloaded chunk")
 		}
 		return err
@@ -232,8 +273,13 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	}
 	defer f.Close()
 	for n := 0; n < chunks; n++ {
+		// What the file holds now: if it is no longer what was hashed, the sink refuses the commit.
+		info, statErr := f.Stat()
+		if statErr != nil {
+			return m, statErr
+		}
 		offset := int64(n) * chunkSize
-		part := io.NewSectionReader(f, offset, min(chunkSize, size-offset))
+		part := &filePart{file: f, offset: offset, size: max(0, min(chunkSize, info.Size()-offset))}
 		if err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "PUT", part, nil); err != nil {
 			return m, err
 		}
