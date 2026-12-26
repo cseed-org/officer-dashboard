@@ -17,7 +17,7 @@ const event = (id: string, name: string, day: string, term: string, more: Partia
 
 export const maya = (more: Partial<PersonProfile> = {}): PersonProfile => ({
   id: 'm-maya', kind: 'member', name: 'Maya Seed', member: person('m-maya', 'Maya', { preferred_name: 'May', pronouns: 'she/they', personal_email: 'maya@mail.example' }) as PersonProfile['member'],
-  joinedTerm: 'Spring 2026', firstSeenAt: null, removal: null, past: null, potentialAlum: null, accounts: [], officers: [],
+  joinedTerm: 'Spring 2026', firstSeenAt: null, removal: null, past: null, potentialAlum: null, accounts: [], officers: [], merging: false, merge: null,
   figures: { rsvp: 5, attended: 3, hosted: 1, rate: { attended: 3, of: 4 } },
   emails: [
     { email: 'maya@uw.example', source: 'uw', confirmedBy: null, confirmedAt: null },
