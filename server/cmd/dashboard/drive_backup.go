@@ -167,8 +167,8 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 	drive, err := api.New(cfg).Drive(ctx)
 	var noRoot *api.APIError
 	switch {
-	case err != nil && fallbackErr != nil && !store.IsDatabaseError(err):
-		return nil, fallbackErr
+	case err != nil && fallbackErr != nil:
+		return nil, errors.Join(fallbackErr, err)
 	case errors.As(err, &noRoot):
 		return nil, fmt.Errorf("%s Or set DRIVE_ROOT_FOLDER_ID", noRoot.Message)
 	case err != nil:
@@ -183,7 +183,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 		}
 		if !match {
 			return nil, errors.New("drive-backup stopped and wrote nothing: the token sealing key on this host does not match the one the stored Google tokens were sealed with. " +
-				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
+				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key. Without that key, " + driveWebRestore)
 		}
 	}
 	return drive, nil

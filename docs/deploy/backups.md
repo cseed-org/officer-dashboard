@@ -212,8 +212,9 @@ When a command stops, it says why:
 - **The database is another version's:** run the command with the image the dashboard last ran.
 - **The database is read-only or damaged, or the first remedy doesn't help:** download the copy in a
   browser, as below.
-- **The Drive sign-in is missing or refused:** connect Google Drive again in Settings. If the dashboard
-  is down, download the copy in a browser.
+- **The Drive sign-in is missing or refused, or the token sealing key doesn't match:** connect Google
+  Drive again in Settings, or put the original key back. If the dashboard is down or the key is lost,
+  download the copy in a browser.
 
 Both look in the folder of the saved schedule (`monthly` when it is `off`). `--kind weekly`,
 `monthly` or `daily` looks elsewhere, `--kind all` lists every folder, and `--name <file>` restores
