@@ -14,8 +14,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// What an admin sees of a merge that didn't finish, and "Look again". Merging is switched off in these
-// labs, except where one is asked for by the routes: settling works anyway.
+// What an admin sees of a merge that didn't finish, and "Look again".
 
 func (l *mergeLab) found() reply {
 	l.t.Helper()
@@ -253,8 +252,7 @@ func TestMergeFoundAuthority(t *testing.T) {
 	t.Parallel()
 	l := mergeStep{kind: mergeKinds[1], k: 1}.lost(t)
 	l.expired()
-	// With merging switched off the profile still shows it.
-	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.str("merge", "state") != store.MergeMerging || p.at("merging") != false {
+	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.str("merge", "state") != store.MergeMerging || p.at("merging") != true {
 		t.Fatalf("the profile: %s", p.Raw)
 	}
 	l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,personal_email) VALUES('u-vale','910000000000000009','Ro','officer',0,1,'vale@cs.example')`)

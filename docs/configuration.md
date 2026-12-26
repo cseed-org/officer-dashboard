@@ -141,7 +141,6 @@ reads them, so they don't belong in `dashboard.env`.
 | `DEV_AUTH` | – | `1` turns on the developer sign-in `/auth/dev`, in a `-tags dev` build only |
 | `DEV_AUTH_KEY` | – | the key every developer sign-in then needs (`-tags dev` builds only). **Required, at least 16 characters, when `APP_URL` or the listen address is not loopback. Test deployments only**: it signs anyone in as any active non-owner account. See [development](development.md#developer-mode-on-a-test-deployment) |
 | `CLOUDFLARE_API_URL` | – | `-tags dev` builds only: sends Cloudflare API calls to another address, such as the browser tests' stand-in |
-| `DEV_MEMBER_MERGING` | – | `-tags dev` builds only: `1` switches on merging two members, which is off everywhere else until it is finished |
 | `API_ORIGIN` | `http://localhost:8090` | the web dev server's API backend. Must match the Go server's `APP_URL` exactly |
 | `WEB_PORT` | `4340` | Playwright's dev-server port |
 | `WEB_ORIGIN` | `http://localhost:${WEB_PORT}` | an existing UI for Playwright; setting it skips starting a dev server |

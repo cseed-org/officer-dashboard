@@ -13,7 +13,6 @@ services:
       CLOUDFLARE_API_TOKEN: stand-in
       CLOUDFLARE_ACCOUNT_ID: stand-in
       D1_DATABASE_ID: stand-in
-      DEV_MEMBER_MERGING: "1"
     ports: !reset []
   e2e:
     network_mode: service:app

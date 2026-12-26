@@ -236,7 +236,7 @@ var unavailable = map[string]bool{
 	"PATCH /api/members/{id}": true, "GET /api/members/{id}/delete-preview": true,
 	"PUT /api/members/{id}/former-officer": true, "DELETE /api/members/{id}/former-officer": true,
 	"POST /api/members/{id}/remove": true, "POST /api/members/{id}/restore": true,
-	"POST /api/members/{id}/merge/look-again": true,
+	"GET /api/members/{id}/merge/undo": true, "POST /api/members/{id}/merge/look-again": true,
 }
 
 // prober sends requests to routes as different callers.

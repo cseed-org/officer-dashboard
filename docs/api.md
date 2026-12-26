@@ -215,12 +215,12 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/members/:id/delete-preview` | `edit_officers` |  | `MemberDeletePreviewResponse` | agents refused |
 | PUT | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
 | DELETE | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
-| POST | `/api/members/:id/merge` | `edit_officers` | `MemberMergeRequest` | `MemberMergedResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
+| POST | `/api/members/:id/merge` | `edit_officers` | `MemberMergeRequest` | `MemberMergedResponse` | for a member with an officer account, also `deactivate_accounts` |
 | GET | `/api/members/:id/merge/found` | `admin` |  | `MemberMergeFound` | browser only; also `edit_officers` |
 | POST | `/api/members/:id/merge/look-again` | `admin` |  | `MemberMergeLookResponse` | browser only; also `edit_officers`, and `deactivate_accounts` for a member with an officer account |
-| POST | `/api/members/:id/merge/preview` | `edit_officers` | `MemberMergePreviewRequest` | `MemberMergePreview` | browser only; switched off |
-| GET | `/api/members/:id/merge/undo` | `edit_officers` |  | `MemberMergeUndoPreview` | browser only; switched off |
-| POST | `/api/members/:id/merge/undo` | `edit_officers` | `MemberMergeUndoRequest` | `MemberMergeUndoneResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
+| POST | `/api/members/:id/merge/preview` | `edit_officers` | `MemberMergePreviewRequest` | `MemberMergePreview` | browser only |
+| GET | `/api/members/:id/merge/undo` | `edit_officers` |  | `MemberMergeUndoPreview` | browser only |
+| POST | `/api/members/:id/merge/undo` | `edit_officers` | `MemberMergeUndoRequest` | `MemberMergeUndoneResponse` | for a member with an officer account, also `deactivate_accounts` |
 | PUT | `/api/members/:id/potential-alum` | `admin` | `MemberAlumRequest` | `MemberAlumResponse` |  |
 | DELETE | `/api/members/:id/potential-alum` | `admin` |  | `MemberAlumResponse` |  |
 | POST | `/api/members/:id/remove` | `edit_officers` | `MemberRemoveRequest` | `MemberRemovedResponse` | for a member with an officer account, also `deactivate_accounts` |
@@ -859,7 +859,7 @@ duplicate record never locks anyone out. `accounts` names each account with one 
   `edit_officers`. The Discord message `member-merge-unfinished` goes out once a day for them. While D1 isn't
   connected, every merge that isn't settled counts. `GET /api/members/:id/merge/found` says what D1 holds and
   what is in the way, and `POST …/merge/look-again` does at once what the dashboard does by itself every few
-  minutes. Both work while merging is switched off.
+  minutes.
 - Before every Remove and Delete of a member D1 has, the dashboard reads D1's tables, foreign keys and
   triggers. A **linked table** is any other table with a plain foreign key to `People(person_id)`. The
   member's rows there are deleted first, in the same batch, and are in the copy like the rest. They are

@@ -22,29 +22,8 @@ import (
 // Merging two members, and undoing it: who may, what they agreed to, and the answers. How it is done
 // is in internal/cfsync/merge.go. member_merge_preview.go has what an officer sees first.
 
-// mergingMembers switches merging on. It stays off for everybody until the last pull request of the
-// feature. Only tests get past it, with the field mergesInTests of Server.
-const mergingMembers = false
-
-// mergingOn: a release build has nothing but the constant. A dev build can switch it on for the
-// browser tests, with DEV_MEMBER_MERGING.
-func (s *Server) mergingOn() bool {
-	return mergingMembers || s.mergesInTests || DevBuild && s.cfg.DevMemberMerging
-}
-
 // mayMerge says to a page whether to offer merging.
-func (c *Ctx) mayMerge() bool { return c.S.mergingOn() && c.canChangeMembers() == nil }
-
-// mergingAllowed is asked first by every merge route.
-func (c *Ctx) mergingAllowed() error {
-	if err := c.canChangeMembers(); err != nil {
-		return err
-	}
-	if !c.S.mergingOn() {
-		return conflict("Merging members isn't switched on yet.")
-	}
-	return nil
-}
+func (c *Ctx) mayMerge() bool { return c.canChangeMembers() == nil }
 
 // mergeColumns are the details that can come from the record that goes, with their names in words.
 var mergeColumns = []struct{ column, name string }{
@@ -131,7 +110,7 @@ func personColumns(p cloudflare.Person) (out map[string]any, err error) {
 
 // memberMerge makes one member of two.
 func (c *Ctx) memberMerge() error {
-	if err := c.mergingAllowed(); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	ask, unlock, err := c.readMergeAsk(true)
@@ -182,7 +161,7 @@ func (c *Ctx) memberMerge() error {
 
 // memberMergeUndo makes two members of one again.
 func (c *Ctx) memberMergeUndo() error {
-	if err := c.mergingAllowed(); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	fingerprint := ""

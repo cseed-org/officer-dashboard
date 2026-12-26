@@ -2128,7 +2128,7 @@ export const MemberDetailResponse = z.object({member:Member,removal:MemberRemova
 /** `accountsLeftOff`: names of the officer accounts the removal turned off that Undo leaves off, because their person was made a former officer since. */
 export const MemberRestoredResponse = z.object({member:Member,accountsLeftOff:z.array(z.string())});
 const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
-/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: these routes answer 409, and only `found` and `look-again` work. */
+/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. */
 export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array(z.enum(MERGE_COLUMNS)).max(MERGE_COLUMNS.length)});
 /** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
 export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
@@ -2153,7 +2153,7 @@ export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
 /** What keeps an unsettled merge from going on and from going back. `name` is the email, the officer or, for `other`, the reason saved at the last look, because nothing is in the way that can be named; `person` the other member. */
 export const MergeThing = z.object({kind:z.enum(['address','visit','officer','alum','structure','other']),name:z.string(),person:MergePerson.nullable()});
 export type MergeThing = z.infer<typeof MergeThing>;
-/** GET /api/members/:id/merge/found: what Cloudflare holds now of a merge or undo that isn't finished, for either of the two. `answer`: only with `read` is there anything else. `stands`: where Cloudflare is; `unknown` when it is nowhere for certain. `tryAgainAt`: what was sent last may still run until then. Works while merging is switched off. */
+/** GET /api/members/:id/merge/found: what Cloudflare holds now of a merge or undo that isn't finished, for either of the two. `answer`: only with `read` is there anything else. `stands`: where Cloudflare is; `unknown` when it is nowhere for certain. `tryAgainAt`: what was sent last may still run until then. */
 export const MemberMergeFound = z.object({kind:z.enum(['merge','undo']),kept:MergePerson,extra:MergePerson,at:IsoDateTime,by:z.string().nullable(),answer:z.enum(['read','unreadable','silent','not_connected']),stands:z.enum(['start','step','end','unknown']).nullable(),tryAgainAt:IsoDateTime.nullable(),inTheWay:z.array(MergeThing),needs:MergeNeeds});
 export type MemberMergeFound = z.infer<typeof MemberMergeFound>;
 /** POST /api/members/:id/merge/look-again. `done`: what was asked for is finished. `back`: it was given up, and everything is as before it. */
@@ -2194,7 +2194,7 @@ export type DuplicatePair = z.infer<typeof DuplicatePair>;
 export const DuplicatesQuery = z.object({ limit: QueryInt.min(1).max(100).default(10), offset: QueryInt.min(0).max(1_000_000).default(0) });
 /** GET /api/people/duplicates — the pairs of two members, or of an officer and a member (the officer first), that wait for an officer, the strongest reason first. `crowded`: a name or an address on too many records, so its pairs aren't listed. */
 export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), total: z.number().int(), limit: z.number().int(), offset: z.number().int(), crowded: z.array(z.object({ reason: DuplicateReason, value: z.string(), members: z.number().int() })),
-  /** This officer may merge two members. False while merging is switched off. */
+  /** This officer may merge two members. */
   merging: z.boolean().default(false) });
 export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
 /** POST /api/people/duplicates/dismiss — these two are not the same person. The pair comes back only for a stronger reason. 409 when the pair isn't on the list any more, or changed since `fingerprint`. */
@@ -2263,9 +2263,9 @@ export const PersonProfile = z.object({
   offOfficers: z.array(PersonOfficer).default([]),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
-  /** This officer may merge them with another member. False while merging is switched off. */
+  /** This officer may merge them with another member. */
   merging: z.boolean().default(false),
-  /** A merge of this member that can still be undone or isn't settled, for people who may merge; while merging is switched off, only one that isn't settled. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
+  /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
   merge: z.object({ state: z.enum(['merging', 'merged', 'undoing']), stuck: z.boolean(), otherId: MemberId, otherName: z.string(), by: z.string().nullable(), at: IsoDateTime, undoUntil: IsoDateTime, alumMark: z.boolean() }).nullable().default(null),
 });
 export type PersonProfile = z.infer<typeof PersonProfile>;

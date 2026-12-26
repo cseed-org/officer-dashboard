@@ -64,7 +64,7 @@ type mergeAlumDTO struct {
 }
 
 func (c *Ctx) memberMergePreview() error {
-	if err := c.mergingAllowed(); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	ask, unlock, err := c.readMergeAsk(false)
@@ -370,7 +370,7 @@ type mergeStayDTO struct {
 }
 
 func (c *Ctx) memberMergeUndoPreview() error {
-	if err := c.mergingAllowed(); err != nil {
+	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
 	_, unlock, err := c.lockMembers()

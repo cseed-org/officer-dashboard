@@ -28,6 +28,7 @@
 - [Weekly programs](programs.md): recurring sessions and their exceptions.
 - [Buildspace + Launchpad](launchpad-cohorts.md): cohorts, projects, builders, mentors, the portal and the Discord bot.
 - [Accounting](accounting.md): the ledger, purchases and reports.
+- [Members](members.md): merging two records of one member, and undoing it.
 - [Integrations](integrations.md): CSV import, Luma, Google Drive, Discord, Cloudflare and service tokens.
 - [MCP agents](mcp.md): connect an AI agent with your own permissions.
 - [Rich text and live typing](live-typing.md): the Markdown editor and its live channel.

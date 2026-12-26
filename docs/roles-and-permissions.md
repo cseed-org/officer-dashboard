@@ -62,7 +62,7 @@ Plus event; Luma emails each of them.
 | Key | Name | Allows |
 | --- | --- | --- |
 | `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke) and adding an officer directly |
-| `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync, and Remove, Undo and Delete, which also need **Deactivate accounts** when the member has an officer account); private officer contact details |
+| `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync, Remove, Undo and Delete, and [merging two records](members.md); all four also need **Deactivate accounts** when the member has an officer account); private officer contact details |
 | `deactivate_accounts` | Deactivate accounts | Deactivate and reactivate accounts. With **Edit officers**: make someone a former officer, or an officer again |
 | `manage_teams` | Manage teams | Create, rename and remove teams |
 | `organization_settings` | Organization settings | Organization name, location and time zone, program tracks, the Launchpad schedule, and changing an event's host |

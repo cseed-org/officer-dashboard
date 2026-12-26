@@ -3,8 +3,6 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,12 +15,9 @@ import (
 
 const mergePath = "/api/members/" + keptID + "/merge"
 
-// openMergeLab is a mergeLab where merging is on.
 func openMergeLab(t *testing.T) *mergeLab {
 	t.Helper()
-	l := newMergeLab(t, mergeKinds[0])
-	l.srv.mergesInTests = true
-	return l
+	return newMergeLab(t, mergeKinds[0])
 }
 
 func mergeBody(kv ...any) map[string]any {
@@ -47,62 +42,6 @@ func (l *mergeLab) confirmUndo(seen reply, who actor) reply {
 func (l *mergeLab) mark(id, note string) {
 	l.t.Helper()
 	l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,note) VALUES(?,1,?)`, id, note)
-}
-
-// Merging is off until the last pull request of the feature: this test goes away with it.
-func TestMergingIsSwitchedOff(t *testing.T) {
-	t.Parallel()
-	if mergingMembers {
-		t.Fatal("merging members is on")
-	}
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	uses := 0
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		uses += strings.Count(string(raw), "mergesInTests bool") + strings.Count(string(raw), "|| s.mergesInTests ||")
-		if n := strings.Count(string(raw), ".mergesInTests"); n != strings.Count(string(raw), "|| s.mergesInTests ||") || strings.Contains(string(raw), "mergesInTests:") {
-			t.Errorf("%s sets mergesInTests", name)
-		}
-	}
-	if uses != 2 {
-		t.Errorf("mergesInTests is in %d places, want its declaration and mergingOn", uses)
-	}
-	l := newMergeLab(t, mergeKinds[0])
-	// The setting for the browser tests does nothing in a release build.
-	l.srv.cfg.DevMemberMerging = !DevBuild
-	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.at("merging") != false || p.at("merge") != nil {
-		t.Errorf("the profile offers merging: %v %v", p.at("merging"), p.at("merge"))
-	}
-	if d := l.mustOK(l.get("/api/people/duplicates", l.owner())); d.at("merging") != false {
-		t.Error("the duplicates offer merging")
-	}
-	before := l.d1.dump()
-	l.d1.seen = nil
-	for name, ask := range map[string]func(who actor) reply{
-		"preview":      func(who actor) reply { return l.post(mergePath+"/preview", mergeBody(), who) },
-		"merge":        func(who actor) reply { return l.post(mergePath, mergeBody("fingerprint", "x"), who) },
-		"undo preview": func(who actor) reply { return l.get(mergePath+"/undo", who) },
-		"undo":         func(who actor) reply { return l.post(mergePath+"/undo", map[string]any{"fingerprint": "x"}, who) },
-	} {
-		wantRefusal(t, name+" by an owner", ask(l.owner()), 409, "isn't switched on yet")
-		expectStatus(t, name+" by an officer", ask(l.officer()), 403)
-	}
-	if l.d1.dump() != before || len(l.d1.seen) != 0 || l.state() != "" {
-		t.Fatalf("it went to Cloudflare: %q", l.d1.seen)
-	}
-	l.srv.cfg.DevMemberMerging = true
-	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.at("merging") != DevBuild {
-		t.Errorf("with the setting the profile has merging %v, in a dev build: %v", p.at("merging"), DevBuild)
-	}
 }
 
 func TestMergePreviewIsWhatHappens(t *testing.T) {
