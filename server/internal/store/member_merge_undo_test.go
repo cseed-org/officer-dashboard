@@ -422,6 +422,30 @@ func TestMergeUndoGuestWithANewAddress(t *testing.T) {
 	l.want("the visit of the new member", []string{"ev-1"}, `SELECT event_id FROM event_guests WHERE member_id='m-wren'`)
 }
 
+// Two guests of one merge, and one took the other's address since: each has their own visits in the log.
+func TestMergeUndoKeepsTwoGuestsApart(t *testing.T) {
+	t.Parallel()
+	l := newMoveLab(t)
+	for _, p := range []*cloudflare.Person{&l.move.WasKept, &l.move.WasExtra, &l.move.Kept} {
+		p.CSEmail = ptr("both@cs.example")
+	}
+	l.write(func(q *Queries) error {
+		return errors.Join(q.SaveMember(l.ctx, l.move.WasKept), q.SaveMember(l.ctx, l.move.WasExtra))
+	})
+	l.attach("ev-1", guest("shared@home.example", "Ann Else", "g-1", 60))
+	l.attach("ev-2", guest("both@cs.example", "Bo Else", "g-2", 60))
+	l.attach("ev-3", guest("shared@home.example", "Ann Else", "g-3", 60), guest("both@cs.example", "Bo Else", "g-4", 60))
+	ids := l.rows(`SELECT id FROM attendees ORDER BY email DESC`) // Ann, Bo
+	moved := l.moved()
+	l.exec(`UPDATE event_guests SET email='both@cs.example' WHERE event_id='ev-1'`)
+	l.stayed(l.undone(moved))
+	l.want("visits", []string{"ev-1|both@cs.example", "ev-2|both@cs.example", "ev-3|both@cs.example", "ev-3|shared@home.example"},
+		`SELECT g.event_id, a.email FROM event_guests g JOIN attendees a ON a.id=g.attendee_id ORDER BY 1, 2`)
+	for i, want := range []string{`["ev-1","ev-3"]`, `["ev-2","ev-3"]`} {
+		l.want("the log of guest "+ids[i], []string{want}, `SELECT json_extract(after_json,'$.eventIds') FROM audit_log WHERE action='attendee.unmerged' AND entity_id=?`, ids[i])
+	}
+}
+
 // A guest who only hosts has no visit to give back, and isn't part of the member any more either.
 func TestMergeUndoGivesAHostBack(t *testing.T) {
 	t.Parallel()
@@ -469,6 +493,23 @@ func TestMergeUndoAcceptsWhatD1Made(t *testing.T) {
 	made.Made = true
 	l.write(func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err })
 	l.want("the address", []string{"m-extra"}, `SELECT person_id FROM member_email WHERE email='vale@cs.example'`)
+	// Nor does an officer account that is a third member's through one address, and changes through one
+	// that only the two have.
+	for _, linked := range []bool{false, true} {
+		l = newMoveLab(t)
+		l.officer("u-new")
+		l.exec(`UPDATE users SET school_email='vera@uw.example', personal_email='shared@home.example' WHERE id='u-new'`)
+		moved = l.moved()
+		l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", "", "", "2026-12-01")
+		if linked {
+			l.exec(`INSERT INTO officer_links(user_id,person_id,join_date,linked_at,revision) VALUES('u-new','m-new','2026-12-01',1,'r')`)
+		}
+		l.notUndone(moved, ErrMergeAffects)
+		made = l.back(moved)
+		made.Made = true
+		l.write(func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err })
+		l.want("the account", []string{"m-new"}, `SELECT person_id FROM officer_member WHERE user_id='u-new'`)
+	}
 	// Anything else of a third member still counts.
 	l = newMoveLab(t)
 	l.officer("u-a")
