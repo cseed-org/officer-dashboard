@@ -215,6 +215,10 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/members/:id/delete-preview` | `edit_officers` |  | `MemberDeletePreviewResponse` | agents refused |
 | PUT | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
 | DELETE | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
+| POST | `/api/members/:id/merge` | `edit_officers` | `MemberMergeRequest` | `MemberMergedResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
+| POST | `/api/members/:id/merge/preview` | `edit_officers` | `MemberMergePreviewRequest` | `MemberMergePreview` | browser only; switched off |
+| GET | `/api/members/:id/merge/undo` | `edit_officers` |  | `MemberMergeUndoPreview` | browser only; switched off |
+| POST | `/api/members/:id/merge/undo` | `edit_officers` | `MemberMergeUndoRequest` | `MemberMergeUndoneResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
 | PUT | `/api/members/:id/potential-alum` | `admin` | `MemberAlumRequest` | `MemberAlumResponse` |  |
 | DELETE | `/api/members/:id/potential-alum` | `admin` |  | `MemberAlumResponse` |  |
 | POST | `/api/members/:id/remove` | `edit_officers` | `MemberRemoveRequest` | `MemberRemovedResponse` | for a member with an officer account, also `deactivate_accounts` |

@@ -37,6 +37,10 @@ PATCH /api/officers/missing
 POST /api/officers/missing/make-former
 POST /api/officers/missing/make-officer
 PATCH /api/members/missing
+POST /api/members/missing/merge/preview
+POST /api/members/missing/merge
+GET /api/members/missing/merge/undo
+POST /api/members/missing/merge/undo
 POST /api/members/missing/remove
 POST /api/members/missing/restore
 GET /api/members/missing/delete-preview

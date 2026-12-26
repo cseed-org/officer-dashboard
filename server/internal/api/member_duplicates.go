@@ -145,7 +145,7 @@ func (c *Ctx) duplicatesList() error {
 		crowded = append(crowded, crowdedGroupDTO(g))
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, 200, map[string]any{"items": items, "total": len(pairs), "limit": limit, "offset": offset, "crowded": crowded})
+	writeJSON(c.W, 200, map[string]any{"items": items, "total": len(pairs), "limit": limit, "offset": offset, "crowded": crowded, "merging": c.mayMerge()})
 	return nil
 }
 

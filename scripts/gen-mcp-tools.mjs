@@ -31,7 +31,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * and update_my_profile refuse them), making someone a former officer or an officer again, officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
- * removing, restoring and deleting members and the potential alum mark (a person decides these),
+ * removing, restoring, merging and deleting members and the potential alum mark (a person decides these),
  * answers to people reviews and the Undo of one (who a guest is and whether an event is a duplicate are an
  * officer's call), linking an officer to a member, club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).

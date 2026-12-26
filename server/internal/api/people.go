@@ -372,7 +372,7 @@ func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after
 	if ch.kept, err = q.EventsLeftUnder(ctx, after.ID, without(personEmails(before), personEmails(after))); err != nil {
 		return ch, err
 	}
-	ch.shared, err = q.EmailsAlsoOn(ctx, after.ID, without(personEmails(after), personEmails(before)))
+	ch.shared, err = q.EmailsAlsoOn(ctx, []string{after.ID}, without(personEmails(after), personEmails(before)))
 	return ch, err
 }
 

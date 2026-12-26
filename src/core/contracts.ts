@@ -2126,6 +2126,29 @@ export type LinkedAccount = z.infer<typeof LinkedAccount>;
 export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([]),linkedAccounts:z.array(LinkedAccount).default([])});
 /** `accountsLeftOff`: names of the officer accounts the removal turned off that Undo leaves off, because their person was made a former officer since. */
 export const MemberRestoredResponse = z.object({member:Member,accountsLeftOff:z.array(z.string())});
+const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
+/** Merging two members; `:id` is the one who is kept. `take`: the details whose value comes from the other record, the rest stay. Switched off for now: every merge route answers 409. */
+export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array(z.enum(MERGE_COLUMNS)).max(MERGE_COLUMNS.length)});
+/** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
+export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
+export const MemberMergeUndoRequest = z.object({fingerprint:z.string().min(1).max(64)});
+/** What the other record has. `eventsJoined`: of `events`, those that both were at. `guests`: visits of guests with an email that was on both records, so it was nobody's. */
+export const MergeMoves = z.object({forms:z.number().int(),events:z.number().int(),eventsJoined:z.number().int(),guests:z.number().int(),builders:z.number().int(),officerLinks:z.number().int(),questions:z.number().int()});
+export type MergeMoves = z.infer<typeof MergeMoves>;
+const MergeAccount = z.object({id:Id,name:z.string(),email:z.string()});
+/** What the officer lacks to confirm it, null for nothing. */
+const MergeNeeds = z.enum(['deactivate_accounts','owner']).nullable();
+/** POST /api/members/:id/merge/preview. Demographics are always null, whatever they are. `addresses`: emails that become confirmed for the kept member. `dropped`: emails of the two that will be neither on the result nor confirmed. `shared`: emails of the result that another member's record has too, with that member's name. `accounts`: active officer accounts with an email of either; a merge changes none. `invites`: null without Invite officers. `alum`: only for Admin, null when neither has a mark; `note` is the merged one. `undoEndsWith`: what makes the undo impossible for good when it is edited later (`any_detail`: any at all, alone or with `alum_mark`; `chosen`: a detail the merge changed; `alum_mark` only for Admin). */
+export const MemberMergePreview = z.object({kept:Member,extra:Member,result:Member,moves:MergeMoves,addresses:z.array(z.string()),dropped:z.array(z.string()),shared:z.array(z.object({email:z.string(),member:z.string()})),accounts:z.array(MergeAccount),invites:z.array(MergeAccount).nullable(),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable(),note:z.string().nullable()}).nullable(),undoEndsWith:z.array(z.enum(['any_detail','name','join_date','chosen','alum_mark'])),fingerprint:z.string()});
+export type MemberMergePreview = z.infer<typeof MemberMergePreview>;
+export const MemberMergedResponse = z.object({member:Member,undoUntil:IsoDateTime});
+/** Something an undo can't put back as it was. `unclear`: a visit that can't be shown to be one member's, and `goes` says who has it then. Otherwise somebody changed it since, and it stays as it is now, which can be with somebody else (`goes` is null). `name` can be an address. It is empty when the thing is gone, and always for `merged`. */
+export const MergeStay = z.object({kind:z.enum(['confirmed','builders','links','dismissals','merged','reviews','guests']),name:z.string(),event:z.string().nullable(),goes:z.enum(['kept','extra']).nullable(),unclear:z.boolean()});
+export type MergeStay = z.infer<typeof MergeStay>;
+/** GET /api/members/:id/merge/undo. `kept` and `extra` as they will be; `back` counts what `extra` will have, `addresses` are the emails confirmed for them, both also since the merge. `alum`: the marks after it, only for Admin, null when neither has one. */
+export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,addresses:z.array(z.string()),stays:z.array(MergeStay),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable()}).nullable(),fingerprint:z.string()});
+export type MemberMergeUndoPreview = z.infer<typeof MemberMergeUndoPreview>;
+export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
 /** POST /api/members/:id/remove. `registeredAgain`: only for a removal Cloudflare never confirmed, when they registered again since; that registration is removed too, and Undo brings back the earlier details. */
 export const MemberRemoveRequest = z.object({registeredAgain:z.boolean().optional()});
 export const MemberRemovedResponse = z.object({removal:MemberRemoval});
@@ -2161,7 +2184,9 @@ export const DuplicatePair = z.object({ reason: DuplicateReason, field: z.enum([
 export type DuplicatePair = z.infer<typeof DuplicatePair>;
 export const DuplicatesQuery = z.object({ limit: QueryInt.min(1).max(100).default(10), offset: QueryInt.min(0).max(1_000_000).default(0) });
 /** GET /api/people/duplicates — the pairs of two members, or of an officer and a member (the officer first), that wait for an officer, the strongest reason first. `crowded`: a name or an address on too many records, so its pairs aren't listed. */
-export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), total: z.number().int(), limit: z.number().int(), offset: z.number().int(), crowded: z.array(z.object({ reason: DuplicateReason, value: z.string(), members: z.number().int() })) });
+export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), total: z.number().int(), limit: z.number().int(), offset: z.number().int(), crowded: z.array(z.object({ reason: DuplicateReason, value: z.string(), members: z.number().int() })),
+  /** This officer may merge two members. False while merging is switched off. */
+  merging: z.boolean().default(false) });
 export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
 /** POST /api/people/duplicates/dismiss — these two are not the same person. The pair comes back only for a stronger reason. 409 when the pair isn't on the list any more, or changed since `fingerprint`. */
 /** `kind`: `officer_member` when the first ID is an officer's account; an owner's account takes an owner. */
@@ -2229,6 +2254,10 @@ export const PersonProfile = z.object({
   offOfficers: z.array(PersonOfficer).default([]),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
+  /** This officer may merge them with another member. False while merging is switched off. */
+  merging: z.boolean().default(false),
+  /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. */
+  merge: z.object({ state: z.enum(['merging', 'merged', 'undoing']), stuck: z.boolean(), otherId: MemberId, otherName: z.string(), by: z.string().nullable(), at: IsoDateTime, undoUntil: IsoDateTime }).nullable().default(null),
 });
 export type PersonProfile = z.infer<typeof PersonProfile>;
 /** POST /api/people/merges/:id/undo. `events` moved to `personId`: the guest again, or the member named in `member` who has the email by now. 409 says why it can't be done. */
@@ -2638,6 +2667,10 @@ export const ENDPOINTS = {
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberUpdateResponse},
   memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',body:MemberRemoveRequest,response:MemberRemovedResponse},
   memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberRestoredResponse},
+  memberMergePreview: {method:'POST',path:'/api/members/:id/merge/preview',auth: 'edit_officers',body:MemberMergePreviewRequest,response:MemberMergePreview},
+  memberMerge: {method:'POST',path:'/api/members/:id/merge',auth: 'edit_officers',body:MemberMergeRequest,response:MemberMergedResponse},
+  memberMergeUndoPreview: {method:'GET',path:'/api/members/:id/merge/undo',auth: 'edit_officers',response:MemberMergeUndoPreview},
+  memberMergeUndo: {method:'POST',path:'/api/members/:id/merge/undo',auth: 'edit_officers',body:MemberMergeUndoRequest,response:MemberMergeUndoneResponse},
   memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
