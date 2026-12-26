@@ -12,7 +12,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DrawerBody, DrawerFoot } from './Drawer';
 import { Fold, Folds } from './Fold';
 import { MergeBody } from './MergeBody';
-import { DETAILS, differs, emailsOf, joined, movedList, moveLines, recordName, startsWith, undoEnds, valueOf, type MergeColumn } from './mergeDetails';
+import { DETAILS, differs, emailsOf, isLost, joined, movedList, moveLines, recordName, startsWith, undoEnds, UNSURE, valueOf, type MergeColumn } from './mergeDetails';
 import { ownersOnly } from './OfficerLink';
 import { errorMessage } from './states';
 
@@ -26,6 +26,8 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
   /** Whose value the officer picked, by the ID of the record; the rest follows the record that stays. */
   const [choices, setChoices] = useState<Choices>({});
   const [preview, setPreview] = useState<MemberMergePreview | null>(null);
+  /** The records as the last preview had them, by ID: newer than what was read for step 1. */
+  const [seen, setSeen] = useState<Record<string, Member>>({});
   const [busy, setBusy] = useState<'' | 'review' | 'merge'>('');
   const [error, setError] = useState('');
   /** After a refusal: this can't be confirmed as it is. */
@@ -39,15 +41,18 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
     if (shown.current !== step) body.current?.closest('dialog')?.querySelector<HTMLElement>('h2')?.focus();
     shown.current = step;
   }, [step]);
-  // The button that was pressed is off or gone by now.
+  // The button that was pressed is off or gone by now. On a phone the notice is at the end of step 2,
+  // and what may have changed is above it, so that starts at the top again.
   useEffect(() => {
-    if (error) notice.current?.focus();
-  }, [error, over]);
+    if (!error) return;
+    if (preview && !over && matchMedia('(max-width: 767px)').matches) body.current?.closest('dialog')?.querySelector<HTMLElement>('h2')?.focus();
+    else notice.current?.focus();
+  }, [error, over, preview]);
 
   const read = states.map((s) => s.data);
   const people = read.every((p, i) => p?.kind === 'member' && p.member && p.id === ids[i]) ? (read as [PersonProfile, PersonProfile]) : null;
   const failed = states.find((s) => s.status === 'error');
-  const members = people?.map((p) => p.member!) as [Member, Member] | undefined;
+  const members = people?.map((p) => seen[p.id] ?? p.member!) as [Member, Member] | undefined;
   const first = members && members[1].join_date < members[0].join_date ? 1 : 0;
   const keptAt = stays ? ids.indexOf(stays) : first;
   const kept = members?.[keptAt];
@@ -57,17 +62,26 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
   const take = different.map(([c]) => c).filter((c) => ownerOf(c) === extra!.person_id);
   const ask = () => ({ params: { id: kept!.person_id }, body: { extraId: extra!.person_id, take } });
 
+  const gone = !people && !failed && read.every(Boolean);
   const leave = (how: () => void) => () => {
     how();
-    if (stale.current || failed) onStale();
+    if (stale.current || failed || gone) onStale();
+  };
+  /** Step 2 as it is now, unless a detail isn't what step 1 showed: then that is to be chosen again. */
+  const look = async () => {
+    const now = await api('memberMergePreview', ask());
+    const changed = DETAILS.some(([c]) => differs(now.kept, kept!, c) || differs(now.extra, extra!, c));
+    if (changed) setSeen({ [now.kept.person_id]: now.kept, [now.extra.person_id]: now.extra });
+    setPreview(changed ? null : now);
+    setOver(false);
+    return changed ? 'One of the records changed. Check the values again.' : '';
   };
   const review = async () => {
     if (busy || !kept) return;
     setBusy('review');
     setError('');
     try {
-      setPreview(await api('memberMergePreview', ask()));
-      setOver(false);
+      setError(await look());
     } catch (e) {
       stale.current = true;
       setError(errorMessage(e));
@@ -86,15 +100,14 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
       return;
     } catch (e) {
       stale.current = true;
-      let why = e;
       // Something changed, or the answer was lost. Looking again tells whether it can still be merged.
       try {
-        setPreview(await api('memberMergePreview', ask()));
+        setError((await look()) || errorMessage(e));
       } catch (again) {
         setOver(true);
-        if (e instanceof ApiCallError && e.status === 0 && again instanceof ApiCallError && again.status === 409) why = again;
+        const already = again instanceof ApiCallError && again.message.includes('already merged');
+        setError(!isLost(e) ? errorMessage(e) : already ? errorMessage(again) : UNSURE);
       }
-      setError(errorMessage(why));
     }
     setBusy('');
   };
@@ -110,7 +123,7 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
     <ConfirmDialog
       label={title}
       title={title}
-      under={<p class="muted small">{preview ? 'Step 2 of 2: check the result, then merge.' : 'Step 1 of 2: choose what to keep. Nothing changes yet.'}</p>}
+      under={<p class="muted small">{preview ? (error && !over ? <>Step 2 of 2: check the result, then merge.<strong class="merge-again"> That didn’t go through. Read all of it again first.</strong></> : 'Step 2 of 2: check the result, then merge.') : 'Step 1 of 2: choose what to keep. Nothing changes yet.'}</p>}
       busy={!!busy}
       onClose={leave(onClose)}
     >
@@ -155,7 +168,7 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
                           <tr key={column}>
                             <th scope="row">{label}</th>
                             {[kept, extra].map((m) => {
-                              const value = valueOf(m, column);
+                              const value = valueOf(m, column, m === kept ? extra : kept);
                               const from = m === kept ? 'the record that stays' : 'the extra record';
                               return (
                                 <td key={m.person_id}>
@@ -186,7 +199,7 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
               <p class="notice notice--negative" role="alert">{errorMessage(failed.error)}</p>
               <button type="button" class="btn btn--small" onClick={() => states.forEach((s) => s.reload())}>Try again</button>
             </>
-          ) : read.every(Boolean) ? (
+          ) : gone ? (
             <p class="notice notice--negative" role="alert">These aren’t two current members any more, so there is nothing to merge.</p>
           ) : (
             <p role="status">Looking up both…</p>
@@ -239,13 +252,13 @@ function SameOnBoth({ kept, different }: { kept: Member; different: MergeColumn[
   );
 }
 
-function Values({ of, columns, taken = [] }: { of: Member; columns: typeof DETAILS; taken?: MergeColumn[] }) {
+function Values({ of, beside, columns, taken = [] }: { of: Member; beside?: Member; columns: typeof DETAILS; taken?: MergeColumn[] }) {
   return (
     <dl class="merge-final">
       {columns.map(([column, label]) => [
         <dt key={`${column}-t`}>{label}</dt>,
         <dd key={column}>
-          {valueOf(of, column) || <span class="muted">Not provided</span>}
+          {valueOf(of, column, beside) || <span class="muted">Not provided</span>}
           {taken.includes(column) && <small> · from the extra record</small>}
         </dd>,
       ])}
@@ -272,7 +285,8 @@ function Review({ p }: { p: MemberMergePreview }) {
     <>
       <section aria-labelledby="merge-after">
         <h3 id="merge-after">The member after the merge</h3>
-        <Values of={p.result} columns={DETAILS} taken={taken} />
+        <Values of={p.result} beside={taken.includes('join_date') ? p.kept : p.extra} columns={DETAILS} taken={taken} />
+        {p.result.has_been_cseed_officer !== p.kept.has_been_cseed_officer && <p class="small">They count as a former officer, as on the extra record.</p>}
       </section>
       {emails.length > 0 && list('merge-emails', 'Emails', emails)}
       {list('merge-moves', 'What moves to this member', moves.length ? moves : ['Nothing: the extra record has no events, forms or links.'])}

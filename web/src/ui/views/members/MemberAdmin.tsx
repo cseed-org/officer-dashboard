@@ -650,7 +650,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
             </button>
           }
         >
-          <p class="notice notice--attention">This can’t be undone.{who.member && ' To keep 30 days to change your mind, use Remove instead.'}</p>
+          <p class="notice notice--attention">This can’t be undone.{who.member && !visits.state?.merged.length && ' To keep 30 days to change your mind, use Remove instead.'}</p>
           {again && (
             <label class="members-again">
               <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />

@@ -65,10 +65,22 @@ async function officer(page: Page, name: string, schoolEmail: string, personalEm
   made.push(id);
   return id;
 }
+/** Imports the guests of one event, as Luma exports them. The same guest ID again is the same guest. */
+const importGuests = (page: Page, event: string, name: string, guests: string[][]) =>
+  page.evaluate(
+    async ({ event, name, rows }) => {
+      const body = new FormData();
+      for (const [k, v] of Object.entries({ kind: 'luma_guests', lumaEventId: event, eventName: name, eventStartsAt: '2026-10-08T18:00:00-07:00' })) body.append(k, v);
+      body.append('file', new File([`api_id,name,email,approval_status,checked_in_at\n${rows}`], 'guests.csv', { type: 'text/csv' }));
+      const res = await fetch('/api/events/import', { method: 'POST', body });
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    },
+    { event, name, rows: guests.map(([id, email]) => `${id},Rowan Sampleton,${email},approved,2026-10-09T01:05:00Z\n`).join('') },
+  );
 const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name });
 async function compare(page: Page) {
   await page.goto('/members');
-  await page.getByRole('button', { name: /^Compare and merge: Rowan/ }).click();
+  await page.getByRole('button', { name: /^Compare and merge: Rowan.* and Rowan/ }).click();
   const dialog = dialogOf(page, 'Compare and merge');
   await expect(dialog.getByRole('radiogroup')).toBeVisible();
   return dialog;
@@ -116,6 +128,15 @@ test('a pair is compared, reviewed, merged, and undone', async ({ page }, info) 
   await expect(review).toContainText(`sampleton-${s}@uw.example still counts as theirs at later check-ins.`);
   await expect(review).toContainText('1 sign-up form.');
   await expect(review).toContainText('unless somebody edits the name, the join date or a detail that this merge changed');
+  await expect(review).not.toContainText('former officer');
+  const confirm = review.getByRole('button', { name: 'Merge members' });
+  if (isPhone(page)) {
+    // Nobody gets to the button without passing what moves.
+    await expect(confirm).not.toBeInViewport();
+    await confirm.scrollIntoViewIfNeeded();
+    await shot(review.locator('.dialog-inner'), info, 'review-end');
+    await review.getByRole('heading', { name: 'Review the merge' }).scrollIntoViewIfNeeded();
+  } else await expect(confirm).toBeInViewport({ ratio: 1 });
   for (const theme of THEMES) {
     await inTheme(page, theme);
     await shot(review.locator('.dialog-inner'), info, `review-${theme}`);
@@ -191,6 +212,8 @@ test('the undo in the message, what can’t go back, and an undo that is refused
   await page.getByRole('menuitem', { name: 'Delete permanently…' }).click();
   const del = page.getByRole('dialog', { name: /^Permanently delete/ });
   await expect(del.locator('[data-erased-merged]')).toContainText('Delete also erases the record that was merged into this one (Rowan Sampleton), with its history. The merge can’t be undone after that.');
+  await expect(del).toContainText('This can’t be undone.');
+  await expect(del).not.toContainText('use Remove instead');
   await shot(del.locator('.dialog-inner'), info, 'delete');
 });
 
@@ -201,7 +224,7 @@ test('editing the potential alum mark of a merged member asks first', async ({ p
     expect((await page.request.put(`/api/members/${id}/potential-alum`, { data: { note } })).ok()).toBe(true);
   await compare(page);
   const review = await reviewIt(page);
-  await expect(review).toContainText('The potential alum mark.');
+  await expect(review).toContainText(/The potential alum mark\. Its note will be: “moved away\s+graduated early”/);
   await expect(review).toContainText('or the potential alum mark');
   await review.getByRole('button', { name: 'Merge members' }).click();
   await expect(toast(page)).toContainText('are one member now');
@@ -275,7 +298,15 @@ test('what changed since the review is shown before it can be merged', async ({ 
   await sync(page);
   await review.getByRole('button', { name: 'Merge members' }).click();
   await expect(review.getByRole('alert')).toContainText('changed since you looked');
-  await expect(review.getByRole('alert')).toBeFocused();
+  const again = review.getByText('Read all of it again first.');
+  if (isPhone(page)) {
+    await expect(review.getByRole('heading', { name: 'Review the merge' })).toBeFocused();
+    await expect(again).toBeInViewport();
+    await expect(review.getByRole('button', { name: 'Merge members' })).not.toBeInViewport();
+  } else {
+    await expect(review.getByRole('alert')).toBeFocused();
+    await expect(again).toBeHidden();
+  }
   await expect(review).toContainText('2 sign-up forms.');
   await shot(review.locator('.dialog-inner'), info, 'changed');
   expect(d1.value(newer, 'major')).toBe('Design');
@@ -414,4 +445,168 @@ test('several officer accounts, a paused link and answers about a third record g
   expect([await officers(older), await officers(newer)]).toEqual([[], [linked]]);
   // Both answers about the third record hold again, so only the two are a question.
   expect((await pairs()).map((p) => p.people.map((x) => x.id).sort())).toEqual([[newer, older].sort()]);
+});
+
+test('a detail that changed while the values were chosen is to be chosen again', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { s, newer } = await rowan(page, info);
+  const dialog = await compare(page);
+  await pick(dialog, 'Major', 'Design').check();
+  d1.save(newer, { cs_email: `rowan-${s}@cs.example` });
+  await sync(page);
+  await dialog.getByRole('button', { name: 'Review the merge' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('One of the records changed. Check the values again.');
+  await expect(dialog.getByRole('alert')).toBeFocused();
+  await expect(pick(dialog, 'CS email', `rowan-${s}@cs.example`)).toBeChecked();
+  await expect(pick(dialog, 'Major', 'Design')).toBeChecked();
+  await shot(dialog.locator('.dialog-inner'), info, 'values-changed');
+  const review = await reviewIt(page);
+  await expect(review.locator('.merge-final')).toContainText(`rowan-${s}@cs.example · from the extra record`);
+  await expect(review.getByRole('alert')).toHaveCount(0);
+});
+
+const UNSURE = 'We couldn’t confirm it. It may still be running. Close this and look at the member in a few minutes.';
+
+test('the connection drops during the merge', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { older, newer } = await rowan(page, info);
+  await compare(page);
+  const review = await reviewIt(page);
+  // The merge never arrives, and nothing else does either.
+  await page.route('**/merge{,/preview}', (route) => route.abort());
+  await review.getByRole('button', { name: 'Merge members' }).click();
+  await expect(review.getByRole('alert')).toHaveText(UNSURE);
+  await expect(review.getByRole('alert')).toBeFocused();
+  await expect(review.getByRole('button', { name: 'Merge members' })).toHaveCount(0);
+  await shot(review.locator('.dialog-inner'), info, 'merge-lost');
+  await page.unroute('**/merge{,/preview}');
+  await review.getByRole('button', { name: 'Close' }).click();
+  await expect(rows(page)).toHaveCount(1);
+
+  // It is made, and only its answer is lost.
+  await compare(page);
+  await reviewIt(page);
+  await page.route('**/merge', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await review.getByRole('button', { name: 'Merge members' }).click();
+  await expect(review.getByRole('alert')).toContainText('already merged');
+  expect(d1.value(newer, 'major')).toBe(undefined);
+  await review.getByRole('button', { name: 'Close' }).click();
+  await expect(rows(page)).toHaveCount(0);
+
+  // The same for its undo: first nothing arrives, then only the answer is lost.
+  await page.goto(`/members/${older}`);
+  await expect(page.locator('[data-profile-chips]')).toBeVisible();
+  await openFold(page.locator('.profile'), /^About/);
+  const record = page.locator(`[data-merged-record="${newer}"]`).getByRole('button');
+  await record.click();
+  const undo = dialogOf(page, 'Undo this merge?');
+  await expect(undo).toContainText('Back to the other record');
+  await page.route('**/merge/undo', (route) => route.abort());
+  await undo.getByRole('button', { name: 'Undo the merge' }).click();
+  await expect(undo.getByRole('alert')).toHaveText(UNSURE);
+  await expect(undo.getByRole('alert')).toBeFocused();
+  await expect(undo.getByRole('button')).toHaveText(['Close']);
+  await shot(undo.locator('.dialog-inner'), info, 'undo-lost');
+  await page.unroute('**/merge/undo');
+  await undo.getByRole('button', { name: 'Close' }).click();
+  await record.click();
+  await expect(undo).toContainText('Back to the other record');
+  await page.route('**/merge/undo', async (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await undo.getByRole('button', { name: 'Undo the merge' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'are separate again' })).toBeVisible();
+  expect(d1.value(newer, 'major')).toBe('Design');
+});
+
+test('an undo that Cloudflare never confirms says one thing only', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { older, newer } = await rowan(page, info);
+  await compare(page);
+  await (await reviewIt(page)).getByRole('button', { name: 'Merge members' }).click();
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  const undo = dialogOf(page, 'Undo this merge?');
+  await expect(undo).toContainText('Back to the other record');
+  d1.state.silent = 'json_extract(';
+  await undo.getByRole('button', { name: 'Undo the merge' }).click();
+  await expect(undo.getByRole('alert')).toContainText('It may be done, partly done or not done');
+  await expect(undo).not.toContainText('Nothing was changed');
+  await expect(undo.getByRole('button')).toHaveText(['Close']);
+  for (const theme of THEMES) {
+    await inTheme(page, theme);
+    await shot(undo.locator('.dialog-inner'), info, `undo-unconfirmed-${theme}`);
+  }
+  await undo.getByRole('button', { name: 'Close' }).click();
+  await page.goto(`/members/${older}`);
+  await expect(page.locator('[data-profile-chips]')).toContainText('Undo not confirmed');
+  Object.assign(d1.state, { silent: '', ahead: 3600 });
+  await sync(page);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('[data-merge-unsettled]')).toHaveCount(0);
+  expect(d1.value(newer, 'major')).toBe('Design');
+});
+
+test('emails of somebody else, a guest’s visit, and visits that an undo can’t tell apart', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { s, older, newer } = await rowan(page, info);
+  const [home, cs] = [`home-${s}@example.com`, `rs-${s}@cs.example`];
+  d1.save(older, { join_date: '2025-10-03 09:00:00', personal_email: home });
+  d1.save(newer, { join_date: '2025-10-03 14:30:00', personal_email: home, cs_email: cs, has_been_cseed_officer: '1' });
+  await sync(page);
+  const [first, second, third] = [`agent-e2e one ${s}`, `agent-e2e two ${s}`, `agent-e2e three ${s}`];
+  await importGuests(page, `evt-1${s}`, first, [[`g1-${s}`, `rowan-${s}@uw.example`]]);
+  await importGuests(page, `evt-2${s}`, second, [[`g2-${s}`, `sampleton-${s}@uw.example`]]);
+  await importGuests(page, `evt-3${s}`, third, [[`g3-${s}`, home]]);
+  // Somebody else has the CS email as their own.
+  d1.save(`vera-${s}`, { first_name: 'Vera', last_name: 'Lane', join_date: '2026-12-01', uw_email: cs });
+  await sync(page);
+
+  const dialog = await compare(page);
+  await expect(pick(dialog, 'Join date', 'Oct 3, 2025, 09:00:00')).toBeChecked();
+  await expect(pick(dialog, 'Join date', 'Oct 3, 2025, 14:30:00')).not.toBeChecked();
+  let review = await reviewIt(page);
+  await expect(review).toContainText(`${cs} is also on the record of Vera Lane.`);
+  await review.getByRole('button', { name: 'Back' }).click();
+  await pick(dialog, 'CS email', 'not provided').check();
+  review = await reviewIt(page);
+  await expect(review).toContainText(`${cs} no longer counts as theirs, because it is on somebody else’s record.`);
+  await expect(review).toContainText('They count as a former officer, as on the extra record.');
+  await expect(review).toContainText('1 visit of a guest whose email was on both records, so it counted for neither.');
+  for (const theme of THEMES) {
+    await inTheme(page, theme);
+    await shot(review.locator('.dialog-inner'), info, `emails-${theme}`);
+  }
+  const confirm = review.getByRole('button', { name: 'Merge members' });
+  await confirm.scrollIntoViewIfNeeded();
+  await shot(review.locator('.dialog-inner'), info, 'emails-end');
+  await confirm.click();
+  await expect(toast(page)).toContainText('are one member now');
+
+  // Each visit has the email of the other record by now.
+  await importGuests(page, `evt-1${s}`, first, [[`g1-${s}`, `sampleton-${s}@uw.example`]]);
+  await importGuests(page, `evt-2${s}`, second, [[`g2-${s}`, `rowan-${s}@uw.example`]]);
+  await page.goto(`/members/${older}`);
+  await expect(page.locator('[data-profile-chips]')).toBeVisible();
+  await openFold(page.locator('.profile'), /^About/);
+  await page.locator(`[data-merged-record="${newer}"]`).getByRole('button').click();
+  const undo = dialogOf(page, 'Undo this merge?');
+  await expect(undo).toContainText('1 visit belongs to a guest again, because both records have that email.');
+  await expect(undo).not.toContainText('guest visit');
+  const stays = undo.getByRole('region', { name: 'What can’t go back as it was' }).getByRole('listitem');
+  await expect(stays.filter({ hasText: first })).toHaveText(`The visit of sampleton-${s}@uw.example at ${first} can’t be shown to be one record’s. It goes to the other record, which has that email.`);
+  await expect(stays.filter({ hasText: second })).toHaveText(`The visit of rowan-${s}@uw.example at ${second} can’t be shown to be one record’s. It stays with this member.`);
+  for (const theme of THEMES) {
+    await inTheme(page, theme);
+    await shot(undo.locator('.dialog-inner'), info, `undo-stays-${theme}`);
+  }
+  expect(await overflow(page)).toEqual([]);
+  await undo.getByRole('button', { name: 'Undo the merge' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'are separate again' })).toBeVisible();
+  const visits = async (id: string) => (await (await page.request.get(`/api/people/${id}`)).json()).events.map((e: { name: string }) => e.name).sort();
+  expect([await visits(older), await visits(newer)]).toEqual([[second], [first]]);
 });

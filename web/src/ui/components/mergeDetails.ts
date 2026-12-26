@@ -1,6 +1,6 @@
 /** The details of two member records, side by side: what differs, and what a choice makes of them. */
 import type { Member, MemberMergePreview, MergeMoves } from '../../lib/contracts';
-import type { BodyOf } from '../../lib/api/client';
+import { ApiCallError, type BodyOf } from '../../lib/api/client';
 import { fmtDate, plural } from '../../lib/format';
 
 export type MergeColumn = BodyOf<'memberMergePreview'>['take'][number];
@@ -13,13 +13,22 @@ export const DETAILS: [MergeColumn, string][] = [
 
 export const recordName = (m: Member) => `${m.first_name} ${m.last_name}`.trim();
 export const joined = (m: Member) => fmtDate(m.join_date.slice(0, 10));
-export const valueOf = (m: Member, column: MergeColumn) => (column === 'join_date' ? joined(m) : (m[column] ?? '').trim());
+/** With `beside`, the time too when both joined on one day: otherwise two values would look the same. */
+export function valueOf(m: Member, column: MergeColumn, beside?: Member): string {
+  if (column !== 'join_date') return (m[column] ?? '').trim();
+  if (!beside || joined(beside) !== joined(m) || !differs(m, beside, column)) return joined(m);
+  return `${joined(m)}, ${m.join_date.slice(10).replace(/^[T ]/, '') || 'no time'}`;
+}
 /** As they are stored: two join dates on one day are two values. */
 export const differs = (a: Member, b: Member, column: MergeColumn) => (a[column] ?? '').trim() !== (b[column] ?? '').trim();
 export const emailsOf = (m: Member) => [m.uw_email, m.cs_email, m.personal_email].flatMap((e) => e?.trim() || []);
 
 /** Whose value it is to start with: the record that stays, or the other one's where it has none. */
 export const startsWith = (kept: Member, extra: Member, column: MergeColumn) => ((kept[column] ?? '').trim() ? kept : extra).person_id;
+
+/** The request or its answer was lost on the way, so the server may have done it, or still be busy. */
+export const isLost = (e: unknown) => e instanceof ApiCallError && e.status === 0;
+export const UNSURE = 'We couldn’t confirm it. It may still be running. Close this and look at the member in a few minutes.';
 
 /** "4 events, 1 sign-up form" */
 export function movedList(m: MergeMoves): string {
@@ -44,7 +53,7 @@ export function moveLines(p: MemberMergePreview): string[] {
     m.officerLinks && `${plural(m.officerLinks, 'link')} to an officer account.`,
     m.guests && `${plural(m.guests, 'visit')} of a guest whose email was on both records, so ${m.guests === 1 ? 'it' : 'they'} counted for neither.`,
     m.questions && `${plural(m.questions, 'question')} under Needs review.`,
-    p.alum?.extra && (p.alum.kept ? 'The potential alum mark. Both have one, and they become one with both notes.' : 'The potential alum mark.'),
+    p.alum?.extra && `The potential alum mark.${p.alum.note ? ` Its note will be: “${p.alum.note}”` : ''}`,
   ].filter(Boolean) as string[];
 }
 

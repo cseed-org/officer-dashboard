@@ -30,9 +30,7 @@
 .merge-final dd small {color:var(--muted);font-size:var(--fs-12);}
 .merge-list {display:grid;gap:6px;padding-left:20px;}
 .merge-list li {overflow-wrap:anywhere;}
-.merge-found {display:grid;padding:0;list-style:none;border-top:1px solid var(--line);}
-.merge-found li {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);}
-.merge-found li > span {display:grid;min-width:0;overflow-wrap:anywhere;}
+.merge-again {display:none;font-weight:500;color:var(--text);}
 
 @media (max-width:767px) {
   .merge-table, .merge-table tbody, .merge-table tr, .merge-table td, .merge-table tbody th {display:block;}
@@ -44,5 +42,9 @@
   .merge-of {display:block;}
   .merge-final {grid-template-columns:minmax(0,1fr);gap:0;}
   .merge-final dd {margin-bottom:8px;}
+  /* Step 2: the note and the buttons come after everything that is to be read. */
+  .dialog-inner:has([data-merge-step="2"]) {overflow-y:auto;}
+  .dialog-inner:has([data-merge-step="2"]) .drawer-body {flex:none;overflow:visible;}
+  .merge-again {display:inline;}
 }
 }
