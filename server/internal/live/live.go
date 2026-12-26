@@ -193,7 +193,17 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User, signed
 	if !write(append([]byte("retry: 3000\n"), frame(Event{Type: "hello", Conn: c.id, User: &u})...)) {
 		return
 	}
-	go h.recheck(r.Context(), c, signedIn, Heartbeat)
+	// The recheck reads the database: it ends before the handler returns, so a shutdown waits for it.
+	ctx, cancel := context.WithCancel(r.Context())
+	rechecked := make(chan struct{})
+	go func() {
+		defer close(rechecked)
+		h.recheck(ctx, c, signedIn, Heartbeat)
+	}()
+	defer func() {
+		cancel()
+		<-rechecked
+	}()
 	tick := time.NewTicker(Heartbeat)
 	defer tick.Stop()
 	for {

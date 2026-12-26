@@ -29,9 +29,10 @@ func (s *Server) expireRemovedMembers(ctx context.Context) error {
 	})
 }
 
-// StartMemberUpkeep runs MemberUpkeep now and every five minutes.
+// StartMemberUpkeep runs MemberUpkeep now and every five minutes until ctx ends.
+// WaitBackgroundFor waits for it.
 func (s *Server) StartMemberUpkeep(ctx context.Context) {
-	go func() {
+	s.bg.Go(func() {
 		t := time.NewTicker(5 * time.Minute)
 		defer t.Stop()
 		for {
@@ -42,7 +43,7 @@ func (s *Server) StartMemberUpkeep(ctx context.Context) {
 			case <-t.C:
 			}
 		}
-	}()
+	})
 }
 
 // MemberUpkeep erases the saved copies whose 30 days are over, settles merges and an undo that kept

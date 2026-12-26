@@ -110,7 +110,7 @@ func TestConcurrentEditsRunOnePassAtATime(t *testing.T) {
 	e.svc.Log = slog.New(slog.NewTextHandler(e.logs, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	e.svc.Start(ctx)
+	go e.svc.Run(ctx)
 	var wg sync.WaitGroup
 	exp := time.Now().Add(7 * 24 * time.Hour).UnixMilli()
 	for i := 0; i < 8; i++ {
