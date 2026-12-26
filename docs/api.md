@@ -236,8 +236,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/overview` | officer |  | `OverviewResponse` |  |
 | GET | `/api/people/:id` | officer |  | `PersonProfile` | a removed member needs `edit_officers` or `admin`, and refuses agents |
 | GET | `/api/people/duplicates` | officer | query `DuplicatesQuery` | `DuplicatesResponse` | browser only |
-| POST | `/api/people/duplicates/dismiss` | `edit_officers` | `DuplicateDismissRequest` | `DuplicateDismissedResponse` | browser only |
-| POST | `/api/people/duplicates/undo` | `edit_officers` | `DuplicateUndoRequest` | `OkResponse` | browser only |
+| POST | `/api/people/duplicates/dismiss` | `edit_officers` | `DuplicateDismissRequest` | `DuplicateDismissedResponse` | browser only; owner for an owner's account |
+| POST | `/api/people/duplicates/undo` | `edit_officers` | `DuplicateUndoRequest` | `OkResponse` | browser only; owner for an owner's account |
 | POST | `/api/people/holds/:id` | officer | `EventHoldDecision` | `CsvImportResponse` |  |
 | POST | `/api/people/merges/:id/undo` | `edit_officers` |  | `MergeUndoneResponse` | agents refused |
 | GET | `/api/people/officer-links` | `edit_officers` |  | `OfficerLinksResponse` | browser only |

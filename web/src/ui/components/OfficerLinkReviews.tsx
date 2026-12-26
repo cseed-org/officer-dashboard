@@ -77,7 +77,8 @@ export function WhyPaused({ o }: { o: OfficerReview }) {
         <li>That record was removed. <a href={href.person(o.member.id)}>A new registration</a> on {fmtDate(o.member.joinDate.slice(0, 10))} uses the same ID</li>
       )}
       {link.paused === 'returned' && <li>Their record left the member list and returned on {fmtDate(link.pausedAt)}.</li>}
-      {o.removal && (
+      {o.removal && o.removal.state !== 'removed' && <li>The removal or its Undo isn’t finished</li>}
+      {o.removal?.state === 'removed' && (
         <li>That member was removed. {link.paused === 'removed' && !others.length && 'Undoing that brings the link back. '}The link is erased with their saved copy on {fmtDate(o.removal.undoUntil)}</li>
       )}
       {!o.member && !o.removal && <li>That record isn’t in the member list now</li>}

@@ -128,7 +128,9 @@ type officerReviewDTO struct {
 }
 
 type linkRemovalDTO struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
+	// State: only a "removed" one ends at UndoUntil, and the link with it.
+	State     string `json:"state"`
 	UndoUntil string `json:"undoUntil"`
 }
 
@@ -145,7 +147,7 @@ func (c *Ctx) reviewLink(ctx context.Context, q *store.Queries, d *officerReview
 		if err != nil {
 			return err
 		}
-		d.Removal = &linkRemovalDTO{Name: memberName(p), UndoUntil: isoMs(st.UndoUntil)}
+		d.Removal = &linkRemovalDTO{Name: memberName(p), State: st.State, UndoUntil: isoMs(st.UndoUntil)}
 	}
 	d.Link, err = c.officerLinkDTO(ctx, q, l)
 	return err

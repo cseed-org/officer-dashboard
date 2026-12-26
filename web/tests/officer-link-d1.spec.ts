@@ -367,6 +367,23 @@ test('every paused link is listed and can be ended, whatever the emails say', as
   await expect(paused(page).getByRole('button')).toHaveText(['Unlink…']);
   expect(await overflow(page)).toEqual([]);
   await shot(review(page), info, 'paused-and-removed');
+  // Cloudflare never confirmed it, or its Undo: then nothing is erased on a date.
+  for (const state of ['removing', 'restored']) {
+    await page.route('**/api/people/officer-links', async (route) => {
+      const response = await route.fetch();
+      const lists = await response.json();
+      expect(lists.paused[0].removal.state).toBe('removed');
+      lists.paused[0].removal.state = state;
+      await route.fulfill({ response, json: lists });
+    });
+    await page.reload();
+    await expect(paused(page).getByRole('listitem').last()).toHaveText('The removal or its Undo isn’t finished');
+    await expect(paused(page)).not.toContainText('erased');
+    await expect(paused(page).getByRole('button')).toHaveText(['Unlink…']);
+    expect(await overflow(page)).toEqual([]);
+    await page.unroute('**/api/people/officer-links');
+  }
+  await shot(review(page), info, 'removal-not-finished');
   await page.goto(`/members/ari-${s}`);
   await page.getByRole('button', { name: 'Actions for Ari Placeholdt' }).click();
   await page.getByRole('menuitem', { name: /^Delete/ }).click();
