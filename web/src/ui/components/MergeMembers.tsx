@@ -45,8 +45,11 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
   // and what may have changed is above it, so that starts at the top again.
   useEffect(() => {
     if (!error) return;
-    if (preview && !over && matchMedia('(max-width: 767px)').matches) body.current?.closest('dialog')?.querySelector<HTMLElement>('h2')?.focus();
-    else notice.current?.focus();
+    const dialog = body.current?.closest('dialog');
+    if (preview && !over && matchMedia('(max-width: 767px)').matches) {
+      dialog?.querySelector<HTMLElement>('h2')?.focus();
+      dialog?.querySelector('.dialog-inner')?.scrollTo(0, 0); // focus alone doesn't always scroll
+    } else notice.current?.focus();
   }, [error, over, preview]);
 
   const read = states.map((s) => s.data);
