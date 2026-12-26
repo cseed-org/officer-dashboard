@@ -65,6 +65,17 @@ type eventSnapshot struct {
 }
 
 // Run snapshots text and metadata before network work. Changed covers use their
+// designsByEvent lists each event's design requests in the order given.
+func designsByEvent(designs []store.DesignRequest) map[string][]designRecord {
+	out := map[string][]designRecord{}
+	for _, d := range designs {
+		if d.EventID != nil {
+			out[*d.EventID] = append(out[*d.EventID], designRecord{d.ID, d.Title, d.Type, d.Stage, d.DueDate, "Design/" + d.ID})
+		}
+	}
+	return out
+}
+
 // own version-checked read transaction. Each successful upload is saved separately.
 func (s *Service) Run(ctx context.Context) (err error) {
 	if !s.mu.TryLock() {
@@ -141,6 +152,11 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		for _, t := range teams {
 			subteams[t.ID] = t.Name
 		}
+		ordered := designsByEvent(designs)
+		expenses, err := q.EventExpenses(ctx)
+		if err != nil {
+			return err
+		}
 		for _, e := range all {
 			r := eventRecord{Schema: 1, ID: e.ID, Name: e.Name, Status: e.Status, StartsAt: e.StartsAt, EndsAt: e.EndsAt, TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, URL: e.URL, LumaURL: e.LumaURL, NotionURL: realLink(e.NotionURL), Description: e.Description, Capacity: e.Capacity, DesignNeed: e.DesignNeed, DesignRequests: []designRecord{}, Expenses: map[string]expenseRecord{}}
 			if e.HostUserID != nil {
@@ -152,16 +168,8 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			if c := counts[e.ID]; c != nil {
 				r.Guests = guestRecord{c.Registered, c.CheckedIn, c.Reflect}
 			}
-			for _, d := range designs {
-				if d.EventID != nil && *d.EventID == e.ID {
-					r.DesignRequests = append(r.DesignRequests, designRecord{d.ID, d.Title, d.Type, d.Stage, d.DueDate, "Design/" + d.ID})
-				}
-			}
-			requests, err := q.RequestsByEvent(ctx, e.ID)
-			if err != nil {
-				return err
-			}
-			for _, p := range requests {
+			r.DesignRequests = append(r.DesignRequests, ordered[e.ID]...)
+			for _, p := range expenses[e.ID] {
 				total := r.Expenses[p.Status]
 				total.Count++
 				total.EstimatedTotalCents += p.TotalCents
