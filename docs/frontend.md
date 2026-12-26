@@ -286,7 +286,7 @@ menu sheet and have no handle.
 
 **Directory.** Officers (`/officers`) has three groups under one search: *Officers* (active accounts), *Club
 Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`) and *Former officers*
-(deactivated accounts; `/api/officers` returns those only to **Edit officers**). Members (`/members`) also
+(accounts that are off, deactivated or [made former](api.md#former-officers); `/api/officers` returns those only to **Edit officers**). Members (`/members`) also
 lists officers without a member record, first and paged together with the members, and badges the member
 rows of current officers, with their number when one member has several accounts. An officer whose emails
 name two different members keeps a line of their own. Display only: no member record is written.

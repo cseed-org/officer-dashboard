@@ -29,6 +29,9 @@ type Alerter struct {
 	last map[string]time.Time
 	// waiting holds the alerts Discord did not take. While there are any, retry is due within retryEvery.
 	waiting []waitingAlert
+	timer   *time.Timer   // starts the next retry
+	retried chan struct{} // closed when the running retry ends; nil while none runs
+	stopped bool
 }
 
 type waitingAlert struct {
@@ -97,7 +100,7 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 		return false
 	}
 	a.last[cooldownKey] = now()
-	url, behind := a.URL, len(a.waiting) > 0
+	url, behind := a.URL, len(a.waiting) > 0 && !a.stopped
 	a.mu.Unlock()
 	log := a.log()
 	if !enabled {
@@ -119,12 +122,16 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 			return true // Discord took it: sending it again would repeat it
 		}
 	}
-	log.Warn("ops alert waiting for another try", "key", key)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.stopped {
+		log.Warn("ops alert given up: the server is stopping", "key", key)
+		return true
+	}
+	log.Warn("ops alert waiting for another try", "key", key)
 	a.waiting = append(a.waiting, waitingAlert{id, key, msg, time.Now()})
 	if len(a.waiting) == 1 {
-		time.AfterFunc(retryEvery, a.retry)
+		a.timer = time.AfterFunc(retryEvery, a.retry)
 	}
 	return true
 }
@@ -139,6 +146,22 @@ func (a *Alerter) log() *slog.Logger {
 // retry sends the waiting alerts. The first that fails goes to the back and ends the round, so a
 // broken webhook is tried once per retryEvery however many wait.
 func (a *Alerter) retry() {
+	a.mu.Lock()
+	if a.stopped {
+		a.mu.Unlock()
+		return
+	}
+	done := make(chan struct{})
+	a.retried = done
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if a.retried == done {
+			a.retried = nil
+		}
+		a.mu.Unlock()
+		close(done)
+	}()
 	ctx := context.Background()
 	for more := true; more; {
 		a.mu.Lock()
@@ -150,23 +173,66 @@ func (a *Alerter) retry() {
 				a.mu.Lock()
 				defer a.mu.Unlock()
 				a.waiting = slices.DeleteFunc(append(a.waiting[1:], w), func(w waitingAlert) bool {
-					late := time.Since(w.since) >= giveUpAfter
+					late := a.stopped || time.Since(w.since) >= giveUpAfter
 					if late {
 						a.log().Warn("ops alert given up", "key", w.key, "error", err)
 					}
 					return late
 				})
 				if len(a.waiting) > 0 {
-					time.AfterFunc(retryEvery, a.retry)
+					a.timer = time.AfterFunc(retryEvery, a.retry)
 				}
 				return
 			}
 		}
 		a.mu.Lock()
 		a.waiting = a.waiting[1:]
+		if a.stopped {
+			a.giveUpLocked()
+		}
 		more = len(a.waiting) > 0 // under the lock: from here the next alert to wait starts a retry of its own
 		a.mu.Unlock()
 	}
+}
+
+// Stop ends the retries when the server stops, and logs the alerts that were still waiting. It waits
+// at most d for a retry that is running, and reports whether it ended.
+func (a *Alerter) Stop(d time.Duration) bool {
+	a.mu.Lock()
+	a.stopped = true
+	if a.timer != nil {
+		a.timer.Stop()
+	}
+	running := a.retried
+	if running == nil {
+		a.giveUpLocked()
+	}
+	a.mu.Unlock()
+	if running == nil {
+		return true
+	}
+	select {
+	case <-running:
+		// It may have failed and planned another try just before it saw the stop.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.giveUpLocked()
+		return true
+	case <-time.After(d):
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, w := range a.waiting {
+		a.log().Warn("ops alert not confirmed before the server stopped", "key", w.key)
+	}
+	return false
+}
+
+func (a *Alerter) giveUpLocked() {
+	for _, w := range a.waiting {
+		a.log().Warn("ops alert given up: the server is stopping", "key", w.key)
+	}
+	a.waiting = nil
 }
 
 // Test sends a labeled test directly to the operations webhook.

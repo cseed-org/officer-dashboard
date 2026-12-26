@@ -24,9 +24,16 @@ func (c *Ctx) adminUsers() error {
 	if err != nil {
 		return err
 	}
+	former := map[string]*store.FormerRecord{}
+	if _, err := c.can(auth.EditOfficers); err == nil && c.Agent == "" {
+		if former, err = c.S.db.Read().FormerRecords(c.Context()); err != nil {
+			return err
+		}
+	}
 	out := make([]AdminUser, len(users))
 	for i := range users {
 		out[i] = adminUser(&users[i])
+		out[i].Former = former[users[i].ID] != nil
 	}
 	writeJSON(c.W, 200, map[string]any{"users": out})
 	return nil
@@ -196,6 +203,11 @@ func (c *Ctx) adminUserUpdate() error {
 				if err := w.SetOwner(ctx, before.ID, false, c.S.nowMs()); err != nil {
 					return err
 				}
+			}
+		}
+		if active.Set && active.V {
+			if err := c.notFormerHere(ctx, w, before); err != nil {
+				return err
 			}
 		}
 		patch := store.UserPatch{Name: optOf(name), Active: optOf(active), Title: optOf(title), Email: optOf(email)}

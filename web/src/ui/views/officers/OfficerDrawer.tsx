@@ -97,7 +97,7 @@ export function OfficerDrawer({
             key: 'manage' as const,
             label: 'Manage',
             render: () => (
-              <OfficerManage officer={o} me={me} subteams={subteams} edit={edit} syncOn={syncOn} ask={ask} onChanged={onChanged}>
+              <OfficerManage officer={o} me={me} subteams={subteams} edit={edit} activity={activityState} syncOn={syncOn} ask={ask} onChanged={onChanged}>
                 {issueNotice('below')}
               </OfficerManage>
             ),

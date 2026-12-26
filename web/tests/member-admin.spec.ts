@@ -32,6 +32,8 @@ interface StandInOptions {
   noAccess?: boolean;
   /** No officer account has one of their emails. */
   noAccount?: boolean;
+  /** Bo was made a former officer after the removal. */
+  former?: boolean;
 }
 
 /** What happens to the next action: the connection drops before or after the server did it. */
@@ -54,7 +56,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
   const accounts = (id: string) =>
     opts.noAccount ? [] : id === 'm-ada'
       ? [{ id: 'u-ada', name: 'Ada Officer', email: 'ada.seed@uw.example', state: removed.has(id) ? 'off' : 'on', access: !opts.noAccess }]
-      : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: 'shared', access: true }];
+      : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: opts.former ? 'left_off' : 'shared', access: true }];
   const access = { state: 'queued', message: 'Cloudflare: queued. The Access sync removes them on its next run.' };
   const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access, accounts: accounts(id), registeredAgainOn: opts.again ? '2026-12-12T08:00:00Z' : null, mismatch: null, ...opts.removal });
   const alum = (id: string) => (alums.has(id) ? { markedAt: '2026-12-11T20:00:00.000Z', markedBy: 'Seed Owner', note: null } : null);
@@ -100,7 +102,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
     }
     if (action === 'restore') {
       removed.delete(id);
-      return answer({ member: members[i] });
+      return answer({ member: members[i], accountsLeftOff: accounts(id).filter((a) => a.state === 'left_off').map((a) => a.name) });
     }
     if (action === 'delete') {
       if (route.request().postDataJSON().fingerprint !== fingerprint())
@@ -639,6 +641,23 @@ for (const theme of THEMES) {
     await undo.getByRole('button', { name: 'Undo and keep the new details' }).click();
     await expect(page.locator('[data-member-outcome]')).toContainText('is a member again, with the details from their new registration.');
     expect(api.bodies).toEqual([{ registeredAgain: true }]);
+  });
+
+  test(`Undo says that a former officer’s account stays off · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const off = 'Bo Officer’s officer account stays off, because they were made a former officer.';
+    await standIn(page, { again: true, former: true });
+    await page.goto('/members');
+    await showRemoved(page);
+    await menu(page, 'Bo Seed', 'Undo removal…');
+    const undo = page.getByRole('dialog', { name: 'Undo removing Bo Seed' });
+    await expect(undo).toContainText(off);
+    await expect(undo).not.toContainText('so is an officer account');
+    await page.screenshot({ path: info.outputPath(`undo-former-${theme}.png`), animations: 'disabled' });
+    await undo.getByRole('button', { name: 'Undo and keep the new details' }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText(off);
   });
 
   test(`An unfinished removal or undo says what to do · ${theme}`, async ({ page }, info) => {
