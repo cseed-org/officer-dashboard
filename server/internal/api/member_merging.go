@@ -345,7 +345,7 @@ func errMergeChanged() error {
 const (
 	mergeHidden      = "This merge can't be undone any more. An admin can see why."
 	mergeUnconfirmed = "Cloudflare hasn't confirmed this yet. It may be done, partly done or not done. Both original records are saved, so nothing is lost. The dashboard checks again by itself. Don't try again: look at the member in 20 minutes."
-	mergeRefused     = "Cloudflare refused this. Nothing is known to have changed, and both original records are saved. The dashboard checks again by itself in about ten minutes. If nothing changed, it closes this, and both members are free again."
+	mergeRefused     = "Cloudflare refused this. Nothing is known to have changed, and both original records are saved. The dashboard checks again by itself in about ten minutes. If nothing changed, "
 	mergeStuck       = "This stopped half way, because Cloudflare had something unexpected. Both original records are saved, so nothing is lost. Someone who looks after the dashboard has to settle it."
 )
 
@@ -370,8 +370,10 @@ func (c *Ctx) mergeAnswer(err error, undo bool) error {
 	case errors.Is(err, cfsync.ErrMergeStuck):
 		c.S.cfg.Log.Error("a member merge stopped half way", "error", err)
 		return fail(502, "internal", mergeStuck)
+	case errors.Is(err, cfsync.ErrMergeRefusedByD1) && undo:
+		return fail(502, "internal", mergeRefused+"the records are still merged, and you can try the undo again.")
 	case errors.Is(err, cfsync.ErrMergeRefusedByD1):
-		return fail(502, "internal", mergeRefused)
+		return fail(502, "internal", mergeRefused+"it closes this, and both members are free again.")
 	case errors.Is(err, cfsync.ErrMergeUnconfirmed):
 		return fail(502, "internal", mergeUnconfirmed)
 	}
