@@ -127,7 +127,7 @@ person's very next request.
   answers 401 and the tab goes to sign-in.
 - **Former officers.** Making someone a former officer, by hand or by taking their last team away, does the same
   and also removes their teams. Only **Make officer again** on the Officers page brings them back, with at least
-  one team ([rules](api.md#former-officers)).
+  one team ([rules](api.md#former-officers)). The former officer mark on a member gives and takes no access.
 - **Owner, team and team-permission changes** keep the person signed in. Their open tab follows on its next
   API request, any 403, or when the tab regains focus: every signed-in response carries `X-Perm-Version`, a
   hash of the owner flag, the person's teams and every team's permissions, and when it no longer matches,

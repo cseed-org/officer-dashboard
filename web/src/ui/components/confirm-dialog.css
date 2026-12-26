@@ -1,0 +1,32 @@
+@layer components {
+/* A question over the page: the title and the buttons stay, and only what is between them scrolls. */
+.member-dialog {
+  overflow: hidden;
+}
+.member-dialog.is-popup:not(.drawer--page) .drawer-head {
+  padding-top: 20px;
+}
+.member-dialog .drawer-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.member-dialog .drawer-foot > :is(.notice, .field) {
+  flex: 1 0 100%;
+}
+.member-dialog .drawer-foot .notice--attention {
+  --tone: var(--attention);
+}
+.member-dialog .members-consequences {
+  margin-bottom: 16px;
+}
+.members-consequences li {
+  overflow-wrap: anywhere;
+}
+/* What a yes does, one line each. */
+.members-consequences {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+}

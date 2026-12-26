@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -93,6 +94,20 @@ func MatchOfficer(u User, member func(email string) string, link LinkClaim) Offi
 // the member is one. An address on a member's own record beats it (see member_email).
 func (q *Queries) ConfirmedMembers(ctx context.Context, emails []string) (map[string]string, error) {
 	return q.textMap(ctx, `SELECT email, person_id FROM member_emails WHERE email IN (SELECT value FROM json_each(?)) AND person_id IN (SELECT person_id FROM members_mirror)`, emails)
+}
+
+// MembersWithEmails are the members with one of these addresses (OfficerEmails) in any field of their
+// record, also an address that several records have, which the member_email view gives to one or none.
+func (q *Queries) MembersWithEmails(ctx context.Context, emails []string) (map[string]bool, error) {
+	raw, err := json.Marshal(emails)
+	if err != nil {
+		return nil, err
+	}
+	const space = "char(9,10,13,32)"
+	return q.textSet(ctx, `SELECT person_id FROM members_mirror m WHERE EXISTS (SELECT 1 FROM json_each(?) WHERE value IN (
+		lower(trim(m.uw_email, `+space+`)),
+		lower(trim(json_extract(m.record_json, '$.cs_email'), `+space+`)),
+		lower(trim(json_extract(m.record_json, '$.personal_email'), `+space+`))))`, string(raw))
 }
 
 // RemovedClaims maps addresses to the people who are no members now and had them confirmed.

@@ -4,7 +4,7 @@
 .main:has(.profile) > .page-header {display:none;}
 .profile {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;width:100%;max-width:760px;margin:0 auto;}
 .profile .record-bar {margin:0;}
-.profile :is(h1,h2,h3,p,ul) {margin:0;}
+.profile :is(h1,h2,h3,p,ul):where(:not(dialog *)) {margin:0;}
 .profile > .notice {margin:0;}
 
 .profile-head {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:16px;}

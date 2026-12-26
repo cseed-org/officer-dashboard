@@ -87,8 +87,8 @@ func (q *Queries) textPairs(ctx context.Context, query string, args ...any) (map
 }
 
 // textSet runs a query for one text column.
-func (q *Queries) textSet(ctx context.Context, query string) (map[string]bool, error) {
-	texts, err := q.texts(ctx, query)
+func (q *Queries) textSet(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	texts, err := q.texts(ctx, query, args...)
 	out := make(map[string]bool, len(texts))
 	for _, s := range texts {
 		out[s] = true
