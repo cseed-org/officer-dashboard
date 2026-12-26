@@ -56,7 +56,7 @@ export async function directory(page: Page, items: Pick<ReturnType<typeof person
     return route.fulfill({
       json: {
         officers: [], officerRows: [], items: found, total: found.length, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '',
-        facets: { campus: ['Bothell', 'Seattle'], grad_year: ['2026', '2027'] }, removals: [], potentialAlums: [], pastRemovals: [], unfinishedRemovals: 0, ...more,
+        facets: { campus: ['Bothell', 'Seattle'], grad_year: ['2026', '2027'] }, removals: [], potentialAlums: [], pastRemovals: [], unfinishedRemovals: 0, stuckMerges: [], ...more,
       },
     });
   });

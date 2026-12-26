@@ -100,6 +100,40 @@ The same alert goes out at most once an hour, and a repeat within it logs nothin
 backup Worker use their own webhooks: test them with
 [`scripts/update --verify-discord`](../architecture.md#testing-discord-delivery).
 
+## A merge of two members stopped half way
+
+An admin opens the member from Members and chooses **See what was found**. It names what is in the way, for
+example an email that a third member has too. Settle that, then **Look again**. Until then neither member can be
+changed, and the dashboard keeps its copy of both records.
+
+Some of it isn't on any page. For an email that was confirmed for the third member from an event, somebody with
+access to the dashboard's database makes a backup and deletes that email's row in `member_emails`. For a visit, a
+changed alum mark, or an officer account whose emails are right, ask a developer.
+
+When Cloudflare holds a record or a form that the dashboard can't place, somebody with access to both databases
+has to correct it. The page shows no private details, so the saved copy is needed:
+
+1. Make a backup after the merge stopped, and open it as in the [restore drill](backups.md#monthly-restore-drill).
+   The running database stays as it is. The copy holds private data: delete it afterwards.
+2. Read the saved copy in it:
+
+   ```sh
+   sqlite3 restored.db "SELECT kept_id, extra_id, state, problem, plan_json, undo_json FROM member_merges WHERE state<>'merged'"
+   ```
+
+   For a merge use `plan_json`, for an undo `undo_json`. `states` has what Cloudflare holds after each step, the
+   first from before and the last from after it. `extraOwns` are the forms of the extra record then; the others
+   are the kept one's. `submissions` has every form.
+3. In the membership database, make the two records and their forms the same as in the first or the last state.
+   The one with a single record is easier: the extra record is gone, its forms are the kept one's, and the first
+   name, the last name, the join date and what differs between the states are as in that state. Newer forms may stay, and so may other newer details when a
+   form listed under `own` is still there. The one with both records needs every column and every form exactly
+   as saved. If a column was added to `People` since, only the one with a single record can be reached.
+4. Choose **Look again**.
+
+If a form can't be put back, neither state can be reached: ask a developer. Never delete the row in
+`member_merges`. It is the only complete copy of both records.
+
 ## Google calendar
 
 For all Google connections, use [Google setup](google.md), including its [troubleshooting table](google.md#troubleshooting).

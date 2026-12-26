@@ -105,6 +105,10 @@ func (c *Ctx) membersList() error {
 	if err != nil {
 		return err
 	}
+	stuck, err := c.stuckMerges(c.Context(), q)
+	if err != nil {
+		return err
+	}
 	last, msg, err := q.SyncStatus(c.Context(), "members")
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -121,7 +125,7 @@ func (c *Ctx) membersList() error {
 		}
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page, "removals": removals, "pastRemovals": past, "unfinishedRemovals": unfinished, "potentialAlums": alums})
+	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page, "removals": removals, "pastRemovals": past, "unfinishedRemovals": unfinished, "stuckMerges": stuck, "potentialAlums": alums})
 	return nil
 }
 

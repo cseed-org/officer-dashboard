@@ -169,6 +169,7 @@ const SENTENCES: Record<string, Sentence> = {
   'member.merge_failed': 'could not merge two records of a member, so nothing changed',
   'member.merge_unconfirmed': 'asked to merge two records of a member, and Cloudflare has not confirmed it',
   'member.merge_unfinished': 'stopped a merge of two member records, or its undo, half way: someone has to look at it',
+  'member.merge_looked_again': 'asked the dashboard to look again at an unfinished merge of two member records, or its undo',
   'member.merge_undone': 'undid a merge of two member records',
   'member.merge_undo_requested': 'asked to undo a merge of two member records',
   'member.merge_undo_failed': 'could not undo a merge of two member records, so they are still merged',

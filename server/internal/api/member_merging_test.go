@@ -450,7 +450,7 @@ func TestMergeSaysWhatEndsTheUndo(t *testing.T) {
 		if r := l.get(mergePath+"/undo", owner); own {
 			l.mustOK(r)
 		} else {
-			wantRefusal(t, "an edit without an own form", r, 409, "any other detail")
+			wantRefusal(t, "an edit without an own form", r, 409, "Right after the merge it had: major “Math”.")
 		}
 	}
 }

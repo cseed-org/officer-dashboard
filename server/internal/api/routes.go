@@ -66,6 +66,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/members/{id}/merge", (*Ctx).memberMerge, holds(auth.EditOfficers).browserOnly().andMore())
 	h("GET /api/members/{id}/merge/undo", (*Ctx).memberMergeUndoPreview, holds(auth.EditOfficers).browserOnly().andMore())
 	h("POST /api/members/{id}/merge/undo", (*Ctx).memberMergeUndo, holds(auth.EditOfficers).browserOnly().andMore())
+	h("GET /api/members/{id}/merge/found", (*Ctx).memberMergeFound, holds(auth.Admin).browserOnly().andMore())
+	h("POST /api/members/{id}/merge/look-again", (*Ctx).memberMergeLookAgain, holds(auth.Admin).browserOnly().andMore())
 	h("PUT /api/members/{id}/potential-alum", (*Ctx).memberAlumMark, holds(auth.Admin))
 	h("DELETE /api/members/{id}/potential-alum", (*Ctx).memberAlumClear, holds(auth.Admin))
 	h("PUT /api/members/{id}/former-officer", (*Ctx).memberFormerMark, holds(auth.EditOfficers).browserOnly())

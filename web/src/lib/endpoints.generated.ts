@@ -87,6 +87,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   memberMerge: { method: 'POST', path: '/api/members/:id/merge' },
   memberMergeUndoPreview: { method: 'GET', path: '/api/members/:id/merge/undo' },
   memberMergeUndo: { method: 'POST', path: '/api/members/:id/merge/undo' },
+  memberMergeFound: { method: 'GET', path: '/api/members/:id/merge/found' },
+  memberMergeLookAgain: { method: 'POST', path: '/api/members/:id/merge/look-again' },
   memberDeletePreview: { method: 'GET', path: '/api/members/:id/delete-preview' },
   memberDelete: { method: 'POST', path: '/api/members/:id/delete' },
   memberAlumMark: { method: 'PUT', path: '/api/members/:id/potential-alum' },

@@ -54,6 +54,8 @@ export const NOTES = {
   memberFormerClear: 'browser only',
   memberFormerMark: 'browser only',
   memberMerge: 'for a member with an officer account, also `deactivate_accounts`; switched off',
+  memberMergeFound: 'browser only; also `edit_officers`',
+  memberMergeLookAgain: 'browser only; also `edit_officers`, and `deactivate_accounts` for a member with an officer account',
   memberMergePreview: 'browser only; switched off',
   memberMergeUndo: 'for a member with an officer account, also `deactivate_accounts`; switched off',
   memberMergeUndoPreview: 'browser only; switched off',

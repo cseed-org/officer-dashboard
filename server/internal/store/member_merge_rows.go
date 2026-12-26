@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -166,8 +167,12 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 			return err
 		}
 	}
+	var things mergeThings
+	if err := json.Unmarshal([]byte(both), &things.both); err != nil {
+		return err
+	}
 	gained := []string{}
-	for _, pair := range [][2]map[string]string{{was.emails, is.emails}, {was.officers, is.officers}} {
+	for kind, pair := range map[string][2]map[string]string{"address": {was.emails, is.emails}, "officer": {was.officers, is.officers}} {
 		keys := maps.Clone(pair[0])
 		maps.Copy(keys, pair[1])
 		for key := range keys {
@@ -175,14 +180,19 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 			switch {
 			case fine(from, to):
 			case from != "" || gains == nil || to != *gains:
-				return ErrMergeAffects
+				things.add(kind, key, from, to)
 			default:
 				gained = append(gained, key)
 			}
 		}
 	}
-	if !maps.Equal(was.paused, is.paused) {
-		return ErrMergeAffects
+	pauses := maps.Clone(was.paused)
+	maps.Copy(pauses, is.paused)
+	for id := range pauses {
+		before, had := was.paused[id]
+		if now, has := is.paused[id]; had != has || before != now {
+			things.add("officer", id)
+		}
 	}
 	if len(gained) > 0 {
 		// Also a claim that was too weak to count, and that of a member who was removed: before D1 has it.
@@ -190,16 +200,48 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(others, func(h EmailHolder) bool { return (!made || !h.Removed) && slices.Contains(gained, emailKey(h.Email)) }) {
-			return ErrMergeAffects
+		for _, h := range others {
+			if (!made || !h.Removed) && slices.Contains(gained, emailKey(h.Email)) {
+				things.add("address", emailKey(h.Email))
+			}
 		}
 	}
 	// The next sync would take these visits from another member. One that was there before is not the
 	// merge's doing: a member who was removed keeps theirs.
-	for key := range is.visits {
+	for key, member := range is.visits {
 		if _, before := was.visits[key]; !before {
-			return ErrMergeAffects
+			_, email, _ := strings.Cut(key, "/")
+			things.add("visit", email, member)
 		}
 	}
-	return nil
+	return things.err()
+}
+
+// mergeThings collects what a merge would change of somebody else.
+type mergeThings struct {
+	both []string // the two members
+	list []MergeThing
+}
+
+// add notes a thing once, with the first of these members who is neither of the two.
+func (t *mergeThings) add(kind, key string, members ...string) {
+	thing := MergeThing{Kind: kind, Key: key}
+	for _, id := range members {
+		if thing.PersonID == "" && id != "" && !slices.Contains(t.both, id) {
+			thing.PersonID = id
+		}
+	}
+	if !slices.ContainsFunc(t.list, func(o MergeThing) bool { return o.Kind == kind && o.Key == key }) {
+		t.list = append(t.list, thing)
+	}
+}
+
+func (t *mergeThings) err() error {
+	if len(t.list) == 0 {
+		return nil
+	}
+	slices.SortFunc(t.list, func(a, b MergeThing) int {
+		return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Key, b.Key))
+	})
+	return &MergeAffects{t.list}
 }

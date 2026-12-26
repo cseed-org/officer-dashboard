@@ -495,7 +495,7 @@ func (c *Ctx) memberMergeState(ctx context.Context, q *store.Queries, id string,
 		return nil, err
 	}
 	i := slices.IndexFunc(all, func(m store.MemberMerge) bool {
-		return m.KeptID == id || m.ExtraID == id && m.State != store.MergeMerged
+		return m.KeptID == id || m.ExtraID == id && !m.Settled()
 	})
 	if i < 0 {
 		return nil, nil

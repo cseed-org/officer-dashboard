@@ -102,6 +102,15 @@ func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, 
 	return q.MoveBack(ctx, back)
 }
 
+// moveBackMade is that once D1 has the undo.
+func (s *Service) moveBackMade(ctx context.Context, q *store.Queries, m store.MemberMerge, now cloudflare.MergeView, actor *string) ([]store.MergeStay, error) {
+	forms, err := formsOf(now.Submissions)
+	if err != nil {
+		return nil, err
+	}
+	return moveBack(ctx, q, m, now.Kept, now.Extra, store.MergeBack{Submissions: forms, By: actor, Now: s.nowMs(), Made: true})
+}
+
 // tryBack is what the undo that is planned would do. It refuses as tryMove, and changes nothing.
 func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (out UndoOutcome, err error) {
 	forms, err := formsOf(undo.Submissions)
@@ -156,7 +165,7 @@ func formsOf(rows []json.RawMessage) ([]cloudflare.Submission, error) {
 func (s *Service) notMoved(ctx context.Context, m store.MemberMerge, actor *string, why error) error {
 	s.logger().Error("the dashboard's side of a member merge failed", "merge", m.ID, "error", why)
 	if errors.Is(why, store.ErrMergeAffects) || errors.Is(why, store.ErrMergeEdited) {
-		return s.stuck(ctx, m, actor, "D1 has it, and moving the dashboard's own records would change something of another member, or a later edit")
+		return s.stuck(ctx, m, actor, "Cloudflare has finished, but the dashboard would have to change something of another member, or a later edit")
 	}
-	return s.waits(ctx, m, actor, false, fmt.Sprintf("D1 has it, and the dashboard's own records could not be moved, %d looks in a row", mergeTries))
+	return s.waits(ctx, m, actor, false, fmt.Sprintf("Cloudflare has finished, but the dashboard couldn't save its own part %d times in a row", mergeTries))
 }

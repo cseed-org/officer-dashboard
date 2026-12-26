@@ -482,7 +482,10 @@ gone. Either one leaves a decrypted `restored.db`.
      installs the updater. The restored owner stays;
    - if the old host could ever start again, rotate the tunnel token, as in step 8 of
      [Move to another machine](upgrade-existing.md#move-to-another-machine).
-8. **[Clean up](#clean-up-after-a-restore).**
+8. **Look at Members.** A backup can bring back a merge of two members, or its undo, that was settled after it
+   was made: if a notice there says that one isn't finished, [settle it](troubleshooting.md#a-merge-of-two-members-stopped-half-way).
+   A merge made after the backup stays in Cloudflare, but can't be undone any more.
+9. **[Clean up](#clean-up-after-a-restore).**
 
 ### Clean up after a restore
 
