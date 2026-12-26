@@ -279,7 +279,7 @@ func (s *Service) mergeable(ctx context.Context, q *store.Queries, except, keptI
 			continue
 		}
 		if m.Names(keptID) || m.Names(extraID) {
-			return refuse("One of these records is part of another merge that can still be undone or isn't finished.")
+			return refuse("One of these records is part of another merge that can still be undone or isn't finished. The next merge of the same member has to wait until those 30 days are over.")
 		}
 		copies = append(copies, cloudflare.MemberRecord{Person: m.Plan.First().Extra, Self: m.Plan.Self})
 	}
@@ -386,7 +386,7 @@ func (s *Service) planMerge(ctx context.Context, r MergeRequest) (cloudflare.Mer
 		// The kept record may name the extra one: that is what the merge settles.
 		others = slices.DeleteFunc(others, func(p cloudflare.Person) bool { return p.ID == r.KeptID })
 		if len(others) > 0 {
-			return none, &MergeRefused{Reason: "Another record points at the one that would go. Merge or change that one first.", Columns: []string{column}, PersonID: others[0].ID}
+			return none, &MergeRefused{Reason: "Another record points at the one that would go. Merge or change that one first. After a merge, the next one of the same member has to wait until its 30 days are over.", Columns: []string{column}, PersonID: others[0].ID}
 		}
 	}
 	plan, err := cloudflare.PlanMerge(r.KeptID, r.ExtraID, now, structure, r.Changes)

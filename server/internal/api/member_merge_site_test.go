@@ -158,7 +158,7 @@ func siteRows(kind string) (kept, extra signup) {
 	switch kind {
 	case "later":
 		extra.at = "2025-10-01T10:00:00.000Z"
-	case "addresses", "form":
+	case "addresses", "form", "formless":
 		extra.uw, extra.cs = "rvale@uw.edu", "vale@cs.washington.edu"
 	}
 	return kept, extra
@@ -183,8 +183,11 @@ func newSiteLab(t *testing.T, kind mergeKind) *mergeLab {
 		d1.join(extra, true)
 		d1.exec(`INSERT INTO Graduation_email_submissions VALUES('g1','m-vale','vale@home.example','2026-06-01T00:00:00.000Z'),('g2','m-vale','vale2@home.example','2026-07-01T00:00:00.000Z'),('g3','m-rowan','rowan@home.example','2026-06-02T00:00:00.000Z')`)
 	}
-	if kind.site == "form" {
+	switch kind.site {
+	case "form":
 		d1.exec(`DELETE FROM Membership_submissions WHERE person_id='m-rowan'`)
+	case "formless":
+		d1.exec(`DELETE FROM Membership_submissions WHERE person_id IN ('m-rowan','m-vale')`)
 	}
 	d1.exec(`UPDATE People SET has_been_cseed_officer=1 WHERE person_id='m-vale'`)
 	for id, of := range map[string]string{keptID: map[string]string{"later": extraID}[kind.site], extraID: map[string]string{"older": keptID}[kind.site]} {
@@ -565,5 +568,69 @@ func TestMergePlansReadAsBefore(t *testing.T) {
 		if s := s.(map[string]any); s["gone"] != nil || s["moved"] != nil {
 			t.Errorf("a state has %v", s)
 		}
+	}
+}
+
+// Two members without any form.
+func TestMergeWithoutForms(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, mergeKind{site: "formless"})
+	before := l.d1.dump()
+	if err := l.merge(); err != nil {
+		t.Fatal(err)
+	}
+	if l.d1.person(extraID)+l.d1.submissions(keptID) != 0 || l.d1.count(`SELECT count(*) FROM Member_identities WHERE person_id='m-rowan'`) != 3 {
+		t.Fatalf("merged, D1 has\n%s", l.d1.dump())
+	}
+	if err := l.undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.d1.dump(); got != before || l.state() != "" {
+		t.Fatalf("undone, D1 has\n%s\nwant\n%s", got, before)
+	}
+}
+
+// The trial in the dashboard's own database is of the forms that stay: the one that the merge deletes
+// is never given to the kept member.
+func TestMergeTriesOnlyTheFormsThatStay(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, siteKinds[0])
+	for _, when := range []string{"INSERT", "UPDATE"} {
+		l.exec(`CREATE TRIGGER gone_` + when + ` BEFORE ` + when + ` ON members_submissions_mirror WHEN NEW.submission_id='m-vale' AND NEW.person_id='m-rowan' BEGIN SELECT RAISE(ABORT,'this form is deleted'); END`)
+	}
+	if err := l.merge(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testdata/merge-1.4.0.json is the row that release 1.4.0 saved for the merge of mergeKinds[1].
+func TestMergeSavedBy140(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/merge-1.4.0.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct{ Plan, Local, Moved json.RawMessage }
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	l := newMergeLab(t, mergeKinds[1])
+	before := l.d1.dump()
+	if err := l.merge(); err != nil {
+		t.Fatal(err)
+	}
+	text := func(raw json.RawMessage) string {
+		return strings.ReplaceAll(string(raw), "5ba5206a-4cdf-4a88-a4b4-0047fd3d9631", l.merges()[0].ID)
+	}
+	l.exec(`UPDATE member_merges SET plan_json=?, local_json=?, moved_json=?`, text(saved.Plan), text(saved.Local), text(saved.Moved))
+	l.restart()
+	if err := l.undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.d1.dump(); got != before || l.state() != "" {
+		t.Fatalf("undone, D1 has\n%s\nwant\n%s", got, before)
+	}
+	if l.member(keptID) != 1 || l.member(extraID) != 1 {
+		t.Error("the dashboard doesn't have both records")
 	}
 }

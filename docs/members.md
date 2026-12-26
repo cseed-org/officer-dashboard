@@ -24,7 +24,9 @@ record has a form, it moves.
 If they are two people, choose **Not the same person** instead.
 
 **The first time,** try it with two made-up members: register both on the real membership site, merge them, and undo
-it. Only then merge a real pair.
+it. That needs two school addresses that can receive mail and that no member has. An address with a `+tag` counts as
+the same address as without it. If you don't have two, merge a real pair that you are sure is one person, then look at
+the member, and undo it if anything is off.
 
 ## Undo
 
@@ -46,6 +48,9 @@ The page says why, and nothing is changed. When the member database itself is in
 table, for whoever runs the membership site. Merging works with triggers that only check or only count, and with linked
 tables where a member can have any number of rows. When the record that goes is named as the original by a third one,
 keep that record instead, or merge the third one first.
+
+After a merge, the next merge of the same member has to wait until the 30 days are over. So three records of one person
+take two merges with that wait in between, whichever goes first.
 
 ## When Cloudflare doesn't confirm it
 
