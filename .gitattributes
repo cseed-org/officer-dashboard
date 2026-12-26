@@ -18,6 +18,8 @@ web/design/**/*.png export-ignore
 # So do the benchmarks: only somebody with the repository runs them.
 bench_test.go export-ignore
 *_bench_test.go export-ignore
+# This one stays: multipart_test.go uses its token.
+server/internal/files/upload_bench_test.go -export-ignore
 web/tests/perf export-ignore
 # age files are binary; a CRLF checkout would break their MAC (dashboard-backup testdata).
 *.age binary
