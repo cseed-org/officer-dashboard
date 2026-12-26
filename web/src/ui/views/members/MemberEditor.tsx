@@ -2,7 +2,7 @@ import { plural } from "../../../lib/format";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, fieldErrors, type BodyOf } from "../../../lib/api/client";
 import type { Member } from "../../../lib/contracts";
-import { ConfirmDialog } from "./MemberAdmin";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import { RichTextView } from "../../richtext/RichTextView";

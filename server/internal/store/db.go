@@ -86,6 +86,8 @@ type DB struct {
 	R     *sql.DB
 	Path  string
 	cache *queryCache
+
+	unmigrated bool // opened by OpenUnmigrated
 }
 
 // queryCache stores only statements explicitly selected by read models. Their
@@ -107,14 +109,27 @@ func dsn(path string, params url.Values) string {
 
 // Open opens (creating if needed) the database in WAL mode, applies pending migrations and
 // returns the writer and reader handles.
-func Open(path string) (*DB, error) {
+func Open(path string) (*DB, error) { return open(path, true) }
+
+// OpenUnmigrated is Open for a command that only saves rows: it never creates or migrates the
+// database, and keeps its journal mode and statistics. Another version may have made the
+// schema, so any query can fail (IsDatabaseError). Its writes don't settle the officer links,
+// whose tables may be missing: write nothing here that a link depends on. A check that is due
+// stays due for the server's next write.
+func OpenUnmigrated(path string) (*DB, error) { return open(path, false) }
+
+func open(path string, own bool) (*DB, error) {
 	common := func(p url.Values) url.Values {
 		p.Set("_busy_timeout", "5000")
 		p.Set("_foreign_keys", "on")
 		return p
 	}
 	wp := common(url.Values{})
-	wp.Set("_journal_mode", "WAL")
+	wp.Set("mode", "rw")
+	if own {
+		wp.Set("mode", "rwc")
+		wp.Set("_journal_mode", "WAL")
+	}
 	wp.Set("_synchronous", "NORMAL")
 	wp.Set("_txlock", "immediate")
 	w, err := sql.Open(driverName, dsn(path, wp))
@@ -127,9 +142,11 @@ func Open(path string) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	if err := migrate(context.Background(), w); err != nil {
-		w.Close()
-		return nil, err
+	if own {
+		if err := migrate(context.Background(), w); err != nil {
+			w.Close()
+			return nil, err
+		}
 	}
 	rp := common(url.Values{})
 	rp.Set("mode", "ro")
@@ -144,12 +161,14 @@ func Open(path string) (*DB, error) {
 	}
 	r.SetMaxOpenConns(n)
 	r.SetMaxIdleConns(n)
-	return &DB{W: w, R: r, Path: path, cache: &queryCache{stmts: map[string]*sql.Stmt{}}}, nil
+	return &DB{W: w, R: r, Path: path, unmigrated: !own, cache: &queryCache{stmts: map[string]*sql.Stmt{}}}, nil
 }
 
 // Close checkpoints the WAL and closes both pools.
 func (d *DB) Close() {
-	_, _ = d.W.Exec(`PRAGMA optimize`)
+	if !d.unmigrated {
+		_, _ = d.W.Exec(`PRAGMA optimize`)
+	}
 	d.CloseReadOnly()
 	_ = d.W.Close()
 }
@@ -335,10 +354,10 @@ func (d *DB) Write(ctx context.Context, fn func(w *Queries) error) error {
 	if err != nil {
 		return err
 	}
-	return runTx(ctx, tx, fn)
+	return d.runTx(ctx, tx, fn)
 }
 
-func runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) error {
+func (d *DB) runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) error {
 	// A panic in fn must not keep the single writer connection: roll back, then re-panic.
 	defer func() {
 		if p := recover(); p != nil {
@@ -348,7 +367,7 @@ func runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) error {
 	}()
 	w := &Queries{q: tx}
 	err := fn(w)
-	if err == nil {
+	if err == nil && !d.unmigrated {
 		err = w.settleOfficerLinks(ctx)
 	}
 	if err != nil {
@@ -376,7 +395,7 @@ func (d *DB) WriteDurable(ctx context.Context, fn func(w *Queries) error) error 
 	if err != nil {
 		return err
 	}
-	return runTx(ctx, tx, fn)
+	return d.runTx(ctx, tx, fn)
 }
 
 // IsConflict reports whether err is SQLite refusing a write because of the data already
@@ -395,6 +414,13 @@ func IsConflict(err error) bool {
 		return false
 	}
 	return true
+}
+
+// IsDatabaseError reports whether err comes from SQLite: another version's schema, a read-only
+// disk, a damaged file.
+func IsDatabaseError(err error) bool {
+	var se sqlite3.Error
+	return errors.As(err, &se)
 }
 
 // ErrNotFound is returned for a missing row.

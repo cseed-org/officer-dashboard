@@ -35,19 +35,6 @@
 .lp-invite-rows > li.is-skipped .lp-invite-email {font-weight: 400; text-decoration: line-through; text-decoration-color: var(--line);}
 .lp-link {font-family: var(--mono); font-size: var(--fs-12); overflow-wrap: anywhere; word-break: break-all; padding: 4px 8px; background: var(--sunken); border-radius: var(--radius); flex: 1 1 240px; min-width: 0;}
 
-/* Member search picker in the builder form. */
-.lp-member-picker {position: relative; display: grid; gap: 7px; font-size: var(--fs-12);}
-.lp-member-picker > label {display: grid; gap: 7px;}
-.lp-picked {display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken);}
-.lp-picked > span {display: grid; gap: 2px; min-width: 0;}
-.lp-picked strong {font-size: var(--fs-13); overflow-wrap: anywhere;}
-.lp-picker-list {list-style: none; margin: 0; padding: 4px; border: 1px solid var(--control); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: var(--overlay-shadow); display: grid; animation: pop-in var(--dur-2, 160ms) var(--ease-out, ease-out) backwards;}
-.lp-picker-list > li {display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer;}
-.lp-picker-list > li[aria-selected="true"], .lp-picker-list > li:hover {background: var(--hover);}
-
-@media (prefers-reduced-motion: reduce) {
-  .lp-picker-list {animation: none;}
-}
 @media (max-width: 767px) {
   /* On a phone the chip and what to do about it share the end of the row. */
   .tt .lp-portal {flex-direction: column; align-items: flex-end; gap: 4px;}

@@ -42,11 +42,19 @@ const newRevision = `lower(hex(randomblob(16)))`
 
 // OfficerLink is the link of an account, paused or not; nil when it has none.
 func (q *Queries) OfficerLink(ctx context.Context, userID string) (*OfficerLink, error) {
-	var out *OfficerLink
-	err := iter(q.q.QueryContext(ctx, `SELECT user_id,person_id,join_date,linked_by,linked_at,paused,paused_at,revision FROM officer_links WHERE user_id=?`, userID)).each(func(rows *sql.Rows) error {
+	links, err := q.officerLinks(ctx, ` WHERE user_id=?`, userID)
+	if err != nil || len(links) == 0 {
+		return nil, err
+	}
+	return &links[0], nil
+}
+
+func (q *Queries) officerLinks(ctx context.Context, where string, args ...any) (out []OfficerLink, err error) {
+	err = iter(q.q.QueryContext(ctx, `SELECT user_id,person_id,join_date,linked_by,linked_at,paused,paused_at,revision FROM officer_links`+where, args...)).each(func(rows *sql.Rows) error {
 		var l OfficerLink
-		out = &l
-		return rows.Scan(&l.UserID, &l.MemberID, &l.JoinDate, &l.By, &l.At, &l.Paused, &l.PausedAt, &l.Revision)
+		err := rows.Scan(&l.UserID, &l.MemberID, &l.JoinDate, &l.By, &l.At, &l.Paused, &l.PausedAt, &l.Revision)
+		out = append(out, l)
+		return err
 	})
 	return out, err
 }
@@ -140,10 +148,11 @@ func (q *Queries) LinkableMember(ctx context.Context, id string) (cloudflare.Per
 	return p, err
 }
 
-// HostedEvents counts the events an account is a host of.
+// HostedEvents counts the events an account is a host of, as far as a profile lists them.
 func (q *Queries) HostedEvents(ctx context.Context, userID string) (int, error) {
 	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM event_host_officers WHERE user_id=?`, userID).Scan(&n)
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM event_host_officers h JOIN events e ON e.id=h.event_id
+ WHERE h.user_id=? AND e.starts_at IS NOT NULL AND e.status<>'draft'`, userID).Scan(&n)
 	return n, err
 }
 

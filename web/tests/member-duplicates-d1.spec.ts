@@ -49,11 +49,11 @@ test('any officer sees a pair of each kind, the strongest first, and can only op
   await expect(review(page).getByRole('heading', { name: 'Needs review (4)' })).toBeVisible();
   await expect(rows(page).locator('.badge')).toHaveText(['Same UW email', 'Same personal email', 'Same name, different emails', 'Same name, by the name they go by']);
   await expect(rows(page).nth(0).getByRole('listitem')).toHaveText([
-    'Rowan Sampleton · rowan-sample@uw.edu · joined Oct 3, 2025',
-    'Rowan Sampleton-Reyes · Rowan-Sample@u.washington.edu · joined Nov 20, 2026',
+    'Member Rowan Sampleton · rowan-sample@uw.edu · joined Oct 3, 2025',
+    'Member Rowan Sampleton-Reyes · Rowan-Sample@u.washington.edu · joined Nov 20, 2026',
   ]);
-  await expect(rows(page).nth(1).getByRole('listitem').first()).toHaveText('Devraj Placeholder · dev.placeholder@example.com · joined Oct 9, 2025');
-  await expect(rows(page).nth(3).getByRole('listitem').first()).toHaveText('Theodora Fakeworth, goes by Theo · theo-sample@uw.edu · joined Jan 8, 2026');
+  await expect(rows(page).nth(1).getByRole('listitem').first()).toHaveText('Member Devraj Placeholder · dev.placeholder@example.com · joined Oct 9, 2025');
+  await expect(rows(page).nth(3).getByRole('listitem').first()).toHaveText('Member Theodora Fakeworth, goes by Theo · theo-sample@uw.edu · joined Jan 8, 2026');
   await expect(rows(page).nth(0).getByRole('link')).toHaveCount(2);
   await expect(rows(page).nth(0).getByRole('link', { name: 'Rowan Sampleton-Reyes' })).toHaveAttribute('href', `/members/rowan-2-${s}`);
   await expect(review(page).getByRole('button')).toHaveCount(0);
@@ -305,7 +305,7 @@ test('two officers answer the last pair: the second one is told, and keeps their
 
 test('the duplicates and the other questions do not hide each other, and long lists have pages', async ({ page }) => {
   const match = { id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', attendeeId: 'a-jordan', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } };
-  const pair = (n: number) => ({ reason: 'name', field: null, fingerprint: `f${n}`, people: ['a', 'b'].map((h) => ({ id: `m-${n}${h}`, name: `Pair ${n}`, preferredName: null, email: null, joinDate: '2026-01-02' })) });
+  const pair = (n: number) => ({ reason: 'name', field: null, fingerprint: `f${n}`, people: ['a', 'b'].map((h) => ({ kind: 'member', id: `m-${n}${h}`, name: `Pair ${n}`, preferredName: null, email: null, joinDate: '2026-01-02', title: null, isOwner: false })) });
   let total = 11;
   let broken = '';
   const failure = { status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } };

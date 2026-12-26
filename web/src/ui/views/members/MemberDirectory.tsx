@@ -224,7 +224,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
           )}
         </div>
       )}
-      <NeedsReview version={tick} />
+      <NeedsReview version={tick} onLinks={retry} />
       {data && !data.connected && (
         <p class="notice members-notice" data-sync-notice>
           <strong>Not connected.</strong> Membership sync is set up in the server configuration: once whoever runs the server adds the Cloudflare credentials, daily sync begins.
@@ -343,7 +343,16 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
       </>}
       </div>
       {waiting ? null : openOfficer ? (
-        <OfficerSummaryDrawer officer={openOfficer} onClose={person.close} />
+        <OfficerSummaryDrawer
+          officer={openOfficer}
+          onClose={person.close}
+          onStale={retry}
+          // The list as it is now has them on the member's line, and the member opens instead.
+          onLinked={(message) => {
+            setStatus(message);
+            retry();
+          }}
+        />
       ) : (
         <MemberDrawer
           me={me}

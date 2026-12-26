@@ -6,12 +6,16 @@ import { useApi, useLastData } from '../../lib/api/useApi';
 import { can, useMe } from '../../lib/session';
 import { href } from '../../lib/routes';
 import { fmtDate } from '../../lib/format';
+import { LinkOfficer, ownersOnly, sameName } from './OfficerLink';
 import { nowhere } from './panel';
+import { PeopleChip } from './PeopleTable';
 import { errorMessage } from './states';
 import './duplicate-members.css';
 
 const PAGE = 10;
 type DuplicatePerson = DuplicatePair['people'][number];
+/** An officer account beside a member: the officer is always the first. */
+const isOfficerPair = (pair: DuplicatePair) => pair.people[0]!.kind === 'officer';
 
 /** What an answer did, or why it failed. It shows over the page, so it stays when the list goes. */
 export type Said = { text: string; failed?: boolean; undo?: () => void };
@@ -36,12 +40,13 @@ export function useDuplicates(say: (said: Said) => void) {
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<string[]>([]);
   /** By the pair as it was read, so a fresh list starts without: it says itself what is answered. */
-  const [answered, setAnswered] = useState<DuplicatePair[]>([]);
+  const [answered, setAnswered] = useState<{ pair: DuplicatePair; text: string }[]>([]);
+  const answerOf = (pair: DuplicatePair) => answered.find((a) => a.pair === pair)?.text;
   /** Where the last answer was given, and the pair after it. */
   const [last, setLast] = useState<{ at: number; next?: string } | null>(null);
   // The pair that is next after that answer, by the list as it is now: it gets the focus, and the
   // message with Undo follows its button. The one that was next may be answered by somebody else.
-  const open = (data?.items ?? []).filter((p) => !answered.includes(p) && !busy.includes(p.fingerprint));
+  const open = (data?.items ?? []).filter((p) => !answerOf(p) && !busy.includes(p.fingerprint));
   const next = last ? (open.find((p) => p.fingerprint === last.next) ?? open[last.at] ?? open[0]) : undefined;
   const nextNow = useRef(next);
   nextNow.current = next;
@@ -87,30 +92,39 @@ export function useDuplicates(say: (said: Said) => void) {
   const undo = (pair: DuplicatePair, names: string, answerId: string) =>
     write(pair, names, async () => {
       await api('duplicateDismissUndo', { body: { answerId } });
-      setAnswered((a) => a.filter((x) => x !== pair));
+      setAnswered((a) => a.filter((x) => x.pair !== pair));
       // Whether the pair is back is for the list to say: a member may have been removed since.
       say({ text: `Answer undone for ${names}.` });
       back.current = { pair, at: 0, did: 'undo' };
       state.reload();
     }, 'undo');
+  /** This pair is settled: `text` in place of its buttons, and the focus goes on to the next one. */
+  const settled = (pair: DuplicatePair, text: string, message: Said) => {
+    setAnswered((a) => [...a, { pair, text }]);
+    const at = placeOf(pair);
+    const items = data?.items ?? [];
+    setLast({ at, next: [...items.slice(at + 1), ...items.slice(0, at)].find((p) => !answerOf(p))?.fingerprint });
+    say(message);
+    back.current = { pair, at, did: 'answer' };
+    // Once the answered button is gone. The list may be read again before that, or later: see focusBack.
+    requestAnimationFrame(() => requestAnimationFrame(() => lost() && focusPair(nextNow.current)));
+    state.reload();
+  };
   const notSame = (pair: DuplicatePair, names: string) =>
     write(pair, names, async () => {
-      const { answerId } = await api('duplicateDismiss', { body: { personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
-      setAnswered((a) => [...a, pair]);
-      const at = placeOf(pair);
-      const items = data?.items ?? [];
-      setLast({ at, next: [...items.slice(at + 1), ...items.slice(0, at)].find((p) => !answered.includes(p))?.fingerprint });
-      say({ text: `${names} stay two members. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
-      back.current = { pair, at, did: 'answer' };
-      // Once the answered button is gone. The list may be read again before that, or later: see focusBack.
-      requestAnimationFrame(() => requestAnimationFrame(() => lost() && focusPair(nextNow.current)));
-      state.reload();
+      const officer = isOfficerPair(pair);
+      const { answerId } = await api('duplicateDismiss', { body: { kind: officer ? 'officer_member' : 'members', personIds: pair.people.map((p) => p.id), fingerprint: pair.fingerprint } });
+      settled(pair, 'Two different people', { text: `${names} stay two ${officer ? 'people' : 'members'}. They are listed again only for a stronger reason.`, undo: () => void undo(pair, names, answerId) });
     });
-  return { data, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answered, next: next?.fingerprint, notSame };
+  /** A dialog about this pair was refused, and the list is read again: the focus stays near the pair. */
+  const refused = (pair: DuplicatePair) => {
+    back.current = { pair, at: placeOf(pair) };
+  };
+  return { data, refused, loading: state.status === 'loading' || past, error: state.status === 'error' ? state.error : null, reload: state.reload, setOffset, list, busy, answerOf, next: next?.fingerprint, notSame, settled };
 }
 
 /** To the heading of Needs review, or when nothing waits any more, to what was said about the last answer. */
-function focusReview() {
+export function focusReview() {
   (document.getElementById('needs-review-h') ?? document.querySelector<HTMLElement>('.answer-said') ?? document.getElementById('main'))?.focus({ preventScroll: true });
 }
 
@@ -156,10 +170,13 @@ export function AnswerLive({ said, id }: { said: Said | null; id: number }) {
 /** What to call a record: its name, or else its email, or else its ID. */
 const nameOf = (p: DuplicatePerson) => p.name || p.email || `ID ${p.id}`;
 
+/** An officer's address can be on file and hidden from the viewer, so nothing is said about a missing one. */
+const emailOf = (p: DuplicatePerson) => p.email ?? (p.kind === 'member' ? 'no email on file' : null);
+
 /** The same for the links and the button, where two equal names need more to tell them apart. */
 function labelsOf([a, b]: DuplicatePerson[]): string[] {
   const names = [nameOf(a!), nameOf(b!)];
-  const more = [(p: DuplicatePerson) => (p.name ? (p.email ?? 'no email on file') : ''), (p: DuplicatePerson) => `joined ${fmtDate(p.joinDate.slice(0, 10))}`];
+  const more = [(p: DuplicatePerson) => (p.name ? (emailOf(p) ?? 'officer account') : ''), (p: DuplicatePerson) => (p.joinDate ? `joined ${fmtDate(p.joinDate.slice(0, 10))}` : 'officer account')];
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
   if (!same(names[0]!, names[1]!)) return names;
   const tell = more.find((of) => !same(of(a!), of(b!))) ?? ((p: DuplicatePerson) => `ID ${p.id}`);
@@ -180,22 +197,25 @@ function reasonOf(pair: DuplicatePair): { tone: string; text: string } {
   }
 }
 
-/** Pairs of member records that may be one person. Any officer sees them; Edit officers answers. */
-export function DuplicateMembers({ duplicates, message }: { duplicates: ReturnType<typeof useDuplicates>; message: ComponentChildren }) {
+/** Two members, or an officer and a member, who may be one person. Any officer sees them; Edit officers answers, and links an officer. */
+export function DuplicateMembers({ duplicates, message, onLinked }: { duplicates: ReturnType<typeof useDuplicates>; message: ComponentChildren; onLinked: () => void }) {
   const me = useMe();
+  const [linking, setLinking] = useState<DuplicatePair | null>(null);
   const mayAnswer = me.status === 'ready' && can(me.user, 'edit_officers');
-  const { data, loading, list, busy, answered, notSame, setOffset } = duplicates;
+  const { data, loading, list, busy, answerOf, notSame, settled, setOffset } = duplicates;
   if (!data) return null;
   const { items, total, offset, crowded } = data;
   return (
     <div class="guest-review-section" data-duplicates>
       <h3>Possible duplicates</h3>
-      {total > 0 && <p class="muted small flush">Two member records that may be one person. The strongest reasons come first.</p>}
+      {total > 0 && <p class="muted small flush">Two records that may be one person: two members, or an officer and a member. The strongest reasons come first.</p>}
       <ul class="guest-review-list" ref={list} aria-busy={loading || undefined}>
         {items.map((pair) => {
           const names = pair.people.map(nameOf).join(' and ');
           const labels = labelsOf(pair.people);
           const reason = reasonOf(pair);
+          const officer = isOfficerPair(pair) ? pair.people[0]! : null;
+          const ownersOwn = officer?.isOwner && !(me.status === 'ready' && me.user.isOwner);
           return (
             <li class="guest-review-row" key={pair.fingerprint} data-match={pair.fingerprint}>
               <div class="guest-review-text">
@@ -203,17 +223,24 @@ export function DuplicateMembers({ duplicates, message }: { duplicates: ReturnTy
                 <ul class="dup-people">
                   {pair.people.map((p, i) => (
                     <li key={p.id}>
+                      <PeopleChip hue={p.kind === 'officer' ? 'blue' : 'green'}>{p.kind === 'officer' ? 'Officer' : 'Member'}</PeopleChip>{' '}
                       <a href={href.person(p.id)} aria-label={labels[i]}>{nameOf(p)}</a>
-                      {p.preferredName && `, goes by ${p.preferredName}`}{(p.name || !p.email) && ` · ${p.email ?? 'no email on file'}`} · joined {fmtDate(p.joinDate.slice(0, 10))}
+                      {p.preferredName && `, goes by ${p.preferredName}`}{p.title && ` · ${p.title}`}{(p.name || !p.email) && emailOf(p) && ` · ${emailOf(p)}`}{p.joinDate && ` · joined ${fmtDate(p.joinDate.slice(0, 10))}`}
                     </li>
                   ))}
+                  {mayAnswer && ownersOwn && <li>{ownersOnly('link it or answer')}</li>}
                 </ul>
               </div>
-              {answered.includes(pair) ? (
-                <span class="small" role="status">Two different people</span>
+              {answerOf(pair) ? (
+                <span class="small" role="status">{answerOf(pair)}</span>
               ) : (
-                mayAnswer && (
+                mayAnswer && !ownersOwn && (
                   <div class="action-row">
+                    {officer && (
+                      <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => setLinking(pair)} aria-label={`Link: ${labels.join(' and ')}`}>
+                        Link…
+                      </button>
+                    )}
                     <button type="button" class="btn btn--small" disabled={busy.includes(pair.fingerprint)} onClick={() => void notSame(pair, names)} aria-label={`Not the same person: ${labels.join(' and ')}`}>
                       Not the same person
                     </button>
@@ -243,7 +270,25 @@ export function DuplicateMembers({ duplicates, message }: { duplicates: ReturnTy
           </div>
         </nav>
       )}
-      {!mayAnswer && me.status === 'ready' && total > 0 && <p class="muted small flush">Answering that they are different people needs the Edit officers permission.</p>}
+      {!mayAnswer && me.status === 'ready' && total > 0 && (
+        <p class="muted small flush">{items.some(isOfficerPair) ? 'Linking them, or answering that they are different people, needs' : 'Answering that they are different people needs'} the Edit officers permission.</p>
+      )}
+      {linking && (
+        <LinkOfficer
+          officer={linking.people[0]!}
+          member={linking.people[1]!}
+          onClose={() => setLinking(null)}
+          onStale={() => {
+            duplicates.refused(linking);
+            onLinked();
+          }}
+          onDone={(as) => {
+            setLinking(null);
+            settled(linking, 'Linked', { text: `${as.officer} is linked to ${sameName(as.officer, as.member) ? 'their member record' : as.member}. You can unlink them on the member’s profile.` });
+            onLinked();
+          }}
+        />
+      )}
     </div>
   );
 }

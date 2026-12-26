@@ -1,6 +1,6 @@
 # Member Delete, possible duplicates and a person's profile against the real server, with a stand-in for Cloudflare D1:
 # `docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app`,
-# then `... run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts`.
+# then `... run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts tests/member-former-d1.spec.ts tests/officer-link-d1.spec.ts`.
 # The test serves the stand-in itself (web/tests/fake-d1.ts) on the loopback that the app and the
 # e2e runner share. CLOUDFLARE_API_URL works only in a dev build, so nothing here reaches
 # Cloudflare. Dev sign-in is unkeyed, as in compose.e2e-personal.yaml.
