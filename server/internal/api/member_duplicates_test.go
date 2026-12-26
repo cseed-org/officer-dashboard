@@ -42,7 +42,7 @@ func TestDuplicatesListShowsOnlyTheDirectory(t *testing.T) {
 	if r.num("total") != 1 || r.str("items", 0, "reason") != "email" || r.str("items", 0, "field") != "personal" {
 		t.Fatalf("list %s", r.Raw)
 	}
-	for i, want := range []string{`map[email:Theo@mail.example id:m-2 joinDate:2026-02-01 name:Theo Fake preferredName:<nil>]`, `map[email:theo@mail.example id:m-1 joinDate:2026-03-01 name:Theodora Fake preferredName:Theo]`} {
+	for i, want := range []string{`map[email:Theo@mail.example id:m-2 isOwner:false joinDate:2026-02-01 kind:member name:Theo Fake preferredName:<nil> title:<nil>]`, `map[email:theo@mail.example id:m-1 isOwner:false joinDate:2026-03-01 kind:member name:Theodora Fake preferredName:Theo title:<nil>]`} {
 		if got := fmt.Sprint(r.at("items", 0, "people", i)); got != want {
 			t.Errorf("person %d: %s, want %s", i, got, want)
 		}

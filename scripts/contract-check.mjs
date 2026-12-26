@@ -870,6 +870,9 @@ await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' },
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
 must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
 must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
+const formerList = (await call('officersList', { who: directorA })).json.formerPeople;
+must(formerList.some((p) => p.reason === 'former' && p.accounts.join() === 'user-marcus'), 'the list says why somebody is a former officer', formerList);
+must((await call('officersList', { who: officer })).json.formerPeople === undefined, 'officers do not get the former officers');
 await call('adminUserUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { active: true }, expect: 409 });
 await call('officerMakeAgain', { who: officer, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 403 });
 await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: [] }, expect: 400 });
@@ -971,6 +974,23 @@ const unlinkThem = {userId:'user-priya',revision:linkedOfficer.json.revision};
 await call('officerUnlink',{who:officer,body:unlinkThem,expect:403});
 await call('officerUnlink',{who:directorA,body:unlinkThem});
 await call('officerUnlink',{who:directorA,body:unlinkThem,expect:409});
+// The officer and a member with one name are a pair too, and a paused link waits for a decision.
+const [priyaFirst, priyaLast] = db.prepare("SELECT name FROM users WHERE id='user-priya'").get().name.split(' ');
+db.prepare('UPDATE members_mirror SET first_name=?,last_name=?,record_json=? WHERE person_id=?').run(priyaFirst,priyaLast,JSON.stringify({...secondAda,first_name:priyaFirst,last_name:priyaLast}),secondAda.person_id);
+const mixed = (await call('duplicatesList',{who:officer})).json.items.find((i) => i.people.some((p) => p.kind === 'officer'));
+must(mixed?.people[0].id === 'user-priya' && mixed.people[1].kind === 'member', 'an officer and a member with one name are listed', mixed);
+const mixedApart = {kind:'officer_member',personIds:mixed.people.map((p) => p.id),fingerprint:mixed.fingerprint};
+await call('duplicateDismiss',{who:officer,body:mixedApart,expect:403});
+await call('duplicateDismiss',{who:directorA,body:{...mixedApart,kind:'members'},expect:409});
+await call('duplicateDismissUndo',{who:directorA,body:(await call('duplicateDismiss',{who:directorA,body:mixedApart})).json});
+await call('officerLinksList',{who:officer,expect:403});
+must((await call('officerLinksList',{who:directorA})).json.paused.length === 0, 'no link waits');
+const twoSides = await call('officerLinkPreview',{who:directorA,query:toLink});
+await call('officerLink',{who:directorA,body:{...toLink,fingerprint:twoSides.json.fingerprint}});
+db.prepare("UPDATE officer_links SET paused='returned',paused_at=?").run(Date.now());
+const pausedLinks = (await call('officerLinksList',{who:directorA})).json.paused;
+must(pausedLinks.length === 1 && pausedLinks[0].link.paused === 'returned', 'a paused link waits', pausedLinks);
+await call('officerUnlink',{who:directorA,body:{userId:'user-priya',revision:pausedLinks[0].link.revision}});
 db.prepare('DELETE FROM members_mirror WHERE person_id=?').run(secondAda.person_id);
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
 for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
@@ -981,6 +1001,10 @@ for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['membe
 for (const [name, body] of [['memberMergePreview', {extraId:'contract-other',take:[]}], ['memberMerge', {extraId:'contract-other',take:['major'],fingerprint:'none'}], ['memberMergeUndoPreview'], ['memberMergeUndo', {fingerprint:'none'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:409});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
+}
+for (const name of ['memberFormerMark', 'memberFormerClear']) {
+  await call(name,{who:syncOwner,params:{id:member.person_id},expect:503});
+  await call(name,{who:officer,params:{id:member.person_id},expect:403});
 }
 await call('memberAlumMark',{who:officer,params:{id:member.person_id},body:{},expect:403});
 const alumMark = await call('memberAlumMark',{who:syncOwner,params:{id:member.person_id},body:{note:'Mentor next year'}});
@@ -1182,7 +1206,7 @@ const exceptions = {
   // Called here for the error only.
   errorOnly: {
     memberMergePreview: MERGING, memberMerge: MERGING, memberMergeUndoPreview: MERGING, memberMergeUndo: MERGING,
-    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
+    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1, memberFormerMark: D1, memberFormerClear: D1,
     accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
     eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',

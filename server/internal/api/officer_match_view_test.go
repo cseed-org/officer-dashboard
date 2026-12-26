@@ -80,8 +80,8 @@ func TestAPlainOfficerSeesTheMatchAndNotTheAddress(t *testing.T) {
 	}
 	profile := answers["/api/people/m-1"]
 	e.wantText("the account on the profile", profile.str("officers", 0, "id"), "u-1")
-	if got := len(profile.at("officers", 0).(map[string]any)); got != 3 {
-		t.Errorf("the account on the profile has %d fields, want the id, name and title: %s", got, profile.Raw)
+	if got := profile.at("officers", 0).(map[string]any); len(got) != 5 || got["match"] != nil {
+		t.Errorf("the account on the profile says more than the id, name, title and whether it is an owner's: %s", profile.Raw)
 	}
 	e.wantText("by the shown email", e.foundMembers("q=shown%40old", who), "m-1 of 1")
 	for _, q := range []string{"hidden%40uw", "one%40home"} {

@@ -39,6 +39,7 @@ type PersonProfileDTO struct {
 	PotentialAlum *MemberAlumDTO     `json:"potentialAlum"`
 	Accounts      []MemberAccountDTO `json:"accounts"`
 	Officers      []PersonOfficerDTO `json:"officers"`
+	OffOfficers   []PersonOfficerDTO `json:"offOfficers"`
 	Figures       PersonFiguresDTO   `json:"figures"`
 	Emails        []PersonEmailDTO   `json:"emails"`
 	Events        []PersonEventDTO   `json:"events"`
@@ -50,9 +51,12 @@ type PersonProfileDTO struct {
 }
 
 type PersonOfficerDTO struct {
-	ID    string  `json:"id"`
-	Name  string  `json:"name"`
-	Title *string `json:"title"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Title   *string `json:"title"`
+	IsOwner bool    `json:"isOwner"`
+	// Match is how the account is this member's, for those who may link and unlink.
+	Match *officerMatchDTO `json:"match"`
 }
 
 // PersonFiguresDTO leaves out cancelled events. RSVP and Hosted have upcoming ones too.
@@ -169,7 +173,7 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 	}
 	p := t.person
 	p.Demographics = nil
-	out := &PersonProfileDTO{ID: p.ID, Kind: personMember, Name: memberName(p), Member: &p, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{}}
+	out := &PersonProfileDTO{ID: p.ID, Kind: personMember, Name: memberName(p), Member: &p, OffOfficers: []PersonOfficerDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{}}
 	if out.Removal, out.PotentialAlum, out.Accounts, err = c.memberAdminDetail(ctx, q, t); err != nil {
 		return nil, err
 	}
@@ -208,6 +212,14 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		return nil, err
 	}
 	out.Officers = activeOfficers(accounts)
+	if kept == nil {
+		if err := c.officerDetails(ctx, q, p, accounts, out.Officers); err != nil {
+			return nil, err
+		}
+		if out.OffOfficers, err = c.offOfficers(ctx, q, p, accounts); err != nil {
+			return nil, err
+		}
+	}
 	if out.Merging = c.mayMerge() && out.Kind == personMember; out.Merging {
 		if out.Merge, err = c.memberMergeState(ctx, q, p.ID); err != nil {
 			return nil, err
@@ -250,7 +262,7 @@ func (c *Ctx) pastProfile(ctx context.Context, q *store.Queries, st store.Member
 	if f.Name == nil {
 		return nil, store.ErrNotFound
 	}
-	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Officers: []PersonOfficerDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
+	out := &PersonProfileDTO{ID: st.PersonID, Kind: personRemoved, Name: *f.Name, Accounts: []MemberAccountDTO{}, Officers: []PersonOfficerDTO{}, OffOfficers: []PersonOfficerDTO{}, Emails: []PersonEmailDTO{}, Merges: []PersonMergeDTO{},
 		Past: &PastRemovalDTO{PersonID: st.PersonID, Name: f.Name, RemovedAt: isoMs(st.RemovedAt), UndoEndedAt: isoMs(st.UndoUntil), PotentialAlum: f.PotentialAlumAt != nil}}
 	if out.PotentialAlum, err = alumDTO(ctx, q, f); err != nil {
 		return nil, err
@@ -264,7 +276,7 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 		return nil, err
 	}
 	seen := isoMs(a.FirstSeenAt)
-	out := &PersonProfileDTO{ID: a.ID, Kind: personAttendee, Name: strings.TrimSpace(deref(a.Name)), FirstSeenAt: &seen, Accounts: []MemberAccountDTO{},
+	out := &PersonProfileDTO{ID: a.ID, Kind: personAttendee, Name: strings.TrimSpace(deref(a.Name)), FirstSeenAt: &seen, Accounts: []MemberAccountDTO{}, OffOfficers: []PersonOfficerDTO{},
 		Emails: []PersonEmailDTO{{Email: a.Email, Source: "luma"}}, Merges: []PersonMergeDTO{}}
 	if out.Name == "" {
 		out.Name = a.Email

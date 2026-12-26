@@ -1786,8 +1786,15 @@ export const SignInAttention = z.object({
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
-/** signInAttention is present only for people with Approve sign-in changes, in the browser (never an agent). */
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
+/**
+ * A line under Former officers: one person. `former`: someone made them a former officer.
+ * `account_off`: their account is only off. `marked`: a member whose record has the mark, with no account known to be theirs.
+ * `accounts` are all their accounts, the one that gives the reason first; `memberId` is the member they are.
+ */
+export const FormerPerson = z.object({ accounts: z.array(Id), memberId: MemberId.nullable(), name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), reason: z.enum(['former', 'account_off', 'marked']) });
+export type FormerPerson = z.infer<typeof FormerPerson>;
+/** signInAttention is present only for people with Approve sign-in changes, and formerPeople for people with Edit officers; both in the browser (never an agent). */
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), formerPeople: z.array(FormerPerson).optional(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
@@ -2091,10 +2098,10 @@ export const Member = z.object({
 });
 export type Member = z.infer<typeof Member>;
 export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).optional(),offset:QueryInt.min(0).max(1000000).default(0)});
-/** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
-export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional()});
+/** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). `rows=members`: without the officers who are no member. */
+export const MembersQuery = MembersExportQuery.extend({limit:QueryInt.min(1).max(200).default(50),removed:z.enum(['yes']).optional(),rows:z.enum(['members']).optional()});
 /** An active officer listed with the members. memberId is the member they are: the only one that their emails are, by a member record or confirmed. Several officers can have the same one. */
-export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable()});
+export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:MemberId.nullable(),isOwner:z.boolean().default(false)});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
 export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
 /** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. left_off: it did, and Undo leaves it off because they were made a former officer since (`off` for someone without Edit officers). `access`: it has Cloudflare access that the dashboard ends with it. */
@@ -2112,8 +2119,11 @@ export type MemberAlum = z.infer<typeof MemberAlum>;
 /** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the removals and undos that won't finish by themselves, for the people who can finish them. `potentialAlums` are person ids, empty without Admin. */
 export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(MemberId).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
-/** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. */
-export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([])});
+/** An officer account that is only linked to a member. `paused`: Remove doesn't touch the link, Delete erases it. */
+export const LinkedAccount = z.object({id:Id,name:z.string(),email:z.string(),paused:z.boolean()});
+export type LinkedAccount = z.infer<typeof LinkedAccount>;
+/** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. `linkedAccounts`: those that are only linked to the member and stay on, for Edit officers. */
+export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([]),linkedAccounts:z.array(LinkedAccount).default([])});
 /** `accountsLeftOff`: names of the officer accounts the removal turned off that Undo leaves off, because their person was made a former officer since. */
 export const MemberRestoredResponse = z.object({member:Member,accountsLeftOff:z.array(z.string())});
 const MERGE_COLUMNS = ['first_name','last_name','preferred_name','uw_email','cs_email','personal_email','major','grad_year','campus','pronouns','join_date'] as const;
@@ -2159,6 +2169,8 @@ export const MemberDeletePreviewResponse = z.object({merged:z.array(MergedRecord
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});
+/** The member as Cloudflare has them after the former officer mark (`has_been_cseed_officer`) changed. */
+export const MemberFormerResponse = z.object({member:Member});
 /** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. emailsShared: emails this edit added that another member's record has too, with that member's name. */
 export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative(),emailsShared:z.array(z.object({email:z.string(),member:z.string()}))});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
@@ -2166,18 +2178,19 @@ export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1)
 export const DuplicateReason = z.enum(['uw_email', 'email', 'name', 'preferred_name']);
 export type DuplicateReason = z.infer<typeof DuplicateReason>;
 /** `email`: the shared address as this record has it, or else their first one. */
-export const DuplicatePerson = z.object({ id: MemberId, name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), joinDate: z.string() });
+export const DuplicatePerson = z.object({ kind: z.enum(['member', 'officer']), id: MemberId, name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), joinDate: z.string().nullable(), title: z.string().nullable(), isOwner: z.boolean() });
 /** Two member records that may be one person; the one that joined first comes first. `field`: where both have the shared address, when it is the same place. `fingerprint` stands for what is shown here; an answer sends it back. */
 export const DuplicatePair = z.object({ reason: DuplicateReason, field: z.enum(['uw', 'cs', 'personal']).nullable(), people: z.array(DuplicatePerson).length(2), fingerprint: z.string() });
 export type DuplicatePair = z.infer<typeof DuplicatePair>;
 export const DuplicatesQuery = z.object({ limit: QueryInt.min(1).max(100).default(10), offset: QueryInt.min(0).max(1_000_000).default(0) });
-/** GET /api/people/duplicates — the pairs that wait for an officer, the strongest reason first. `crowded`: a name or an address on too many records, so its pairs aren't listed. */
+/** GET /api/people/duplicates — the pairs of two members, or of an officer and a member (the officer first), that wait for an officer, the strongest reason first. `crowded`: a name or an address on too many records, so its pairs aren't listed. */
 export const DuplicatesResponse = z.object({ items: z.array(DuplicatePair), total: z.number().int(), limit: z.number().int(), offset: z.number().int(), crowded: z.array(z.object({ reason: DuplicateReason, value: z.string(), members: z.number().int() })),
   /** This officer may merge two members. False while merging is switched off. */
   merging: z.boolean().default(false) });
 export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
 /** POST /api/people/duplicates/dismiss — these two are not the same person. The pair comes back only for a stronger reason. 409 when the pair isn't on the list any more, or changed since `fingerprint`. */
-export const DuplicateDismissRequest = z.object({ personIds: z.array(MemberId.max(500)).length(2), fingerprint: z.string().min(1).max(64) });
+/** `kind`: `officer_member` when the first ID is an officer's account; an owner's account takes an owner. */
+export const DuplicateDismissRequest = z.object({ kind: z.enum(['members', 'officer_member']).optional(), personIds: z.array(MemberId.max(500)).length(2), fingerprint: z.string().min(1).max(64) });
 /** `answerId` is this answer, for its Undo. */
 export const DuplicateDismissedResponse = z.object({ answerId: Id });
 /** POST /api/people/duplicates/undo — takes back that one answer; an earlier one about the pair stands. 409 when it was undone already, or the pair was answered again since. */
@@ -2188,7 +2201,14 @@ export type OfficerLinkPause = z.infer<typeof OfficerLinkPause>;
 /** The member an officer was linked to by hand. `revision` is for Unlink. */
 export const OfficerLink = z.object({ memberId: MemberId, by: UserSummary.nullable(), at: IsoDateTime, paused: OfficerLinkPause.nullable(), pausedAt: IsoDateTime.nullable(), revision: z.string() });
 export type OfficerLink = z.infer<typeof OfficerLink>;
+/** What removing the member does to the account: turns it off, or leaves it on, because its email is on another member's record too or because no email is exactly the same. */
+export const LinkRemoveEffect = z.enum(['turns_off', 'shared', 'stays']);
 const LinkedPerson = z.object({ id: MemberId, name: z.string(), joinDate: z.string() });
+/** An officer whose emails name two members, or whose link is paused (`link`; `member` has its ID in the directory now, `removal` is the one whose Undo brings them back, and only a `removed` one ends at `undoUntil`, `match` is whose line the officer is on by an email). `claims`: each email that names a member; `email` is null for an old sign-in email that isn't shown. */
+export const OfficerReview = z.object({ id: Id, name: z.string(), title: z.string().nullable(), isOwner: z.boolean(), active: z.boolean(), claims: z.array(z.object({ field: z.enum(['school', 'personal', 'sign_in']), email: z.string().nullable(), member: LinkedPerson })), match: LinkedPerson.nullable(), link: OfficerLink.nullable(), member: LinkedPerson.nullable(), removal: z.object({ name: z.string(), state: z.enum(['removing', 'removed', 'restored']), undoUntil: IsoDateTime }).nullable() });
+export type OfficerReview = z.infer<typeof OfficerReview>;
+/** GET /api/people/officer-links — `conflicts`: officers whose emails name two members. `paused`: every paused link, whatever paused it. */
+export const OfficerLinksResponse = z.object({ conflicts: z.array(OfficerReview), paused: z.array(OfficerReview) });
 export const CurrentOfficerLinkQuery = z.object({ userId: z.string().min(1).max(64) });
 /** GET /api/people/officer-links/current — the link an account has, paused or not and also when the account is off, with the `revision` that ends it. `member`: who has that ID in the directory now. */
 export const CurrentOfficerLink = z.object({ link: OfficerLink.nullable(), member: LinkedPerson.nullable(), hostedEvents: z.number().int() });
@@ -2198,7 +2218,7 @@ export const OfficerLinkQuery = z.object({ userId: z.string().min(1).max(64), me
 export const OfficerLinkPreview = z.object({
   officer: z.object({ id: Id, name: z.string(), title: z.string().nullable(), subteams: z.array(z.string()), emails: z.array(z.string()) }),
   member: z.object({ id: MemberId, name: z.string(), preferredName: z.string().nullable(), major: z.string().nullable(), gradYear: z.string().nullable(), campus: z.string().nullable(), emails: z.array(z.string()), joinDate: z.string() }),
-  remove: z.enum(['turns_off', 'shared', 'stays']), link: OfficerLink.nullable(), hostedEvents: z.number().int(), fingerprint: z.string(),
+  reason: DuplicateReason.nullable(), remove: LinkRemoveEffect, link: OfficerLink.nullable(), hostedEvents: z.number().int(), fingerprint: z.string(),
 });
 export type OfficerLinkPreview = z.infer<typeof OfficerLinkPreview>;
 /** POST /api/people/officer-links — 409 when either side changed since `fingerprint`. */
@@ -2206,8 +2226,9 @@ export const OfficerLinkRequest = z.object({ userId: z.string().min(1).max(64), 
 export const OfficerLinkedResponse = z.object({ revision: z.string() });
 /** POST /api/people/officer-links/unlink — 409 when the link was changed or ended since. */
 export const OfficerUnlinkRequest = z.object({ userId: z.string().min(1).max(64), revision: z.string().min(1).max(64) });
-/** A dashboard account of someone on a profile. */
-export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable() });
+/** A dashboard account of someone on a profile. `match`: how it is this member's, by an email, a link or both; null for people who can't link. */
+export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable(), isOwner: z.boolean(), match: z.object({ byEmail: z.boolean(), email: z.string().nullable(), link: OfficerLink.nullable(), remove: LinkRemoveEffect, hostedEvents: z.number().int() }).nullable() });
+export type PersonOfficer = z.infer<typeof PersonOfficer>;
 /** `uw`, `cs`, `personal`: from the member record. `confirmed`: an officer said a guest with it is them. `luma`: from an event registration. */
 export const PersonEmail = z.object({ email: z.string(), source: z.enum(['uw', 'cs', 'personal', 'confirmed', 'luma']), confirmedBy: z.string().nullable(), confirmedAt: IsoDateTime.nullable() });
 export type PersonEmail = z.infer<typeof PersonEmail>;
@@ -2229,6 +2250,8 @@ export const PersonProfile = z.object({
   removal: MemberRemoval.nullable(), past: PastRemoval.nullable(), potentialAlum: MemberAlum.nullable(), accounts: z.array(MemberAccount),
   /** Their active accounts. */
   officers: z.array(PersonOfficer),
+  /** Accounts that are off and still linked to them, for people who can unlink. */
+  offOfficers: z.array(PersonOfficer).default([]),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
   /** This officer may merge them with another member. False while merging is switched off. */
@@ -2651,6 +2674,8 @@ export const ENDPOINTS = {
   memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
+  memberFormerMark: {method:'PUT',path:'/api/members/:id/former-officer',auth: 'edit_officers',response:MemberFormerResponse},
+  memberFormerClear: {method:'DELETE',path:'/api/members/:id/former-officer',auth: 'edit_officers',response:MemberFormerResponse},
   memberAlumClear: {method:'DELETE',path:'/api/members/:id/potential-alum',auth: 'admin',response:MemberAlumResponse},
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
@@ -2754,6 +2779,7 @@ export const ENDPOINTS = {
   duplicatesList: { method: 'GET', path: '/api/people/duplicates', auth: 'officer', query: DuplicatesQuery, response: DuplicatesResponse },
   duplicateDismiss: { method: 'POST', path: '/api/people/duplicates/dismiss', auth: 'edit_officers', body: DuplicateDismissRequest, response: DuplicateDismissedResponse },
   duplicateDismissUndo: { method: 'POST', path: '/api/people/duplicates/undo', auth: 'edit_officers', body: DuplicateUndoRequest, response: OkResponse },
+  officerLinksList: { method: 'GET', path: '/api/people/officer-links', auth: 'edit_officers', response: OfficerLinksResponse },
   officerLinkCurrent: { method: 'GET', path: '/api/people/officer-links/current', auth: 'edit_officers', query: CurrentOfficerLinkQuery, response: CurrentOfficerLink },
   officerLinkPreview: { method: 'GET', path: '/api/people/officer-links/preview', auth: 'edit_officers', query: OfficerLinkQuery, response: OfficerLinkPreview },
   officerLink: { method: 'POST', path: '/api/people/officer-links', auth: 'edit_officers', body: OfficerLinkRequest, response: OfficerLinkedResponse },

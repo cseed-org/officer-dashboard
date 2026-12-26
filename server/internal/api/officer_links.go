@@ -54,6 +54,7 @@ type officerLinkDTO struct {
 type linkPreviewDTO struct {
 	Officer      linkOfficerDTO  `json:"officer"`
 	Member       linkMemberDTO   `json:"member"`
+	Reason       *string         `json:"reason"` // why they may be one person, as in Possible duplicates
 	Remove       string          `json:"remove"`
 	Link         *officerLinkDTO `json:"link"`
 	HostedEvents int             `json:"hostedEvents"`
@@ -137,20 +138,23 @@ func (c *Ctx) linkPreview(ctx context.Context, q *store.Queries, userID, memberI
 	case named.MemberID != "":
 		return out, conflict("This officer has an email of another member, and a link can't outvote it. Correct the email that is wrong first.")
 	}
-	if out.Officer, err = c.linkOfficer(ctx, q, u); err != nil {
+	var called string
+	if out.Officer, called, err = c.linkOfficer(ctx, q, u); err != nil {
 		return out, err
 	}
+	reason, err := q.PairReason(ctx, store.NewPairOfficer(u.ID, u.Name, called, store.PairOfficer{Emails: out.Officer.Emails}), memberID)
+	if err != nil {
+		return out, err
+	}
+	if reason != "" {
+		out.Reason = &reason
+	}
 	out.Member = linkMemberDTO{ID: m.ID, Name: memberName(m), PreferredName: m.PreferredName, Major: m.Major, GradYear: m.GradYear, Campus: m.Campus, Emails: written(m.UWEmail, m.CSEmail, m.PersonalEmail), JoinDate: m.JoinDate}
-	out.Remove = "stays"
 	accounts, err := linkedAccounts(ctx, q, m.ID, personEmails(m))
 	if err != nil {
 		return out, err
 	}
-	if i := slices.IndexFunc(accounts, func(a linkedAccount) bool { return a.ID == u.ID }); i >= 0 {
-		if out.Remove = "turns_off"; accounts[i].shared {
-			out.Remove = "shared"
-		}
-	}
+	out.Remove = removeEffect(accounts, u.ID)
 	changes, err := q.LinkChanges(ctx, u.ID)
 	if err != nil {
 		return out, err
@@ -165,29 +169,28 @@ func (c *Ctx) linkPreview(ctx context.Context, q *store.Queries, userID, memberI
 	return out, err
 }
 
-func (c *Ctx) linkOfficer(ctx context.Context, q *store.Queries, u *store.User) (linkOfficerDTO, error) {
-	out := linkOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, Subteams: []string{}, Emails: written(u.SchoolEmail, u.PersonalEmail)}
-	if len(out.Emails) == 0 { // the old sign-in email only where the dashboard shows it
-		out.Emails = written(u.Email)
-	}
+// linkOfficer is the account as the preview shows it, and the name they go by.
+func (c *Ctx) linkOfficer(ctx context.Context, q *store.Queries, u *store.User) (out linkOfficerDTO, called string, err error) {
 	p, err := q.ProfileByUser(ctx, u.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return out, nil
+	has := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return out, "", err
 	}
-	if err != nil {
-		return out, err
+	out = linkOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, Subteams: []string{}, Emails: shownEmails(u, has, true)}
+	if !has {
+		return out, "", nil
 	}
 	if out.Title == nil {
 		out.Title = p.Title
 	}
 	people, err := loadPeople(ctx, q)
 	if err != nil {
-		return out, err
+		return out, "", err
 	}
 	for _, t := range people.teams(p.SubteamIDs) {
 		out.Subteams = append(out.Subteams, t.Name)
 	}
-	return out, nil
+	return out, deref(p.PreferredName), nil
 }
 
 // written are the addresses that aren't empty, as they were written.

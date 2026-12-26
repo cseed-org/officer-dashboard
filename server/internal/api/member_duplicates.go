@@ -14,17 +14,21 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// Member records that may be one person twice, and the answer that they aren't. The rules are in
-// store/member_duplicates.go. It shows only what every officer sees in the directory. An agent gets
-// neither: whether two people are one is for a person to say.
+// Two records that may be one person, members or an officer and a member, and the answer that they
+// aren't. The rules are in store/member_duplicates.go and officer_pairs.go. It shows only what this
+// officer sees elsewhere. An agent gets neither: whether two people are one is for a person to say.
 
 type duplicatePersonDTO struct {
+	Kind          string  `json:"kind"` // "member" or "officer"
 	ID            string  `json:"id"`
 	Name          string  `json:"name"`
 	PreferredName *string `json:"preferredName"`
 	// Email is the address the two share, as this record has it, or else their first one.
 	Email    *string `json:"email"`
-	JoinDate string  `json:"joinDate"`
+	JoinDate *string `json:"joinDate"`
+	// Of an officer. Only an owner answers about an owner's account.
+	Title   *string `json:"title"`
+	IsOwner bool    `json:"isOwner"`
 }
 
 type duplicatePairDTO struct {
@@ -42,16 +46,31 @@ type crowdedGroupDTO struct {
 	Members int    `json:"members"`
 }
 
+type fieldEmail struct{ name, email string }
+
+func emailsOf(m *store.DuplicateMember) (out []fieldEmail) {
+	if m.Officer == nil {
+		return []fieldEmail{{"uw", m.UWEmail}, {"cs", m.CSEmail}, {"personal", m.PersonalEmail}}
+	}
+	for _, e := range m.Officer.Emails {
+		out = append(out, fieldEmail{"account", e})
+	}
+	return out
+}
+
 func duplicatePair(p *store.DuplicatePair) (duplicatePairDTO, error) {
 	out := duplicatePairDTO{Reason: p.Reason}
 	fields := [2][]string{}
 	for i, m := range []*store.DuplicateMember{p.A, p.B} {
-		who := duplicatePersonDTO{ID: m.ID, Name: strings.TrimSpace(m.FirstName + " " + m.LastName), JoinDate: m.JoinDate}
+		who := duplicatePersonDTO{ID: m.ID, Name: strings.TrimSpace(m.FirstName + " " + m.LastName), Kind: "member", JoinDate: &m.JoinDate}
+		if m.Officer != nil {
+			who.Kind, who.JoinDate, who.Title, who.IsOwner = "officer", nil, m.Officer.Title, m.Officer.IsOwner
+		}
 		if called := strings.TrimSpace(m.PreferredName); called != "" {
 			who.PreferredName = &called
 		}
 		var first *string
-		for _, f := range []struct{ name, email string }{{"uw", m.UWEmail}, {"cs", m.CSEmail}, {"personal", m.PersonalEmail}} {
+		for _, f := range emailsOf(m) {
 			written := strings.TrimSpace(f.email)
 			if written == "" {
 				continue
@@ -104,8 +123,12 @@ func (c *Ctx) duplicatesList() error {
 	}
 	var pairs []*store.DuplicatePair
 	var groups []store.CrowdedGroup
-	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) (err error) {
-		pairs, groups, err = q.DuplicateMembers(c.Context())
+	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) error {
+		officers, err := c.pairOfficers(c.Context(), q)
+		if err != nil {
+			return err
+		}
+		pairs, groups, err = q.DuplicateMembers(c.Context(), officers...)
 		return err
 	}); err != nil {
 		return err
@@ -137,8 +160,9 @@ func (c *Ctx) duplicateDismiss() error {
 		return err
 	}
 	var ids []string
-	var seen, answer string
+	var kind, seen, answer string
 	if err := c.jsonBody(func(r *validate.Reader) {
+		kind = r.Str("kind", validate.S{Enum: []string{store.PairMembers, store.PairOfficerMember}, HasDef: true, Default: store.PairMembers}).V
 		ids = r.Strings("personIds", true, 2, 2, nil, 500)
 		seen = r.Str("fingerprint", validate.S{Req: true, Min: 1, Max: 64}).V
 	}); err != nil {
@@ -150,7 +174,7 @@ func (c *Ctx) duplicateDismiss() error {
 		if err != nil {
 			return err
 		}
-		pair, err := w.WaitingDuplicate(ctx, ids[0], ids[1])
+		pair, err := c.waitingPair(ctx, w, kind, ids[0], ids[1])
 		if err != nil {
 			return err
 		}
@@ -166,6 +190,9 @@ func (c *Ctx) duplicateDismiss() error {
 		}
 		if answer, err = w.DismissDuplicate(ctx, pair, &u.ID, c.S.nowMs()); err != nil {
 			return err
+		}
+		if kind == store.PairOfficerMember {
+			return c.auditLink(ctx, w, "member.officer_pair_dismissed", pair.B.ID, pair.A.ID)
 		}
 		return c.auditDuplicate(ctx, w, "member.duplicate_dismissed", pair.A.ID, pair.B.ID, pair.Reason)
 	}); err != nil {
@@ -194,11 +221,17 @@ func (c *Ctx) duplicateDismissUndo() error {
 		if _, err := c.canIn(w, auth.EditOfficers); err != nil {
 			return err
 		}
-		a, b, reason, err := w.UndoDismissal(ctx, answer)
+		was, err := w.UndoDismissal(ctx, answer)
 		if err != nil {
 			return err
 		}
-		return c.auditDuplicate(ctx, w, "member.duplicate_dismissal_undone", a, b, reason)
+		if was.Kind == store.PairOfficerMember {
+			if _, err := c.linkAccount(ctx, w, was.A); err != nil {
+				return err
+			}
+			return c.auditLink(ctx, w, "member.officer_pair_dismissal_undone", was.B, was.A)
+		}
+		return c.auditDuplicate(ctx, w, "member.duplicate_dismissal_undone", was.A, was.B, was.Reason)
 	})
 	if errors.Is(err, store.ErrOutdated) {
 		return conflict("This answer can't be undone: it was undone already, or somebody answered the pair again since.")

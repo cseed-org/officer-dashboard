@@ -1,5 +1,7 @@
 @layer features {
 .tidy-person-name {display:flex;align-items:center;gap:6px;min-width:0;}
+/* Why somebody is a former officer goes under the name at every width: beside it, it would squeeze the name out. */
+.tidy-people .tt [data-former-reason] .person-sub {display:block;font-size:var(--fs-12);}
 .tidy-people .tt-email {color:var(--text);text-decoration:none;}
 .tidy-people .tt-email:is(:hover,:focus) {text-decoration:underline;}
 /* Club support contacts sit beside the officers once the officers' table keeps every column there
@@ -37,6 +39,7 @@
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
 .tidy-invite-info {padding:0 12px 12px;}
 
+@media (min-width:768px) {.former-title {display:none;}} /* it has a column */
 @media (max-width:767px) {
   .tidy-people .tt .tidy-person-name > :not(.person-cell) {display:none;}
   .tidy-people .invite-expires {display:none;}
