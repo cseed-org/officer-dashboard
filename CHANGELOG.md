@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.4.0](https://github.com/cseed-org/officer-dashboard/compare/v1.3.1...v1.4.0) (2026-12-26)
+
+
+### Features
+
+* **members:** compare, merge and undo two member records ([#487](https://github.com/cseed-org/officer-dashboard/issues/487)) ([3fd4fcd](https://github.com/cseed-org/officer-dashboard/commit/3fd4fcd84defa5a10d79b71fe56fa2e47629ab81))
+* **members:** let officers merge two records of one member ([#490](https://github.com/cseed-org/officer-dashboard/issues/490)) ([9afdd8d](https://github.com/cseed-org/officer-dashboard/commit/9afdd8d7eae7369f594aca9bbf58bf5b15c8f2c8))
+* **members:** link an officer to their member record ([#470](https://github.com/cseed-org/officer-dashboard/issues/470)) ([ed8aba4](https://github.com/cseed-org/officer-dashboard/commit/ed8aba48960e5b9b945a1854743942990bca4ad6))
+* **members:** link officers to their member record in the dashboard ([#479](https://github.com/cseed-org/officer-dashboard/issues/479)) ([319d1f6](https://github.com/cseed-org/officer-dashboard/commit/319d1f67a5e70bc94ced2e4a45b31fdbe7e90cfe))
+* **members:** list member records that may be one person ([#464](https://github.com/cseed-org/officer-dashboard/issues/464)) ([b3b4d6a](https://github.com/cseed-org/officer-dashboard/commit/b3b4d6a0caacb046cab30506cad69acdb039b3a4))
+* **members:** mark a member as a former officer, and list each person once ([#485](https://github.com/cseed-org/officer-dashboard/issues/485)) ([e15cdc3](https://github.com/cseed-org/officer-dashboard/commit/e15cdc31e3d56ed5f96a6b367afea77c0871cb3e))
+* **members:** the requests for merging two members, switched off ([#486](https://github.com/cseed-org/officer-dashboard/issues/486)) ([7a77f43](https://github.com/cseed-org/officer-dashboard/commit/7a77f43066e307c5533df621a05ae8d21f3d784c))
+* **officers:** make someone a former officer ([#478](https://github.com/cseed-org/officer-dashboard/issues/478)) ([bf1a9cd](https://github.com/cseed-org/officer-dashboard/commit/bf1a9cd19907b101bf7b01ef3f5f49e1b101a85a))
+
+
+### Bug Fixes
+
+* **backup:** never migrate the database from drive-backup ([#481](https://github.com/cseed-org/officer-dashboard/issues/481)) ([b35d373](https://github.com/cseed-org/officer-dashboard/commit/b35d37317f58e0d063e2a303885f3e6e620f129e))
+* **finance:** offer only the moves an officer still has after a change ([#472](https://github.com/cseed-org/officer-dashboard/issues/472)) ([5ab3d18](https://github.com/cseed-org/officer-dashboard/commit/5ab3d18036b097826728906d1ea725fd3f0333e9))
+* **members:** keep a member's record when Cloudflare refuses their removal ([#492](https://github.com/cseed-org/officer-dashboard/issues/492)) ([1b1972b](https://github.com/cseed-org/officer-dashboard/commit/1b1972b3977e8af8e228b0d15dc4c9489442ab95))
+* **members:** make member administration consistent for agents ([#473](https://github.com/cseed-org/officer-dashboard/issues/473)) ([addf71f](https://github.com/cseed-org/officer-dashboard/commit/addf71f97a01efd6758d0be4a7ca2c3277fa33ff))
+* **members:** use one rule for which member an officer is ([#466](https://github.com/cseed-org/officer-dashboard/issues/466)) ([0463c5d](https://github.com/cseed-org/officer-dashboard/commit/0463c5df52836b57d832b6526523312c8bf368a7))
+* **server:** stop the same way after a signal, a listener error or a failed start ([#474](https://github.com/cseed-org/officer-dashboard/issues/474)) ([8152045](https://github.com/cseed-org/officer-dashboard/commit/81520454a5fe43bc420ba60f5f08826c8127d9eb))
+
 ## [1.3.1](https://github.com/cseed-org/officer-dashboard/compare/v1.3.0...v1.3.1) (2026-12-24)
 
 
