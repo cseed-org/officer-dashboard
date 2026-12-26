@@ -51,13 +51,16 @@ var scalePaths = []struct{ name, path string }{
 	{"members-search-none", "/api/members?q=zzzzzz"},
 	{"members-filter", "/api/members?campus=Seattle&officer=no"},
 	{"members-export", "/api/members/export"},
-	{"member", "/api/members/m-00042"},
+	{"member", "/api/members/m-00043"},
+	{"member-officer", "/api/members/m-00042"},
 	{"widgets", "/api/cloudflare/widgets"},
 	{"analytics-attendance", "/api/analytics/attendance"},
 	{"analytics-growth", "/api/analytics/growth"},
 	{"analytics-events", "/api/analytics/events"},
 	{"analytics-people", "/api/analytics/people?list=active&limit=50"},
-	{"person", "/api/people/m-00042"},
+	{"person", "/api/people/m-00043"},
+	{"person-officer", "/api/people/m-00042"},
+	{"person-guest", "/api/people/a-00042"},
 	{"people-reviews", "/api/people/reviews"},
 	{"people-duplicates", "/api/people/duplicates"},
 	{"officer-links", "/api/people/officer-links"},
@@ -87,6 +90,10 @@ var scalePaths = []struct{ name, path string }{
 	{"finance-activities", "/api/finance/reports/statement-of-activities"},
 	{"buildspace", "/api/buildspace-launchpad"},
 }
+
+// scaleChanged are also measured right after a member changed, when nothing kept from the member
+// list may be used. The other figures are of a page that was read before.
+var scaleChanged = []string{"members", "members-search", "officers", "person", "events", "overview", "analytics-events"}
 
 // scaleFiles are receipts on local disk, by size. The larger one is the upload limit.
 var scaleFiles = map[string]int{"receipt-1mb": 1 << 20, "receipt-10mb": 10 << 20}
@@ -151,6 +158,9 @@ func scaleFill(tx *sql.Tx, n scaleSize) error {
 	for i := range n.attendees {
 		exec(`INSERT INTO attendees(id,email,name,first_seen_at,created_at) VALUES(?,?,?,1,1)`, fmt.Sprintf("a-%05d", i), fmt.Sprintf("a%d@guest.example", i), pick(first...)+" "+pick(last...))
 	}
+	for i := range members / 20 {
+		exec(`INSERT INTO member_emails(email,person_id,confirmed_at) VALUES(?,?,1)`, fmt.Sprintf("other%d@home.example", i), fmt.Sprintf("m-%05d", i*20))
+	}
 	officers := n.officers
 	for i := range officers {
 		id := fmt.Sprintf("u-%04d", i)
@@ -166,6 +176,7 @@ func scaleFill(tx *sql.Tx, n scaleSize) error {
 		exec(`INSERT INTO events(id,luma_id,name,starts_at,starts_at_ms,ends_at,location,status,host_user_id,created_at,updated_at) VALUES(?,?,?,?,?,?,'Student Union 210','published',?,1,1)`,
 			id, "evt-"+id, pick("Workshop", "Social", "Talk", "Event")+" "+strconv.Itoa(i), isoMs(at.UnixMilli()), at.UnixMilli(), isoMs(at.UnixMilli()+7200*ms), fmt.Sprintf("u-%04d", i%officers))
 		exec(`INSERT INTO event_host_officers(event_id,user_id) VALUES(?,?)`, id, fmt.Sprintf("u-%04d", i%officers))
+		exec(`INSERT INTO event_luma_hosts(event_id,host_id,email,name) VALUES(?,?,?,'Host')`, id, "usr-"+id, fmt.Sprintf("net%d@uw.edu", i%50*3))
 		seen := map[int]bool{}
 		for g := range n.guests {
 			p := rnd.IntN(members + n.attendees)
@@ -330,15 +341,33 @@ func BenchmarkScale(b *testing.B) {
 			e := scaleEnv(b, size)
 			ck := e.login("user-leadership")
 			for _, p := range scaleCases() {
+				req := scaleRequest(p.path, ck)
+				get := func(b *testing.B) {
+					w := &discard{h: http.Header{}}
+					e.h.ServeHTTP(w, req)
+					if w.status != 200 || w.n == 0 {
+						b.Fatalf("%s: %d, %d bytes", p.path, w.status, w.n)
+					}
+				}
 				b.Run(p.name, func(b *testing.B) {
-					req := scaleRequest(p.path, ck)
+					get(b)
 					b.ReportAllocs()
 					for b.Loop() {
-						w := &discard{h: http.Header{}}
-						e.h.ServeHTTP(w, req)
-						if w.status != 200 || w.n == 0 {
-							b.Fatalf("%s: %d, %d bytes", p.path, w.status, w.n)
+						get(b)
+					}
+				})
+				if !slices.Contains(scaleChanged, p.name) {
+					continue
+				}
+				b.Run(p.name+"-changed", func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						b.StopTimer()
+						if _, err := e.db.W.Exec(`UPDATE members_mirror SET major='Changed' WHERE person_id='m-00001'`); err != nil {
+							b.Fatal(err)
 						}
+						b.StartTimer()
+						get(b)
 					}
 				})
 			}
@@ -362,6 +391,7 @@ func TestScaleLatency(t *testing.T) {
 				continue
 			}
 			req, took := scaleRequest(p.path, ck), []time.Duration{}
+			e.h.ServeHTTP(&discard{h: http.Header{}}, req)
 			for range count {
 				w, start := &discard{h: http.Header{}}, time.Now()
 				e.h.ServeHTTP(w, req)
