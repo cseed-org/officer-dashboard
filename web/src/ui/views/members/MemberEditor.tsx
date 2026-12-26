@@ -129,11 +129,17 @@ export function MemberEditor({
                   onInput={(e) =>
                     setDraft({ ...draft, [key]: e.currentTarget.value })
                   }
+                  aria-label={label}
                   aria-invalid={issues[key] ? "true" : "false"}
                   aria-describedby={
-                    issues[key] ? "member-" + key + "-error" : undefined
+                    [key === "major" && "member-major-hint", issues[key] && "member-" + key + "-error"].filter(Boolean).join(" ") || undefined
                   }
                 />
+                {key === "major" && (
+                  <span class="field-hint" id="member-major-hint">
+                    Separate several majors with commas.
+                  </span>
+                )}
                 {issues[key] && (
                   <span id={"member-" + key + "-error"} role="alert">
                     {issues[key]}

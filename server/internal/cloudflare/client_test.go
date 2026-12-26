@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,21 @@ func TestMemberRecordCompareAndWith(t *testing.T) {
 }
 
 // What a trigger that only counts may look like. Everything else is refused, and anything odd.
+func TestMajors(t *testing.T) {
+	for text, want := range map[string][]string{
+		"":            nil,
+		" , ,":        nil,
+		"Informatics": {"Informatics"},
+		"a ,b,, a":    {"a", "b"},
+		"Mathematics, Art, mathematics,ART ,Design":                           {"Mathematics", "Art", "Design"},
+		"HCDE / Design, Health Informatics and Health Information Management": {"HCDE / Design", "Health Informatics and Health Information Management"},
+	} {
+		if got := Majors(text); !slices.Equal(got, want) {
+			t.Errorf("Majors(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestCountsOnly(t *testing.T) {
 	for _, tc := range []struct {
 		text string

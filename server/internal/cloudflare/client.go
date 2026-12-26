@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -189,6 +190,19 @@ type Person struct {
 	Agreement      int     `json:"agreed_to_membership_agreement"`
 	HasBeenOfficer int     `json:"has_been_cseed_officer"`
 }
+
+// Majors reads the stored text of a major, which can hold several: docs/api.md, "Several majors".
+func Majors(text string) []string {
+	var out []string
+	for major := range strings.SplitSeq(text, ",") {
+		major = strings.TrimSpace(major)
+		if major != "" && !slices.ContainsFunc(out, func(m string) bool { return strings.EqualFold(m, major) }) {
+			out = append(out, major)
+		}
+	}
+	return out
+}
+
 type Submission struct {
 	ID         string `json:"submission_id"`
 	PersonID   string `json:"person_id"`

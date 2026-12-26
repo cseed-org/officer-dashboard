@@ -42,7 +42,7 @@ export function memberColumns({ data, showingRemoved, admin, open }: {
       key: "name",
       label: "Name",
       primary: true,
-      width: "26%",
+      width: "24%",
       title: ({ name, member: m }) => [name, m && goesBy(m), m?.pronouns].filter(Boolean).join(" · "),
       // On phones the line under the name stands in for the other columns. Wider, it has only what no column says.
       render: ({ id, name, officer, member: m }) => (
@@ -73,11 +73,11 @@ export function memberColumns({ data, showingRemoved, admin, open }: {
         />
       ),
     },
-    { key: "email", label: "UW email", width: "25%", hideUnder: 620, title: (r) => r.officer?.email || r.member?.uw_email || undefined, render: (r) => r.officer?.email || r.member?.uw_email || <Dash /> },
+    { key: "email", label: "UW email", width: "22%", hideUnder: 620, title: (r) => r.officer?.email || r.member?.uw_email || undefined, render: (r) => r.officer?.email || r.member?.uw_email || <Dash /> },
     ...(showingRemoved
       ? [{ key: "removal", label: "Removed", width: "40%", title: removal, render: removal } satisfies Column<Row>]
       : ([
-          { key: "major", label: "Major", width: "19%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <Dash /> },
+          { key: "major", label: "Major", width: "24%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <Dash /> },
           { key: "year", label: "Grad year", width: "9%", render: (r) => r.member?.grad_year || <Dash /> },
           { key: "campus", label: "Campus", width: "9%", hideUnder: 760, title: (r) => r.member?.campus || undefined, render: (r) => r.member?.campus || <Dash /> },
           { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, render: (r) => (r.member ? fmtDate(r.member.join_date.slice(0, 10)) : <Dash />) },
