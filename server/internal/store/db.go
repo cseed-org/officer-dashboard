@@ -285,9 +285,13 @@ type Q interface {
 
 // Queries is the typed method set, bound to the reader pool or to one write transaction.
 type Queries struct {
-	q     Q
-	cache *queryCache
+	q       Q
+	cache   *queryCache
+	writing bool // in a write that can still be rolled back
 }
+
+// Writing says that what is read here may never be committed, so nothing may be kept of it.
+func (q *Queries) Writing() bool { return q.writing }
 
 // prepared returns the cached statement for query. Preparing can wait for a free
 // connection, so it happens outside the lock.
@@ -371,7 +375,7 @@ func (d *DB) runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) e
 			panic(p)
 		}
 	}()
-	w := &Queries{q: tx}
+	w := &Queries{q: tx, writing: true}
 	err := fn(w)
 	if err == nil && !d.unmigrated {
 		err = w.settleOfficerLinks(ctx)

@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 	"testing"
+	"time"
 )
 
 func TestMemberEmailCacheTracksCorrectionsReplacementsAndRollback(t *testing.T) {
@@ -60,5 +62,62 @@ func TestMemberEmailCacheTracksCorrectionsReplacementsAndRollback(t *testing.T) 
 	outside, err := c.cachedMemberEmails(ctx, e.db.Read())
 	if err != nil || len(outside) != 0 {
 		t.Fatal(outside, err)
+	}
+}
+
+// A write that is rolled back must not leave its list behind: the next write gets the same generation.
+func TestMemberEmailCacheKeepsNothingOfARolledBackWrite(t *testing.T) {
+	t.Parallel()
+	e, ctx := newEnv(t), context.Background()
+	save := func(w *store.Queries, email string) error {
+		return w.SaveMember(ctx, cloudflare.Person{ID: "cache-test", FirstName: "Priya", UWEmail: &email, JoinDate: "2026-01-01"})
+	}
+	undo := errors.New("undo")
+	if err := e.db.Write(ctx, func(w *store.Queries) error {
+		if err := save(w, "undone@uw.example"); err != nil {
+			return err
+		}
+		if inside, err := e.srv.cachedMemberEmails(ctx, w); err != nil || inside["undone@uw.example"] != "cache-test" {
+			t.Errorf("inside the write: %v, %v", inside, err)
+		}
+		return undo
+	}); !errors.Is(err, undo) {
+		t.Fatal(err)
+	}
+	if err := e.db.Write(ctx, func(w *store.Queries) error { return save(w, "kept@uw.example") }); err != nil {
+		t.Fatal(err)
+	}
+	after, err := e.srv.cachedMemberEmails(ctx, e.db.Read())
+	if err != nil || after["kept@uw.example"] != "cache-test" || after["undone@uw.example"] != "" {
+		t.Errorf("after the next write: %v, %v", after, err)
+	}
+}
+
+// Pages that hold every read connection and one that waits for a connection must not wait for each
+// other.
+func TestMemberEmailCacheNeverHoldsUpTheReaders(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	held := make(chan error, 64)
+	for range cap(held) {
+		go func() {
+			held <- e.db.ReadTx(ctx, func(q *store.Queries) error {
+				_, err := e.srv.cachedMemberEmails(ctx, q)
+				return err
+			})
+		}()
+		go func() { _, _ = e.srv.cachedMemberEmails(ctx, e.db.Read()) }()
+		if err := e.db.Write(ctx, func(w *store.Queries) error {
+			return w.SaveMember(ctx, cloudflare.Person{ID: "cache-test", FirstName: "Priya", JoinDate: "2026-01-01"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range cap(held) {
+		if err := <-held; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
