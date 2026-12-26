@@ -27,7 +27,7 @@ A rerun uses the workflow file of its release's tag. For `v1.1.1` and older, che
 | App image `ghcr.io/cseed-org/officer-dashboard:X.Y.Z` | GHCR | `release-publish.yml`, promoting the digest main CI built |
 | Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
 
-The package is the tagged source, without the screenshots and the benchmarks. It holds no binary and no image. What it
+The package is the tagged source, without the screenshots, the benchmarks and the release CLI's lockfile. It holds no binary and no image. What it
 leaves out are the `export-ignore` lines in `.gitattributes`, and nothing else. Packaging fails if
 another image is in it or it passes 15 MB: add an `export-ignore` line. Point people at the Downloads
 section, not at GitHub's own **Source code** links, whose docs can have dead links.
