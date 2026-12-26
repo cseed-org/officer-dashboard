@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mattn/go-sqlite3"
 
 	"officerdashboard/internal/accesssync/accessfake"
 	"officerdashboard/internal/auth"
@@ -42,14 +45,13 @@ type fakeD1 struct {
 	clock func() time.Time
 	// seen is every statement that arrived.
 	seen []string
+	// tally is a table that only counts, so no undo puts it back; dump leaves it out.
+	tally string
 }
 
 func newFakeD1(t *testing.T) *fakeD1 {
 	t.Helper()
-	f := &fakeD1{t: t, clock: time.Now}
-	db := sql.OpenDB(d1Connector{f, "file:" + t.TempDir() + "/d1.db?_foreign_keys=on"})
-	t.Cleanup(func() { db.Close() })
-	db.SetMaxOpenConns(1)
+	f := emptyD1(t)
 	for _, stmt := range []string{
 		`CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT)`,
 		`CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`,
@@ -58,11 +60,18 @@ func newFakeD1(t *testing.T) *fakeD1 {
  ('m-plain','plain@uw.example','Plain','O''Member',NULL,NULL,NULL,NULL,NULL,NULL,'2026-01-03',NULL,NULL,1,0,NULL)`,
 		`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"why?"}','2026-01-02'),('s2','m-priya','{}','2026-02-02'),('s3','m-plain','{}','2026-01-03')`,
 	} {
-		if _, err := db.Exec(stmt); err != nil {
-			t.Fatal(err)
-		}
+		f.exec(stmt)
 	}
-	f.db = db
+	return f
+}
+
+// emptyD1 has no tables yet.
+func emptyD1(t *testing.T) *fakeD1 {
+	t.Helper()
+	f := &fakeD1{t: t, clock: time.Now}
+	f.db = sql.OpenDB(d1Connector{f, "file:" + t.TempDir() + "/d1.db?_foreign_keys=on"})
+	t.Cleanup(func() { f.db.Close() })
+	f.db.SetMaxOpenConns(1)
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -107,7 +116,7 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 				f.exec("ROLLBACK")
 			}
 			w.WriteHeader(400)
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "result": nil, "errors": []any{map[string]any{"code": 7500, "message": err.Error()}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "result": nil, "errors": []any{map[string]any{"code": 7500, "message": d1Message(err)}}})
 			return
 		}
 		results = append(results, map[string]any{"success": true, "results": rows})
@@ -119,6 +128,14 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": results, "errors": []any{}})
+}
+
+// d1Message is how D1 words an error: it says when a rule or a trigger's RAISE stopped a statement.
+func d1Message(err error) string {
+	if e, ok := errors.AsType[sqlite3.Error](err); ok && e.Code == sqlite3.ErrConstraint {
+		return err.Error() + ": SQLITE_CONSTRAINT"
+	}
+	return err.Error()
 }
 
 type errString string
