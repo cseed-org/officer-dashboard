@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -53,6 +54,9 @@ var plainLetters = func() map[rune]string {
 // MatchKey reduces a person's name or an event title to what is compared: case, accents,
 // punctuation and extra spaces do not count.
 func MatchKey(s string) string {
+	if key, ok := plainMatchKey(s); ok {
+		return key
+	}
 	var b strings.Builder
 	space := false
 	for _, r := range Fold(s) {
@@ -83,8 +87,12 @@ type MemberMatch struct{ PersonID, Via string }
 // MemberMatches maps every folded email that is one member's to that member, by the rule in
 // the member_email view. An email two members could claim is nobody's.
 func (q *Queries) MemberMatches(ctx context.Context) (map[string]MemberMatch, error) {
+	return q.memberMatches(ctx, `SELECT email, person_id, via FROM member_email`)
+}
+
+func (q *Queries) memberMatches(ctx context.Context, query string, args ...any) (map[string]MemberMatch, error) {
 	out := map[string]MemberMatch{}
-	err := iter(q.q.QueryContext(ctx, `SELECT email, person_id, via FROM member_email`)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, query, args...)).each(func(rows *sql.Rows) error {
 		var email string
 		var m MemberMatch
 		if err := rows.Scan(&email, &m.PersonID, &m.Via); err != nil {
@@ -96,16 +104,13 @@ func (q *Queries) MemberMatches(ctx context.Context) (map[string]MemberMatch, er
 	return out, err
 }
 
-// memberNames maps the match key of each member's full name to the members who have it, with
-// preferred also under the first name they go by.
-func (q *Queries) memberNames(ctx context.Context, preferred bool) (map[string][]string, error) {
+// memberNames maps the match key of each member's full name to the members who have it, also under
+// the first name they go by.
+func (q *Queries) memberNames(ctx context.Context) (map[string][]string, error) {
 	out := map[string][]string{}
 	err := iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name, coalesce(json_extract(record_json,'$.preferred_name'),'') FROM members_mirror`)).each(func(rows *sql.Rows) error {
 		var id, first, last, called string
 		err := rows.Scan(&id, &first, &last, &called)
-		if !preferred {
-			called = ""
-		}
 		for _, f := range []string{first, called} {
 			if key := MatchKey(f + " " + last); MatchKey(f) != "" && MatchKey(last) != "" && !slices.Contains(out[key], id) {
 				out[key] = append(out[key], id)
@@ -369,8 +374,9 @@ type AttachResult struct {
 	Shared                       []SharedName
 }
 
-// withoutErased is a copy of the list without the people Delete erased, and how many that were.
-func (q *Queries) withoutErased(ctx context.Context, guests []GuestIn) ([]GuestIn, int, error) {
+// incomingGuests is a copy of the list as it is stored, without the people Delete erased, and how
+// many those were. listed are the Luma guest ids in it.
+func (q *Queries) incomingGuests(ctx context.Context, guests []GuestIn) (out []GuestIn, listed map[string]bool, gone int, err error) {
 	var ids []string
 	for _, g := range guests {
 		if g.LumaGuestID != nil {
@@ -378,98 +384,25 @@ func (q *Queries) withoutErased(ctx context.Context, guests []GuestIn) ([]GuestI
 		}
 	}
 	erased, err := q.ErasedGuests(ctx, ids)
-	out := slices.DeleteFunc(slices.Clone(guests), func(g GuestIn) bool { return g.LumaGuestID != nil && erased[strings.TrimSpace(*g.LumaGuestID)] })
-	return out, len(guests) - len(out), err
+	out = slices.DeleteFunc(slices.Clone(guests), func(g GuestIn) bool { return g.LumaGuestID != nil && erased[strings.TrimSpace(*g.LumaGuestID)] })
+	listed = map[string]bool{}
+	for i := range out {
+		in := &out[i]
+		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+		if in.LumaGuestID != nil && strings.TrimSpace(*in.LumaGuestID) == "" {
+			in.LumaGuestID = nil
+		}
+		if in.LumaGuestID != nil {
+			listed[*in.LumaGuestID] = true
+		}
+	}
+	return out, listed, len(guests) - len(out), err
 }
 
 // SharedName is a new attendee with a name several members have, so nobody is asked about them.
 type SharedName struct {
 	GuestName, Email string
 	Members          int
-}
-
-// matcher is what deciding who a guest is needs, read once per call.
-type matcher struct {
-	members map[string]MemberMatch
-	names   map[string][]string
-	asked   map[string]string // who each attendee with an open question may be
-	expired map[string]bool   // members removed more than 30 days ago
-	apart   map[string]bool   // guest rows that aren't a member's because of their address (guests_apart)
-	away    map[string]bool   // emails of members who are removed and can still come back
-	called  map[string][]string
-	batch   *string
-	now     int64
-}
-
-func (q *Queries) newMatcher(ctx context.Context, batch *string, now int64) (*matcher, error) {
-	m := &matcher{asked: map[string]string{}, expired: map[string]bool{}, apart: map[string]bool{}, away: map[string]bool{}, batch: batch, now: now}
-	var err error
-	if m.members, err = q.MemberMatches(ctx); err != nil {
-		return nil, err
-	}
-	if m.names, err = q.memberNames(ctx, false); err != nil {
-		return nil, err
-	}
-	gone, err := q.RemovedMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	listed, err := q.texts(ctx, `SELECT s.person_id FROM member_status s JOIN members_mirror m ON m.person_id = s.person_id`)
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range gone {
-		if slices.Contains(listed, s.PersonID) {
-			continue
-		}
-		m.expired[s.PersonID] = s.State == MemberExpired
-		people, _, err := s.people()
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range people {
-			for _, e := range p.Emails() {
-				m.away[emailKey(e)] = true
-			}
-		}
-	}
-	apart, err := q.texts(ctx, `SELECT guest_row_id FROM guests_apart`)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range apart {
-		m.apart[id] = true
-	}
-	if m.called, err = q.memberNames(ctx, true); err != nil {
-		return nil, err
-	}
-	return m, iter(q.q.QueryContext(ctx, `SELECT attendee_id, candidate_person_id FROM match_reviews WHERE status = 'pending' AND attendee_id IS NOT NULL`)).each(func(rows *sql.Rows) error {
-		var id, person string
-		err := rows.Scan(&id, &person)
-		m.asked[id] = person
-		return err
-	})
-}
-
-// setApart says that a guest isn't this member's, whatever the address says: an address they share
-// with someone who was removed or deleted, and a name that isn't theirs.
-func (m *matcher) setApart(row, email string, name *string, person string) bool {
-	return (m.apart[row] || m.away[emailKey(email)]) && m.somebodyElse(name, person)
-}
-
-// somebodyElse says that a name is there and isn't this member's.
-func (m *matcher) somebodyElse(name *string, person string) bool {
-	return name != nil && MatchKey(*name) != "" && !slices.Contains(m.called[MatchKey(*name)], person)
-}
-
-// named is the one member with this full name, or "" when nobody or more than one has it.
-func (m *matcher) named(name *string) string {
-	if name != nil {
-		if ids := m.names[MatchKey(*name)]; len(ids) == 1 {
-			return ids[0]
-		}
-	}
-	return ""
 }
 
 // guestIndex finds an event's rows by what identifies a guest.
@@ -542,37 +475,33 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	if len(guests) == 0 {
 		return res, nil
 	}
-	m, err := q.newMatcher(ctx, src.BatchID, now)
-	if err != nil {
-		return res, err
-	}
 	stored, err := q.guestRows(ctx, `event_id = ?`, eventID)
 	if err != nil {
 		return res, err
 	}
 	index := &guestIndex{map[string]*guestRow{}, map[string]*guestRow{}, map[string]*guestRow{}}
 	index.load(stored)
-	guests, res.Erased, err = q.withoutErased(ctx, guests)
+	guests, listed, erased, err := q.incomingGuests(ctx, guests)
 	if err != nil {
 		return res, err
 	}
-	listed := map[string]bool{} // the Luma guest ids in this list
-	for i := range guests {
-		in := &guests[i]
-		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
-		if in.LumaGuestID != nil && strings.TrimSpace(*in.LumaGuestID) == "" {
-			in.LumaGuestID = nil
-		}
-		if in.LumaGuestID != nil {
-			listed[*in.LumaGuestID] = true
-		}
+	res.Erased = erased
+	m, err := q.matcherFor(ctx, guests, src.BatchID, now)
+	if err != nil {
+		return res, err
 	}
 	var left []string // attendees who lost this visit
 	var moves moveLog
 	for _, in := range index.takenLast(guests) {
 		owner, owned := m.members[Fold(in.Email)]
-		if owned && m.setApart("", in.Email, in.Name, owner.PersonID) {
-			owner, owned = MemberMatch{}, false
+		if owned {
+			apart, err := m.setApart(ctx, q, "", in.Email, in.Name, owner.PersonID)
+			if err != nil {
+				return res, err
+			}
+			if apart {
+				owner, owned = MemberMatch{}, false
+			}
 		}
 		f, err := q.followGuest(ctx, index, in, owner.PersonID, m.expired)
 		if err != nil {
@@ -629,8 +558,12 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 			res.Updated++
 		}
 
-		if owned && row.MemberID == nil && m.setApart(row.ID, in.Email, row.Name, owner.PersonID) {
-			owned = false
+		if owned && row.MemberID == nil {
+			apart, err := m.setApart(ctx, q, row.ID, in.Email, row.Name, owner.PersonID)
+			if err != nil {
+				return res, err
+			}
+			owned = !apart
 		}
 		was := row.AttendeeID
 		var review *MatchReview
@@ -692,7 +625,7 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 			res.AttendeesNew++
 		}
 		if row.fresh && row.MemberID == nil && row.Name != nil {
-			if n := len(m.names[MatchKey(*row.Name)]); n > 1 {
+			if n := m.names[MatchKey(*row.Name)].n; n > 1 {
 				res.Shared = append(res.Shared, SharedName{*row.Name, row.Email, n})
 			}
 		}
@@ -1022,7 +955,15 @@ func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry)
 		var owners []MemberMatch
 		for _, r := range g.all() {
 			// After 30 days the name on a removed member's row is all that says whose it is.
-			if o, ok := m.members[Fold(r.Email)]; ok && o.PersonID != from && !(m.expired[from] && m.somebodyElse(r.Name, o.PersonID)) {
+			o, ok := m.members[Fold(r.Email)]
+			if ok = ok && o.PersonID != from; ok && m.expired[from] {
+				other, err := q.somebodyElse(ctx, r.Name, o.PersonID)
+				if err != nil {
+					return nil, err
+				}
+				ok = !other
+			}
+			if ok {
 				if emails[o] == nil {
 					owners = append(owners, o)
 				}
@@ -1216,7 +1157,14 @@ func (q *Queries) mergeAttendee(ctx context.Context, m *matcher, a attendee, mem
 		return nil, err
 	}
 	all := len(rows)
-	rows = slices.DeleteFunc(rows, func(g *guestRow) bool { return m.setApart(g.ID, g.Email, g.Name, member.PersonID) })
+	rows = slices.DeleteFunc(rows, func(g *guestRow) bool {
+		apart, e := m.setApart(ctx, q, g.ID, g.Email, g.Name, member.PersonID)
+		err = cmp.Or(err, e)
+		return apart
+	})
+	if err != nil {
+		return nil, err
+	}
 	stays := len(rows) < all
 	if stays && len(rows) == 0 {
 		return nil, nil
