@@ -182,11 +182,12 @@ func (q *Queries) memberMerges(ctx context.Context, where string) ([]MemberMerge
 }
 
 // AnswerMembers are the members that an answer about a guest is about: a question (match_reviews) or
-// the entry of a guest who was merged, and whoever has the guest's address confirmed.
+// the entry of a guest who was merged, and whoever has the guest's address, on their record or confirmed.
 func (q *Queries) AnswerMembers(ctx context.Context, id string) ([]string, error) {
 	return q.texts(ctx, `WITH about AS (SELECT email, candidate_person_id AS member FROM match_reviews WHERE id=?1
 	  UNION ALL SELECT json_extract(before_json,'$.email'), json_extract(after_json,'$.memberId') FROM audit_log WHERE id=?1 AND action='attendee.merged')
-	 SELECT member FROM about WHERE member IS NOT NULL UNION SELECT e.person_id FROM about JOIN member_emails e ON e.email=about.email`, id)
+	 SELECT member FROM about WHERE member IS NOT NULL UNION SELECT e.person_id FROM about JOIN member_emails e ON e.email=about.email
+	 UNION SELECT r.person_id FROM about JOIN (`+recordEmails+`) r ON r.email=about.email`, id)
 }
 
 // StuckMerges counts the merges and undos a person has to look at.

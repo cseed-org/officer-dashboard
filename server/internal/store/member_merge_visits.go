@@ -63,20 +63,23 @@ func (b *mergeBack) visits(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	seen, returned, moved := map[*savedVisit]bool{}, map[string][]string{}, map[string]string{}
+	seen, returned := map[*savedVisit]bool{}, map[string][]string{}
 	for _, g := range rows {
 		was := saved[g.EventID]
-		groups, order, err := b.share(ctx, g, couldBe(g, was, seen), guests, addresses, moved)
+		groups, order, moved, err := b.share(ctx, g, couldBe(g, was, seen), guests, addresses)
 		if err != nil {
 			return err
 		}
 		from := map[visitOwner]*savedVisit{}
 		for _, to := range order {
-			if i := slices.IndexFunc(was, func(v *savedVisit) bool {
-				id := guests[deref(v.AttendeeID)]
-				return deref(v.MemberID) == to.member && (id == to.attendee || id != "" && id == moved[to.attendee])
-			}); i >= 0 {
-				from[to] = was[i]
+			for _, id := range []string{to.attendee, moved[to.attendee]} {
+				i := slices.IndexFunc(was, func(v *savedVisit) bool {
+					return deref(v.MemberID) == to.member && guests[deref(v.AttendeeID)] == id && (id != "" || to.attendee == "")
+				})
+				if i >= 0 {
+					from[to] = was[i]
+					break
+				}
 			}
 		}
 		// Whoever this row was comes last, and keeps it if the kept member has nothing in it.
@@ -108,10 +111,10 @@ func (b *mergeBack) visits(ctx context.Context) error {
 }
 
 // share is which addresses of a row go to whom, but for what stays with the kept member. A guest's
-// visit whose address was changed since goes to the guest of that address, as in an import; moved then
+// visit whose address was changed since goes to the guest of that address, as in an import; moved
 // has the guest it was by the one it goes to.
-func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses map[string]MemberMatch, moved map[string]string) (groups map[visitOwner][]string, order []visitOwner, err error) {
-	groups = map[visitOwner][]string{}
+func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses map[string]MemberMatch) (groups map[visitOwner][]string, order []visitOwner, moved map[string]string, err error) {
+	groups, moved = map[visitOwner][]string{}, map[string]string{}
 	for i, r := range g.all() {
 		address := addresses[Fold(r.Email)].PersonID
 		to, clear := b.whose(could[i], address)
@@ -122,12 +125,12 @@ func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwn
 		if clear && to.attendee != "" {
 			was, err := b.Attendee(ctx, to.attendee)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			if was.Email != r.Email {
 				a, _, err := b.attendeeFor(ctx, r.Email, r.Name, was.FirstSeenAt, b.Now)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				moved[a.ID], to.attendee = was.ID, a.ID
 			}
@@ -146,7 +149,7 @@ func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwn
 		}
 		groups[to] = append(groups[to], r.Email)
 	}
-	return groups, order, nil
+	return groups, order, moved, nil
 }
 
 // closeEntries says in the log that guests are back whom the merge made the member, or have visits

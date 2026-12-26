@@ -51,6 +51,11 @@ func (l *moveLab) officer(id string) {
 	l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,email) VALUES(?1,?1,?1,'officer',0,1,?1||'@desk.example')`, id)
 }
 
+func (l *moveLab) link(user, member string) {
+	l.t.Helper()
+	l.write(func(q *Queries) error { _, err := q.SaveOfficerLink(l.ctx, user, member, nil, 1); return err })
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func (l *moveLab) try() (out MergeLocal, err error) {
@@ -379,6 +384,36 @@ func TestMergeAcceptsWhatD1Made(t *testing.T) {
 		l.want(slot+": the account", []string{"m-new"}, `SELECT person_id FROM officer_member WHERE user_id='u-new'`)
 		l.want(slot+": the merge", []string{"m-kept", "m-new", "m-third"}, `SELECT person_id FROM members_mirror ORDER BY 1`)
 	}
+	// An officer account can also be the third member's through one address and change through another,
+	// that only the two have. With a link to them it is paused, as at a sync.
+	for _, linked := range []bool{false, true} {
+		l := newMoveLab(t)
+		l.officer("u-new")
+		l.exec(`UPDATE users SET school_email='vera@uw.example', personal_email='shared@home.example' WHERE id='u-new'`)
+		l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", "", "", "2026-12-01")
+		if linked {
+			l.link("u-new", "m-new")
+		}
+		l.refused("an account with an address of both")
+		l.move.Made = true
+		l.write(func(q *Queries) error { _, err := q.MoveMerged(l.ctx, l.move); return err })
+		l.want("the shared address", []string{"m-kept"}, `SELECT person_id FROM member_email WHERE email='shared@home.example'`)
+	}
+	// A removed member's saved copy has the shared address: they signed up and left in the meantime.
+	l := newMoveLab(t)
+	l.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('m-gone','removed',1,9,'{"person":{"person_id":"m-gone","first_name":"Ana","last_name":"Reed","personal_email":"shared@home.example"},"submissions":[]}')`)
+	l.move.Made = true
+	l.write(func(q *Queries) error { _, err := q.MoveMerged(l.ctx, l.move); return err })
+	// The merge confirms an address that nobody picked, which no sync would do: that still counts for an
+	// account, whatever else of it D1 decides.
+	l = newMoveLab(t)
+	l.officer("u-new")
+	l.exec(`UPDATE users SET school_email='vera@uw.example', personal_email='shared@home.example', email='vale@cs.example' WHERE id='u-new'`)
+	l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", "vale@cs.example", "", "2026-12-01")
+	l.link("u-new", "m-new")
+	l.move.Kept.PersonalEmail = nil
+	l.move.Made = true
+	l.refused("an account that only the dashboard takes away")
 	for why, with := range map[string]string{
 		"a confirmed address":          `INSERT INTO member_emails VALUES('shared@home.example','m-third',NULL,1)`,
 		"a visit under another member": `INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g','ev-1','shared@home.example','m-third','alias')`,
