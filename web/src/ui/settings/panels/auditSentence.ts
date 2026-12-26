@@ -46,6 +46,8 @@ const SENTENCES: Record<string, Sentence> = {
     return `changed ${whose}`;
   },
   'officer.updated': (a) => `changed ${a.name ? `${a.name}’s` : 'an officer’s'} details`,
+  'officer.made_former': (a) => `made ${a.or('an officer')} a former officer`,
+  'officer.made_again': (a) => `made ${a.or('a former officer')} an officer again`,
   'owner.added': (a) => `made ${a.or('an officer')} a co-owner`,
   'owner.removed': (a) => `removed ${a.or('an officer')} as an owner`,
   'owner.transferred': 'transferred ownership',
@@ -177,6 +179,8 @@ const SENTENCES: Record<string, Sentence> = {
   'member.officer_pair_dismissal_undone': 'took back that an officer and a member are different people',
   'member.officer_linked': 'linked an officer account to a member record',
   'member.officer_unlinked': 'unlinked an officer account from a member record',
+  'member.former_marked': 'marked a member as a former officer',
+  'member.former_cleared': 'took the former officer mark off a member',
   'member.potential_alum_marked': 'marked a member as a potential alum',
   'member.potential_alum_cleared': 'took the potential alum mark off a member',
   'member_email.removed': 'took an email off a member, because it is another member’s',

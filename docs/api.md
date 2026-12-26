@@ -213,6 +213,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PATCH | `/api/members/:id` | `edit_officers` | `MemberUpdateRequest` | `MemberUpdateResponse` |  |
 | POST | `/api/members/:id/delete` | `edit_officers` | `MemberDeleteRequest` | `MemberDeletedResponse` | for a member with an officer account, also `deactivate_accounts` |
 | GET | `/api/members/:id/delete-preview` | `edit_officers` |  | `MemberDeletePreviewResponse` | agents refused |
+| PUT | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
+| DELETE | `/api/members/:id/former-officer` | `edit_officers` |  | `MemberFormerResponse` | browser only |
 | POST | `/api/members/:id/merge` | `edit_officers` | `MemberMergeRequest` | `MemberMergedResponse` | for a member with an officer account, also `deactivate_accounts`; switched off |
 | POST | `/api/members/:id/merge/preview` | `edit_officers` | `MemberMergePreviewRequest` | `MemberMergePreview` | browser only; switched off |
 | GET | `/api/members/:id/merge/undo` | `edit_officers` |  | `MemberMergeUndoPreview` | browser only; switched off |
@@ -220,12 +222,14 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PUT | `/api/members/:id/potential-alum` | `admin` | `MemberAlumRequest` | `MemberAlumResponse` |  |
 | DELETE | `/api/members/:id/potential-alum` | `admin` |  | `MemberAlumResponse` |  |
 | POST | `/api/members/:id/remove` | `edit_officers` | `MemberRemoveRequest` | `MemberRemovedResponse` | for a member with an officer account, also `deactivate_accounts` |
-| POST | `/api/members/:id/restore` | `edit_officers` | `MemberRestoreRequest` | `MemberResponse` | for a member with an officer account, also `deactivate_accounts` |
+| POST | `/api/members/:id/restore` | `edit_officers` | `MemberRestoreRequest` | `MemberRestoredResponse` | for a member with an officer account, also `deactivate_accounts` |
 | GET | `/api/members/export` | `edit_officers` | query `MembersExportQuery` | csv |  |
 | GET | `/api/officers` | officer |  | `OfficersResponse` |  |
 | GET | `/api/officers/:id` | officer |  | `OfficerResponse` |  |
 | PATCH | `/api/officers/:id` | `edit_officers` | `OfficerUpdateRequest` | `OfficerResponse` | an owner target needs an owner |
 | GET | `/api/officers/:id/activity` | officer |  | `OfficerActivityResponse` |  |
+| POST | `/api/officers/:id/make-former` | `edit_officers` | `OfficerMakeFormerRequest` | `OfficerResponse` | also `deactivate_accounts`; an owner target needs an owner; browser only |
+| POST | `/api/officers/:id/make-officer` | `edit_officers` | `OfficerMakeAgainRequest` | `OfficerResponse` | also `deactivate_accounts`; browser only |
 | POST | `/api/org-setup/complete` | `manage_connections` |  | `OrgSetupCompleteResponse` |  |
 | GET | `/api/org-setup/progress` | `manage_connections` |  | `OrgSetupProgress` |  |
 | PUT | `/api/org-setup/progress` | `manage_connections` | `OrgSetupProgressPut` | `OrgSetupProgress` | `done` needs an owner |
@@ -593,11 +597,61 @@ to `/login`. When the session cannot be deleted, the answer is a 500 and the coo
   holds. `subteamLocked` says whether they may change them.
 - `startTerm` is filled in on the first save. Only `edit_officers` changes it, with
   `PATCH /api/officers/:id`.
-- `GET /api/officers` lists active officers; `edit_officers` also sees deactivated accounts and `phone`,
+- `GET /api/officers` lists active officers; `edit_officers` also sees accounts that are off and `phone`,
   which is redacted from the audit log. Every officer sees the school and personal email of people with a
   profile. Birthday (month and day) is visible to every officer.
 - `GET /api/officers/:id/activity` returns `stats` (`eventsHosted`, `openDesign`, `openPurchases`) and up to
   8 recent `items`. Drafts are never included. A former officer is a 404 for officers.
+
+### Former officers
+
+An officer always has a team, so taking the last one away makes them a **former officer**. That is a status of
+its own, not only an account that is off: `Officer.former` says since when, who did it and which of the teams
+they had still exist (for `edit_officers`, in the browser). An account that is only deactivated keeps its teams
+and has no `former`.
+
+- `POST /api/officers/:id/make-former {subteamIds, active, isOwner}` takes the person off every team, on an unfinished
+  invite too, and turns the account off as deactivating does: sessions, agents, service tokens and ownership
+  end. The body is what the caller saw; 409 when any of it changed since. It works without a
+  profile and on an account that is already off. Nobody can do it to themselves, and the last owner is refused
+  (409 both).
+- `POST /api/officers/:id/make-officer {subteamIds}` turns the account on with the teams chosen now. The caller
+  must hold the permissions of each (403), and the person needs a school email and a confirmed
+  sign-in email (400) that is nobody else's (409). Ownership, agents and tokens don't come back.
+- Both need `edit_officers` and `deactivate_accounts`, and an owner for an owner's account. Agents are refused.
+- **Nothing else brings them back.** For a former officer, `active: true` on `/api/admin/users`, a change of
+  teams on `/api/officers` or `/api/invites`, and a new invite are 409. The Undo of a member's removal
+  from before leaves the account off and doesn't make them an owner again, also once they are an officer again;
+  the member and their attendance do come back. The account's `state` is then `left_off`, `access.message` says
+  so, and Undo answers its name in `accountsLeftOff`.
+- **Recovery by the person who runs the server is the exception.** When no owner is left, the
+  [bootstrap owner](roles-and-permissions.md#dashboard-ownership-and-recovery) comes back as an owner even if
+  they were made a former officer. They have no team then: give them one on the Officers page.
+- Who is a former officer is for `edit_officers`: `GET /api/admin/users` leaves `former` out for others, and the
+  409 above only says that the account can't be turned on there. An invite and a removed member say only that
+  the account is off.
+- Design requests, purchases and event history stay theirs; nothing is reassigned. No Discord message is sent
+  about the teams. Calendar invitations through a team, the person or everyone stop. One typed in as an email
+  address stays: remove it from the meeting by hand.
+- Deleting a team still moves its people to another team, and makes nobody a former officer.
+
+**The mark on a member.** `PUT` and `DELETE /api/members/:id/former-officer` set and clear
+`has_been_cseed_officer` on the member's record in Cloudflare D1. It is about the past: no account goes on or
+off, and turning an account off doesn't set it.
+
+- Both need `edit_officers`, in the browser. They are refused (409) for a member with an officer account that is
+  on, for one who is removed, and while a removal, a merge or an undo of either isn't confirmed.
+- D1 changes only if it still has the registration and the value the directory shows. The record is then read
+  back, and the directory takes what D1 has. If that isn't what was asked, the answer is 409. When D1 refuses,
+  or nobody knows whether it did it, the answer is 502.
+
+**The list.** `formerPeople` in `GET /api/officers`, for `edit_officers` in the browser, has one line per person:
+every account that is off, and every marked member. Accounts and members are put together by the
+[rule for which member an officer is](#officers-and-their-member-records), and an account it can't place keeps its own line. Someone with an account
+that is on is a current officer and isn't listed; neither is a removed member. `reason` says why the line is
+there: `former`, `account_off` or `marked`. While an account is on, every member it
+names counts as a current officer, here and for the mark: by its link, or by an address in any field of their
+record, also when several records have that address and the rule gives the account to one of them or to none.
 
 ### Sign-in emails
 
@@ -758,9 +812,9 @@ Remove, Undo and Delete need `edit_officers`. When the member has a linked offic
 `deactivate_accounts`, and an owner's account needs an owner; the last owner can't be removed. A linked
 account is an active one that shares an email with this record and with no other member's, so removing a
 duplicate record never locks anyone out. `accounts` names each account with one of their emails: `on`
-(Remove and Delete turn it off), `shared` (stays on, because another member record has the same email) or
-`off` (this removal turned it off). `access` says whether the account has Cloudflare access that the
-dashboard can end. Nobody can remove or delete the record their own account belongs to.
+(Remove and Delete turn it off), `shared` (stays on, because another member record has the same email), `off` (this removal turned it off) or
+`left_off` (it did, and Undo [leaves it off](#former-officers); `off` for someone without `edit_officers`).
+`access` says whether the account has Cloudflare access that the dashboard can end. Nobody can remove or delete the record their own account belongs to.
 
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |

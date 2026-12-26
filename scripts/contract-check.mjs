@@ -863,6 +863,22 @@ const activity = await call('officerActivity', { who: officer, params: { id: 'us
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
+// A former officer: off every team with the account off, until "Make officer again" gives them a team.
+const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true, isOwner: false };
+await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
+await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
+const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
+must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
+must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
+const formerList = (await call('officersList', { who: directorA })).json.formerPeople;
+must(formerList.some((p) => p.reason === 'former' && p.accounts.join() === 'user-marcus'), 'the list says why somebody is a former officer', formerList);
+must((await call('officersList', { who: officer })).json.formerPeople === undefined, 'officers do not get the former officers');
+await call('adminUserUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { active: true }, expect: 409 });
+await call('officerMakeAgain', { who: officer, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 403 });
+await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: [] }, expect: 400 });
+const madeAgain = (await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'] } })).json.officer;
+must(madeAgain.active && madeAgain.subteams.length === 2 && madeAgain.former === undefined, 'an officer again', madeAgain);
+await call('officerMakeAgain', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events'] }, expect: 409 });
 await call('profileGet', { who: officer });
 await call('profilePut', { who: officer, body: { phone: '+1 206 555 0199', birthday: '04-21', pronouns: 'she/her' } });
 await call('profilePut', { who: officer, body: { phone: '1', birthday: '2004-04-21' }, expect: 400 });
@@ -985,6 +1001,10 @@ for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['membe
 for (const [name, body] of [['memberMergePreview', {extraId:'contract-other',take:[]}], ['memberMerge', {extraId:'contract-other',take:['major'],fingerprint:'none'}], ['memberMergeUndoPreview'], ['memberMergeUndo', {fingerprint:'none'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:409});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
+}
+for (const name of ['memberFormerMark', 'memberFormerClear']) {
+  await call(name,{who:syncOwner,params:{id:member.person_id},expect:503});
+  await call(name,{who:officer,params:{id:member.person_id},expect:403});
 }
 await call('memberAlumMark',{who:officer,params:{id:member.person_id},body:{},expect:403});
 const alumMark = await call('memberAlumMark',{who:syncOwner,params:{id:member.person_id},body:{note:'Mentor next year'}});
@@ -1186,7 +1206,7 @@ const exceptions = {
   // Called here for the error only.
   errorOnly: {
     memberMergePreview: MERGING, memberMerge: MERGING, memberMergeUndoPreview: MERGING, memberMergeUndo: MERGING,
-    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1,
+    memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1, memberFormerMark: D1, memberFormerClear: D1,
     accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
     eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',
