@@ -54,6 +54,8 @@ export const NOTES = {
   memberRemove: 'for a member with an officer account, also `deactivate_accounts`',
   memberRestore: 'for a member with an officer account, also `deactivate_accounts`',
   mergeUndo: 'agents refused',
+  officerMakeAgain: 'also `deactivate_accounts`; browser only',
+  officerMakeFormer: 'also `deactivate_accounts`; an owner target needs an owner; browser only',
   officerUpdate: 'an owner target needs an owner',
   orgCalendars: 'a `calendar:read` or `calendar:write` token also works',
   orgEventCreate: 'a `calendar:write` token also works',

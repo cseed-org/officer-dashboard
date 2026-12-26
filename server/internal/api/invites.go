@@ -150,6 +150,21 @@ func (c *Ctx) invitesList() error {
 	return nil
 }
 
+// hasAccount refuses an invite for someone who has an account, and says what to do instead. Whether
+// an account that is off is a former officer's is only for Edit officers.
+func (c *Ctx) hasAccount(ctx context.Context, q *store.Queries, owner *store.User) error {
+	if owner.Active {
+		return conflict(fmt.Sprintf("That Discord account already belongs to %s. They can sign in now.", owner.Name))
+	}
+	if _, err := c.canIn(q, auth.EditOfficers); err != nil || c.Agent != "" {
+		return conflict(fmt.Sprintf("That Discord account belongs to %s, whose account is off. Ask someone with Edit officers to bring them back instead of inviting.", owner.Name))
+	}
+	if err := notFormer(ctx, q, owner); err != nil {
+		return err
+	}
+	return conflict(fmt.Sprintf("That Discord account belongs to %s, who is deactivated. Reactivate them on the Officers page instead of inviting.", owner.Name))
+}
+
 // inviteCreate records an invite and delivers it by Discord DM, copy link, or both.
 // A Discord ID that already belongs to an account is refused (reactivate them instead);
 // a Discord ID with a pending invite is re-invited: new token, details and expiry.
@@ -189,10 +204,7 @@ func (c *Ctx) inviteCreate() error {
 			return err
 		}
 		if owner, err := q.UserByDiscordID(ctx, i.DiscordID); err == nil {
-			if owner.Active {
-				return conflict(fmt.Sprintf("That Discord account already belongs to %s. They can sign in now.", owner.Name))
-			}
-			return conflict(fmt.Sprintf("That Discord account belongs to %s, who is deactivated. Reactivate them on the Officers page instead of inviting.", owner.Name))
+			return c.hasAccount(ctx, q, owner)
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
@@ -413,7 +425,9 @@ func (c *Ctx) inviteUpdate() error {
 				return err
 			}
 			if before.UserID != nil {
-
+				if err := notFormer(ctx, q, &store.User{ID: *before.UserID, Name: before.Name}); err != nil {
+					return err
+				}
 				// The edit also moves a saved profile (below), whose teams may differ from this
 				// invite's: check the additions against those too.
 				if p, err := q.ProfileByUser(ctx, *before.UserID); err == nil {

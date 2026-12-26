@@ -8,6 +8,7 @@ import { teamAssignmentReason } from '../../../lib/teamPermissions';
 import type { Ask } from '../../components/ask';
 import { SaveNote } from '../../components/FormNote';
 import { TeamPicker } from '../../components/TeamPicker';
+import { MakeAgainSection, MakeFormerButton, type Activity } from './FormerOfficer';
 import type { OfficerEdit } from './useOfficerEdit';
 
 /** What this person may change on the officer's Manage tab. */
@@ -17,36 +18,47 @@ export function manageRights(o: Officer, me: CurrentUser) {
   const canEditTeam = can(me, 'edit_officers') && !ownerLocked;
   const canDeactivate = can(me, 'deactivate_accounts') && !ownerLocked;
   const hasManage = canEditTeam || (canDeactivate && !self) || (me.isOwner && !self && o.active);
-  return { self, ownerLocked, canEditTeam, canDeactivate, hasManage };
+  const canMakeFormer = canEditTeam && canDeactivate && !self && !o.former;
+  return { self, ownerLocked, canEditTeam, canDeactivate, canMakeFormer, hasManage };
 }
 
-export function OfficerManage({ officer: o, me, subteams, edit, syncOn, ask, onChanged, children }: {
+export function OfficerManage({ officer: o, me, subteams, edit, activity, syncOn, ask, onChanged, children }: {
   officer: Officer;
   me: CurrentUser;
   subteams: Team[];
   edit: OfficerEdit;
+  activity: Activity;
   syncOn: boolean;
   ask: Ask;
   onChanged: () => void;
   /** What is wrong with their sign-in. */
   children: ComponentChildren;
 }) {
-  const { self, canEditTeam, canDeactivate } = manageRights(o, me);
+  const { self, canEditTeam, canDeactivate, canMakeFormer } = manageRights(o, me);
   return (
     <div class="officer-manage" data-officer-manage>
       {children}
-      {canEditTeam && o.profileComplete && <TeamsSection officer={o} me={me} subteams={subteams} edit={edit} />}
+      {canEditTeam && o.former && <MakeAgainSection officer={o} former={o.former} me={me} subteams={subteams} edit={edit} ask={ask} onChanged={onChanged} allowed={canDeactivate} />}
+      {canEditTeam && o.profileComplete && <TeamsSection officer={o} me={me} subteams={subteams} edit={edit} activity={activity} ask={ask} onChanged={onChanged} />}
       {canEditTeam && <SignInSection officer={o} me={me} edit={edit} syncOn={syncOn} />}
-      {canDeactivate && !self && <AccessSection officer={o} ask={ask} onChanged={onChanged} />}
+      {canDeactivate && !self && !o.former && <AccessSection officer={o} edit={edit} activity={activity} ask={ask} onChanged={onChanged} canMakeFormer={canMakeFormer} />}
       {me.isOwner && !self && o.active && <OwnerSection officer={o} ask={ask} onChanged={onChanged} />}
     </div>
   );
 }
 
-function TeamsSection({ officer: o, me, subteams, edit: { typed: { team, title, term }, type, busy, note, roleChanged, saveTeam } }: { officer: Officer; me: CurrentUser; subteams: Team[]; edit: OfficerEdit }) {
+function TeamsSection({ officer: o, me, subteams, activity, ask, onChanged, edit }: { officer: Officer; me: CurrentUser; subteams: Team[]; edit: OfficerEdit; activity: Activity; ask: Ask; onChanged: () => void }) {
+  const { typed: { team, title, term }, type, busy, note, roleChanged, saveTeam } = edit;
+  // Without their last team they are a former officer, which is asked first.
+  const leaving = team.length === 0 && o.subteams.length > 0;
+  const { self, canDeactivate, canMakeFormer } = manageRights(o, me);
+  const offer = leaving && canMakeFormer;
+  const noTeam = leaving && !self && !canDeactivate
+    ? 'Choose at least one team. Making someone a former officer also needs the “Deactivate accounts” permission.'
+    : 'Choose at least one team';
   return (
     <section class="fields" data-officer-edit>
-      <h3>Teams, title and start term</h3>
+      <h3>{o.former ? 'Title and start term' : 'Teams, title and start term'}</h3>
       <div class="fields-2">
         <div class="field">
           <label class="field-label" for="pd-title">
@@ -62,11 +74,13 @@ function TeamsSection({ officer: o, me, subteams, edit: { typed: { team, title, 
           <p class="field-hint">Set automatically at first sign-in. Changing it requires the “Edit officers” permission.</p>
         </div>
       </div>
-      <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length ? undefined : 'Choose at least one team'} />
+      {!o.former && <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={(team) => type({ team })} error={team.length || offer ? undefined : noTeam} hint={offer ? 'Without a team they become a former officer. Tick a team to keep them.' : undefined} />}
       <div class="action-row">
-        <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || !roleChanged}>
-          Save changes
-        </button>
+        {offer ? <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} activity={activity} edit={edit} /> : (
+          <button class="btn btn--primary" onClick={saveTeam} disabled={busy || (!o.former && team.length === 0) || !roleChanged}>
+            Save changes
+          </button>
+        )}
         <SaveNote note={note} />
       </div>
     </section>
@@ -81,7 +95,7 @@ function SignInSection({ officer: o, me, syncOn, edit }: { officer: Officer; me:
     <section class="fields" data-access-email>
       <h3>Sign-in</h3>
       <p class="small" data-drawer-sign-in-uses={o.signInUses ?? ''}>
-        {signInUsesText(o.signInUses)}
+        {signInUsesText(o.signInUses, o.active)}
         {o.accessEmail ? <> (<span class="mono">{o.accessEmail}</span>)</> : null}.
       </p>
       {o.access && o.access.state !== 'sync_off' && (
@@ -166,7 +180,7 @@ function SignInSection({ officer: o, me, syncOn, edit }: { officer: Officer; me:
   );
 }
 
-function AccessSection({ officer: o, ask, onChanged }: { officer: Officer; ask: Ask; onChanged: () => void }) {
+function AccessSection({ officer: o, edit, activity, ask, onChanged, canMakeFormer }: { officer: Officer; edit: OfficerEdit; activity: Activity; ask: Ask; onChanged: () => void; canMakeFormer: boolean }) {
   return (
     <section class="fields" data-access>
       <h3>Workspace access</h3>
@@ -191,7 +205,9 @@ function AccessSection({ officer: o, ask, onChanged }: { officer: Officer; ask: 
         >
           {o.active ? 'Deactivate officer' : 'Reactivate officer'}
         </button>
+        {canMakeFormer && <MakeFormerButton officer={o} ask={ask} onChanged={onChanged} activity={activity} edit={edit} />}
       </div>
+      {canMakeFormer && <p class="field-hint">Deactivating keeps their teams. A former officer has none, and needs one to come back.</p>}
     </section>
   );
 }
