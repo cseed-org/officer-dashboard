@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,14 +63,18 @@ func (b *mergeBack) visits(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	seen, returned := map[*savedVisit]bool{}, map[string][]string{}
+	seen, returned, moved := map[*savedVisit]bool{}, map[string][]string{}, map[string]string{}
 	for _, g := range rows {
 		was := saved[g.EventID]
-		groups, order := b.share(g, couldBe(g, was, seen), guests, addresses)
+		groups, order, err := b.share(ctx, g, couldBe(g, was, seen), guests, addresses, moved)
+		if err != nil {
+			return err
+		}
 		from := map[visitOwner]*savedVisit{}
 		for _, to := range order {
 			if i := slices.IndexFunc(was, func(v *savedVisit) bool {
-				return deref(v.MemberID) == to.member && guests[deref(v.AttendeeID)] == to.attendee
+				id := guests[deref(v.AttendeeID)]
+				return deref(v.MemberID) == to.member && (id == to.attendee || id != "" && id == moved[to.attendee])
 			}); i >= 0 {
 				from[to] = was[i]
 			}
@@ -80,7 +85,8 @@ func (b *mergeBack) visits(ctx context.Context) error {
 		})
 		for _, to := range order {
 			if to.attendee != "" {
-				returned[to.attendee] = append(returned[to.attendee], g.EventID)
+				id := cmp.Or(moved[to.attendee], to.attendee)
+				returned[id] = append(returned[id], g.EventID)
 			}
 			if err := b.giveBack(ctx, g, groups[to], to, from[to], addresses); err != nil {
 				return err
@@ -95,14 +101,16 @@ func (b *mergeBack) visits(ctx context.Context) error {
 			}
 		}
 	}
-	if err := b.closeEntries(ctx, guests, returned); err != nil {
+	if err := b.dropUnseenAttendees(ctx, slices.Collect(maps.Values(guests))); err != nil {
 		return err
 	}
-	return b.dropUnseenAttendees(ctx, slices.Collect(maps.Values(guests)))
+	return b.closeEntries(ctx, guests, returned)
 }
 
-// share is which addresses of a row go to whom, but for what stays with the kept member.
-func (b *mergeBack) share(g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses map[string]MemberMatch) (groups map[visitOwner][]string, order []visitOwner) {
+// share is which addresses of a row go to whom, but for what stays with the kept member. A guest's
+// visit whose address was changed since goes to the guest of that address, as in an import; moved then
+// has the guest it was by the one it goes to.
+func (b *mergeBack) share(ctx context.Context, g *guestRow, could []map[visitOwner]bool, guests map[string]string, addresses map[string]MemberMatch, moved map[string]string) (groups map[visitOwner][]string, order []visitOwner, err error) {
 	groups = map[visitOwner][]string{}
 	for i, r := range g.all() {
 		address := addresses[Fold(r.Email)].PersonID
@@ -110,6 +118,19 @@ func (b *mergeBack) share(g *guestRow, could []map[visitOwner]bool, guests map[s
 		if to.attendee != "" {
 			to.attendee = guests[to.attendee]
 			clear = to.attendee != ""
+		}
+		if clear && to.attendee != "" {
+			was, err := b.Attendee(ctx, to.attendee)
+			if err != nil {
+				return nil, nil, err
+			}
+			if was.Email != r.Email {
+				a, _, err := b.attendeeFor(ctx, r.Email, r.Name, was.FirstSeenAt, b.Now)
+				if err != nil {
+					return nil, nil, err
+				}
+				moved[a.ID], to.attendee = was.ID, a.ID
+			}
 		}
 		if !clear {
 			// The next sync would give it to whoever has the address.
@@ -125,16 +146,28 @@ func (b *mergeBack) share(g *guestRow, could []map[visitOwner]bool, guests map[s
 		}
 		groups[to] = append(groups[to], r.Email)
 	}
-	return groups, order
+	return groups, order, nil
 }
 
-// closeEntries says in the log that guests have visits back that the merge made the member's, as
-// UndoMerge does, so that the member's profile doesn't offer it a second time.
+// closeEntries says in the log that guests are back whom the merge made the member, or have visits
+// back, as UndoMerge does, so that the member's profile doesn't offer it a second time.
 func (b *mergeBack) closeEntries(ctx context.Context, guests map[string]string, returned map[string][]string) error {
+	s, _, err := b.Moved.Section("attendees")
+	if err != nil {
+		return err
+	}
 	for _, was := range slices.Sorted(maps.Keys(guests)) {
-		events := returned[guests[was]]
+		events := append([]string{}, returned[guests[was]]...)
 		if len(events) == 0 {
-			continue
+			// One who only hosts an event has no visit.
+			if isNull(s.Original[was]) || !isNull(s.Intended[was]) {
+				continue
+			}
+			if _, err := b.Attendee(ctx, guests[was]); errors.Is(err, ErrNotFound) {
+				continue
+			} else if err != nil {
+				return err
+			}
 		}
 		entries, err := b.texts(ctx, `SELECT a.id FROM audit_log a WHERE a.entity_type='attendee' AND a.entity_id=?1 AND a.action='attendee.merged' AND json_extract(a.after_json,'$.memberId')=?2
 		 AND NOT EXISTS (SELECT 1 FROM audit_log u WHERE u.entity_type='attendee' AND u.entity_id=?1 AND u.action='attendee.unmerged' AND json_extract(u.before_json,'$.mergeId')=a.id)
