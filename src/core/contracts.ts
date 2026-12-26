@@ -2133,8 +2133,8 @@ export type MergeStay = z.infer<typeof MergeStay>;
 export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,addresses:z.array(z.string()),stays:z.array(MergeStay),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable()}).nullable(),fingerprint:z.string()});
 export type MemberMergeUndoPreview = z.infer<typeof MemberMergeUndoPreview>;
 export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
-/** Something in the way of an unsettled merge. `name` is the email, the table, the officer or, for `other`, the reason saved at the last look, `person` the other member. */
-export const MergeThing = z.object({kind:z.enum(['address','visit','officer','alum','table','record','structure','other']),name:z.string(),person:MergePerson.nullable()});
+/** What keeps an unsettled merge from going on and from going back. `name` is the email, the officer or, for `other`, the reason saved at the last look, because nothing is in the way that can be named; `person` the other member. */
+export const MergeThing = z.object({kind:z.enum(['address','visit','officer','alum','structure','other']),name:z.string(),person:MergePerson.nullable()});
 export type MergeThing = z.infer<typeof MergeThing>;
 /** GET /api/members/:id/merge/found: what Cloudflare holds now of a merge or undo that isn't finished, for either of the two. `answer`: only with `read` is there anything else. `stands`: where Cloudflare is; `unknown` when it is nowhere for certain. `tryAgainAt`: what was sent last may still run until then. Works while merging is switched off. */
 export const MemberMergeFound = z.object({kind:z.enum(['merge','undo']),kept:MergePerson,extra:MergePerson,at:IsoDateTime,by:z.string().nullable(),answer:z.enum(['read','unreadable','silent','not_connected']),stands:z.enum(['start','step','end','unknown']).nullable(),tryAgainAt:IsoDateTime.nullable(),inTheWay:z.array(MergeThing),needs:MergeNeeds});

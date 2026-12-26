@@ -42,15 +42,16 @@ func (s *Service) Found(ctx context.Context, m store.MemberMerge) (MergeFound, e
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
 	now, err := s.Client.ReadMerge(d1ctx, m.KeptID, m.ExtraID)
-	if errors.Is(err, cloudflare.ErrUnreadable) {
-		return MergeFound{Answer: "unreadable"}, nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, cloudflare.ErrUnreadable) {
 		return MergeFound{Answer: "silent"}, nil
 	}
 	out.Answer, out.End = "read", len(plan.States)-1
-	if m.ExpiresAt != nil {
-		out.Wait = max(0, time.Duration(*m.ExpiresAt-now.Clock)*time.Second+mergeMargin)
+	if m.ExpiresAt == nil { // never sent: drive drops it, whatever D1 holds
+		return out, nil
+	} else if err != nil {
+		return MergeFound{Answer: "unreadable"}, nil
 	}
+	out.Wait = max(0, time.Duration(*m.ExpiresAt-now.Clock)*time.Second+mergeMargin)
 	if out.Step, err = plan.At(now); err != nil {
 		return MergeFound{Answer: "unreadable"}, nil
 	}
@@ -59,7 +60,7 @@ func (s *Service) Found(ctx context.Context, m store.MemberMerge) (MergeFound, e
 	case out.End:
 		out.InTheWay, err = s.localInTheWay(ctx, m, now)
 	default:
-		if out.InTheWay, err = s.d1InTheWay(d1ctx, plan, now); err != nil {
+		if out.InTheWay, err = s.d1InTheWay(d1ctx, plan, now, out.Step); err != nil {
 			return MergeFound{Answer: "silent"}, nil
 		}
 		if len(out.InTheWay) == 0 && m.Problem != nil {
@@ -85,7 +86,7 @@ func (s *Service) localInTheWay(ctx context.Context, m store.MemberMerge, now cl
 		return affects.Things, nil
 	}
 	if errors.Is(err, store.ErrMergeEdited) {
-		return []store.MergeThing{{Kind: "alum", PersonID: m.KeptID}}, nil
+		return []store.MergeThing{{Kind: "alum"}}, nil
 	}
 	if err != nil && m.Problem != nil {
 		return []store.MergeThing{{Kind: "other", Key: *m.Problem}}, nil
@@ -93,38 +94,24 @@ func (s *Service) localInTheWay(ctx context.Context, m store.MemberMerge, now cl
 	return nil, err
 }
 
-// d1InTheWay is what a guard of the plan finds in D1 when it stands between two steps.
-func (s *Service) d1InTheWay(ctx context.Context, plan cloudflare.MergePlan, now cloudflare.MergeView) ([]store.MergeThing, error) {
-	out := []store.MergeThing{}
+// d1InTheWay is what stops a plan between two steps from going on and from going back: another
+// structure, or somebody new with one of their UW addresses, when the way back gives one too. A row or
+// a record that points at the extra member stops only one of the two.
+func (s *Service) d1InTheWay(ctx context.Context, plan cloudflare.MergePlan, now cloudflare.MergeView, at int) ([]store.MergeThing, error) {
 	if now.Structure != plan.Structure {
-		out = append(out, store.MergeThing{Kind: "structure"})
+		return []store.MergeThing{{Kind: "structure"}}, nil
+	}
+	if !plan.BackGivesAddress(at) {
+		return nil, nil
 	}
 	held, err := s.held(ctx, plan)
-	if err != nil {
-		return nil, err
-	}
+	out := []store.MergeThing{}
 	for _, h := range held {
 		i := slices.IndexFunc(plan.Held, func(o cloudflare.HeldAddress) bool { return o.Address == h.Address })
 		for _, id := range h.By {
 			if i < 0 || !slices.Contains(plan.Held[i].By, id) {
 				out = append(out, store.MergeThing{Kind: "address", Key: h.Address, PersonID: id})
 			}
-		}
-	}
-	if now.Extra == nil {
-		return out, nil
-	}
-	linked, err := s.Client.ReadLinked(ctx, plan.ExtraID, plan.Linked)
-	if err != nil {
-		return nil, err
-	}
-	for _, l := range linked {
-		out = append(out, store.MergeThing{Kind: "table", Key: l.Table})
-	}
-	_, others, err := s.Client.PointingAt(ctx, plan.ExtraID, plan.Self)
-	for _, p := range others {
-		if p.ID != plan.KeptID {
-			out = append(out, store.MergeThing{Kind: "record", PersonID: p.ID})
 		}
 	}
 	return out, err

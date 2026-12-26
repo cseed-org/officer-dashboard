@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/mail"
 	"slices"
 	"strings"
 
@@ -33,8 +34,7 @@ type mergeFoundDTO struct {
 	Needs      *string         `json:"needs"`
 }
 
-// mergeThingDTO is a store.MergeThing. Name is the address, the table, the officer or, for other, the
-// saved reason.
+// mergeThingDTO is a store.MergeThing. Name is the address, the officer or, for other, the saved reason.
 type mergeThingDTO struct {
 	Kind   string          `json:"kind"`
 	Name   string          `json:"name"`
@@ -266,7 +266,7 @@ func wayBack(r *cfsync.MergeRefused) (string, error) {
 		} else {
 			parts = append(parts, fmt.Sprintf("%s “%s”", m.name, value))
 		}
-		if !editorTakes(m.column, value) {
+		if was[m.column] != nil && !editorTakes(m.column, value) {
 			where = " in the membership database, because the dashboard's own form doesn't take that value"
 		}
 	}
@@ -281,11 +281,14 @@ func wayBack(r *cfsync.MergeRefused) (string, error) {
 	return out + " If this is still the same person, put that back" + where + ", undo the merge, and then edit it again.", nil
 }
 
-// editorTakes: the edit form (memberUpdate) can put this value back.
+// editorTakes: the edit form (memberUpdate) can put this value back. It writes NULL for an empty text.
 func editorTakes(column, value string) bool {
-	if value != strings.TrimSpace(value) {
+	if value == "" || value != strings.TrimSpace(value) {
+		return false
+	}
+	if a, err := mail.ParseAddress(value); strings.HasSuffix(column, "email") && (err != nil || a.Address != value) {
 		return false
 	}
 	domain := map[string]string{"uw_email": "@uw.edu", "cs_email": "@cs.washington.edu"}[column]
-	return value == "" || strings.HasSuffix(strings.ToLower(value), domain)
+	return strings.HasSuffix(strings.ToLower(value), domain)
 }

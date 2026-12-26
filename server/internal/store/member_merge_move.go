@@ -29,9 +29,9 @@ func (e *MergeAffects) Unwrap() error { return ErrMergeAffects }
 
 // MergeThing is something in the way of a merge or its undo.
 type MergeThing struct {
-	// Kind is address, visit, officer, alum, table, record or structure.
+	// Kind is address, visit, officer, alum, structure or other.
 	Kind string
-	// Key is the address (of the visit), the officer account's ID or the table.
+	// Key is the address (of the visit), the officer account's ID or, for other, the saved reason.
 	Key string
 	// PersonID is the other member it is about, "" when there is none for certain.
 	PersonID string

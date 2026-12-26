@@ -517,7 +517,7 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		case unsent:
 			return s.settle(ctx, m, now, actor, false, false)
 		default:
-			return s.stuck(ctx, m, actor, "D1 holds more of these two members than can be read, or something else than members")
+			return s.stuck(ctx, m, actor, "Cloudflare holds more about these two than the dashboard can read, or something that isn't a member")
 		}
 		// An attempt from before, which nobody answered, may still run.
 		if !begin && try == 0 && m.ExpiresAt != nil && now.Clock < *m.ExpiresAt+int64(mergeMargin/time.Second) {
@@ -525,7 +525,7 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		}
 		at, err := plan.At(now)
 		if err != nil && !unsent {
-			return s.stuck(ctx, m, actor, "D1 holds rows that can't be read")
+			return s.stuck(ctx, m, actor, "Cloudflare holds rows that the dashboard can't read")
 		}
 		startable := begin && err == nil && at == 0 && now.Structure == plan.Structure
 		switch {
@@ -534,16 +534,16 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		case at == end:
 			return s.settle(ctx, m, now, actor, true, false)
 		case at < 0:
-			return s.stuck(ctx, m, actor, "D1 doesn't hold what any step of it leaves behind, or not for certain: a record or a form was changed, is gone, or may be another one under the same ID")
+			return s.stuck(ctx, m, actor, "a record or a form was changed in Cloudflare or is gone, or it can't be told whose it is")
 		case now.Structure != plan.Structure:
-			return s.stuck(ctx, m, actor, "the structure of the membership database changed half way")
+			return s.stuck(ctx, m, actor, "the structure of the membership database was changed")
 		case try == len(towards):
-			return s.stuck(ctx, m, actor, fmt.Sprintf("D1 won't go on from step %d of %d, or back", at, end))
+			return s.stuck(ctx, m, actor, "Cloudflare took neither the next step nor the way back")
 		}
 		expires := now.Clock + int64(mergeDeadline/time.Second)
 		statements, err := plan.Statements(at, towards[try], expires)
 		if err != nil {
-			return s.stuck(ctx, m, actor, "its next step can't be written")
+			return s.stuck(ctx, m, actor, "the dashboard couldn't write the next step")
 		}
 		m.ExpiresAt = &expires
 		if err := s.DB.WriteDurable(ctx, func(q *store.Queries) error { return q.UpdateMemberMerge(ctx, &m) }); err != nil {
@@ -627,7 +627,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 // unconfirmed leaves it for later, and asks for a person when that has been so for long. The log
 // says it for the officer's own try and when a person is asked, not for each look.
 func (s *Service) unconfirmed(ctx context.Context, m store.MemberMerge, actor *string, begin bool) error {
-	return s.waits(ctx, m, actor, begin, fmt.Sprintf("D1 gave no answer that settles it, %d looks in a row", mergeTries))
+	return s.waits(ctx, m, actor, begin, fmt.Sprintf("Cloudflare gave no clear answer %d times in a row", mergeTries))
 }
 
 func (s *Service) waits(ctx context.Context, m store.MemberMerge, actor *string, begin bool, problem string) error {
