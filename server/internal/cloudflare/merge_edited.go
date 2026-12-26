@@ -33,18 +33,33 @@ func (e *EditedError) Unwrap() error { return ErrNotTheOriginal }
 
 // notTheOriginal says why the kept record can't be shown to be the one that the merge left.
 func (p MergePlan) notTheOriginal(now MergeView, own bool) error {
-	columns, err := otherColumns(now.Kept, p.Last().Kept)
-	if err != nil {
+	columns, err1 := otherColumns(now.Kept, p.Last().Kept)
+	edited, err2 := otherColumns(now.Kept, p.First().Kept)
+	changed, err3 := p.changed()
+	if err := errors.Join(err1, err2, err3); err != nil {
 		return err
 	}
-	if own {
-		columns = slices.DeleteFunc(columns, func(name string) bool { return !slices.Contains(whoColumns, name) })
+	if own { // then other details may differ, but not one that the merge changed: see PlanUndo
+		columns = slices.DeleteFunc(columns, func(name string) bool {
+			return !slices.Contains(whoColumns, name) && !(slices.Contains(changed, name) && slices.Contains(edited, name))
+		})
 	}
 	// Another join date can be another person who has the ID now.
 	if len(columns) == 0 || slices.Contains(columns, "join_date") {
 		return ErrNotTheOriginal
 	}
 	return &EditedError{columns}
+}
+
+// BackGivesAddress: going back from this state gives a member a UW address again, which it can't while
+// somebody new has it.
+func (p MergePlan) BackGivesAddress(at int) bool {
+	for ; at > 0; at-- {
+		if givesAddress(p.States[at], p.States[at-1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // FormsFit: the forms of both leave room for more until the undo is over. Every statement carries all of

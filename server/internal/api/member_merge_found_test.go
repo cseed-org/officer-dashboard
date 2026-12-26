@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/store"
 )
 
@@ -77,11 +78,12 @@ func TestMergeFoundAtEveryStep(t *testing.T) {
 	})
 }
 
-// D1 holds something no step leaves: it says so and shows none of it, and once somebody has corrected it as the guide says, looking again finishes it.
+// D1 holds something no step leaves: it says so and shows none of it. Once somebody has corrected it as
+// the guide says, looking again finishes it.
 func TestMergeFoundWhatWasChanged(t *testing.T) {
 	t.Parallel()
 	l := mergeStep{kind: mergeKinds[1], k: 3}.lost(t)
-	l.d1.exec(`UPDATE People SET site_only='edited', demographics='other', major='Art' WHERE person_id='m-rowan'`)
+	l.d1.exec(`UPDATE People SET site_only='edited', demographics='other', major='Art', first_name='Wren' WHERE person_id='m-rowan'`)
 	l.d1.exec(`UPDATE Membership_submissions SET payload_json='{"q":"new"}' WHERE submission_id='v1'`)
 	l.d1.exec(`DELETE FROM Membership_submissions WHERE submission_id='v2'`)
 	l.d1.exec(`INSERT INTO Membership_submissions VALUES('late','m-rowan','{}','2026-12-01')`)
@@ -104,7 +106,7 @@ func TestMergeFoundWhatWasChanged(t *testing.T) {
 	if err := json.Unmarshal(last.Kept, &kept); err != nil {
 		t.Fatal(err)
 	}
-	for _, column := range []string{"uw_email", "preferred_name", "major", "join_date", "has_been_cseed_officer", "duplicate_person"} {
+	for _, column := range []string{"first_name", "last_name", "join_date", "uw_email", "preferred_name", "major", "has_been_cseed_officer", "duplicate_person"} {
 		l.d1.exec(`UPDATE People SET `+column+`=? WHERE person_id='m-rowan'`, kept[column])
 	}
 	l.d1.exec(`UPDATE Membership_submissions SET payload_json='{"q":"it''s “extra”"}' WHERE submission_id='v1'`)
@@ -114,65 +116,94 @@ func TestMergeFoundWhatWasChanged(t *testing.T) {
 	}
 }
 
-// What is in the way is named, and looking again works once it is gone.
+// What stops a merge or undo both ways is named, and only that. Once it is gone the page doesn't say so
+// any more, and looking again finishes it.
 func TestMergeFoundInTheWay(t *testing.T) {
 	t.Parallel()
+	const (
+		contacts = `CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id))`
+		taken    = `UPDATE People SET uw_email='RVALE@uw.example' WHERE person_id='m-plain'`
+		free     = `UPDATE People SET uw_email='plain@uw.example' WHERE person_id='m-plain'`
+		plain    = " m-plain Plain O'Member"
+	)
+	d1 := func(sql string) func(*mergeLab) { return func(l *mergeLab) { l.d1.exec(sql) } }
+	here := func(sql string) func(*mergeLab) { return func(l *mergeLab) { l.exec(sql) } }
 	for name, c := range map[string]struct {
+		kind          int
+		undo          bool
 		k             int
-		block, settle string
-		here          bool // in the dashboard, not in D1
-		kind, about   string
-		person        any
+		block, settle func(*mergeLab)
+		want          string // kind, name and person of each; "" when one direction is free
+		result        string // of looking again: at once when nothing is in the way, else once it is gone
 	}{
-		"an address": {2, `UPDATE People SET uw_email='RVALE@uw.example' WHERE person_id='m-plain'`, `UPDATE People SET uw_email='plain@uw.example' WHERE person_id='m-plain'`, false,
-			"address", "rvale@uw.example", "m-plain"},
-		"the structure": {1, `CREATE INDEX later ON People(major)`, `DROP INDEX later`, false, "structure", "", nil},
-		"a visit": {3, `UPDATE event_guests SET email='rvale@uw.example', member_id='m-plain' WHERE id='g-1'`, `UPDATE event_guests SET email='else@x.example' WHERE id='g-1'`, true,
-			"visit", "rvale@uw.example", "m-plain"},
-		"a confirmed address": {3, `INSERT INTO member_emails(email,person_id,confirmed_at) VALUES('vale@cs.example','m-plain',1)`, `DELETE FROM member_emails WHERE email='vale@cs.example'`, true,
-			"address", "vale@cs.example", "m-plain"},
+		"address":                    {0, false, 2, d1(taken), d1(free), "address rvale@uw.example" + plain, "done"},
+		"address, undo":              {0, true, 2, d1(taken), d1(free), "address rvale@uw.example" + plain, "done"},
+		"address, back is free":      {0, false, 1, d1(taken), nil, "", "back"},
+		"table, back is free":        {0, false, 1, d1(`INSERT INTO Alt_contacts VALUES('late@mail.example','m-vale')`), nil, "", "back"},
+		"record, back is free":       {0, false, 1, d1(`UPDATE People SET duplicate_person='m-vale' WHERE person_id='m-plain'`), nil, "", "back"},
+		"table, undo goes on":        {0, true, 2, d1(`INSERT INTO Alt_contacts VALUES('late@mail.example','m-vale')`), nil, "", "done"},
+		"record, undo goes on":       {0, true, 2, d1(`UPDATE People SET duplicate_person='m-vale' WHERE person_id='m-plain'`), nil, "", "done"},
+		"structure":                  {0, false, 1, d1(`CREATE INDEX later ON People(major)`), d1(`DROP INDEX later`), "structure", "done"},
+		"structure, a table is gone": {0, false, 1, d1(`DROP TABLE Alt_contacts`), d1(contacts), "structure", "done"},
+		"visit":                      {3, false, 3, func(l *mergeLab) { l.visit("g-1", "rvale@uw.example", "m-plain") }, here(`DELETE FROM event_guests`), "visit rvale@uw.example" + plain, "done"},
+		"confirmed email and officer": {0, false, 3, func(l *mergeLab) {
+			l.exec(`INSERT INTO users(id,discord_id,name,role,is_owner,active,personal_email) VALUES('u-vale','910000000000000009','Ro','officer',0,1,'vale@cs.example')`)
+			l.exec(`INSERT INTO member_emails(email,person_id,confirmed_at) VALUES('vale@cs.example','m-plain',1)`)
+		}, here(`DELETE FROM member_emails`), "address vale@cs.example" + plain + "; officer Ro" + plain, "done"},
+		"alum": {0, true, 3, here(`UPDATE member_flags SET note='edited'`), here(`UPDATE member_flags SET note=NULL`), "alum", "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := newMergeLab(t, mergeKinds[3])
-			l.visit("g-1", "vale@cs.example", extraID)
-			run := l.d1.exec
-			if c.here {
-				run = l.exec
+			l := newMergeLab(t, mergeKinds[c.kind])
+			l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,name) VALUES('m-vale',1,'Rowan Vale')`)
+			act := l.merge
+			if c.undo {
+				if err := l.merge(); err != nil {
+					t.Fatal(err)
+				}
+				act = l.undo
 			}
-			l.once(func(w http.ResponseWriter, body string) {
-				l.some(body, c.k)
-				run(c.block)
-				dropD1(w, body)
-			})
-			if err := l.merge(); err == nil {
-				t.Fatal("it said it worked")
+			l.once(func(w http.ResponseWriter, body string) { l.some(body, c.k); dropD1(w, body) })
+			if err := act(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
+				t.Fatal(err)
 			}
-			l.settle()
-			if m := l.merges(); len(m) != 1 || m[0].Problem == nil {
-				t.Fatalf("it isn't stuck: %+v\n%s", m, l.d1.dump())
+			way := func() string {
+				lines := []string{}
+				seen := l.found()
+				for i := range seen.list("inTheWay") {
+					words := []string{seen.str("inTheWay", i, "kind"), seen.str("inTheWay", i, "name")}
+					if seen.at("inTheWay", i, "person") != nil {
+						words = append(words, seen.str("inTheWay", i, "person", "id"), seen.str("inTheWay", i, "person", "name"))
+					}
+					lines = append(lines, strings.TrimSpace(strings.Join(words, " ")))
+				}
+				if seen.str("answer") != "read" {
+					t.Errorf("the answer is %s", seen.Raw)
+				}
+				return strings.Join(lines, "; ")
 			}
+			c.block(l)
 			l.expired()
-			before, seen := l.d1.dump(), l.found()
-			at := -1
-			for i := range seen.list("inTheWay") {
-				if seen.str("inTheWay", i, "kind") == c.kind {
-					at = i
+			if got := way(); got != c.want {
+				t.Errorf("in the way: %q, want %q", got, c.want)
+			}
+			if c.want != "" {
+				before := l.d1.dump()
+				if got := l.lookAgain(); got != "stuck" || !c.undo && l.d1.dump() != before { // an undo can go back a step
+					t.Fatalf("%s:\n%s", got, l.d1.dump())
+				}
+				l.expired()
+				if got := way(); got != c.want {
+					t.Errorf("after a look: %q, want %q", got, c.want)
+				}
+				c.settle(l)
+				// Between two steps only the reason of the last look is left; at the end nothing is.
+				if got := way(); c.k < 3 != strings.HasPrefix(got, "other ") || c.k == 3 && got != "" || strings.Contains(got, "D1") {
+					t.Errorf("once it is gone: %q", got)
 				}
 			}
-			if at < 0 || seen.str("inTheWay", at, "name") != c.about {
-				t.Fatalf("want %s %s: %s", c.kind, c.about, seen.Raw)
-			}
-			if c.person == nil && seen.at("inTheWay", at, "person") != nil || c.person != nil && seen.at("inTheWay", at, "person", "id") != c.person {
-				t.Fatalf("whose: %s", seen.Raw)
-			}
-			if got := l.lookAgain(); got != "stuck" || l.d1.dump() != before || l.member(extraID) != 1 {
-				t.Fatalf("%s:\n%s", got, l.d1.dump())
-			}
-			l.expired()
-			run(c.settle)
-			if got := l.lookAgain(); got != "done" && got != "back" {
-				t.Fatalf("%s: %s", got, l.found().Raw)
+			if got := l.lookAgain(); got != c.result {
+				t.Fatalf("%s, want %s", got, c.result)
 			}
 		})
 	}
@@ -233,20 +264,37 @@ func TestMergeFoundAuthority(t *testing.T) {
 	}
 	admin := grant(t, l.testEnv, auth.Admin)
 	needs := func() any { return l.mustOK(l.get(mergePath+"/found", admin)).at("needs") }
-	if got := needs(); got != nil && got != string(auth.DeactivateAccounts) {
+	if got := needs(); got != string(auth.DeactivateAccounts) {
 		t.Fatalf("needs %v", got)
 	}
+	l.d1.seen = nil
+	refused("an officer's account", admin)
 	l.exec(`UPDATE users SET is_owner=1, role='leadership' WHERE id='u-vale'`)
 	if needs() != "owner" {
 		t.Fatalf("needs %v", needs())
 	}
 	l.d1.seen = nil
 	refused("an owner's account", admin)
-	// Rights that go between the first check and the one that counts.
-	no := errors.New("no more")
-	err := l.svc().LookAgain(t.Context(), l.merges()[0], "user-leadership", func(*store.Queries) error { return no })
-	if !errors.Is(err, no) || len(l.d1.seen) != 0 || l.auditCount("member.merge_looked_again", keptID) != 0 {
-		t.Fatalf("%v, Cloudflare was asked %q", err, l.d1.seen)
+	l.exec(`DELETE FROM users WHERE id='u-vale'`)
+	if needs() != nil {
+		t.Fatalf("needs %v", needs())
+	}
+	// Admin goes between the first check and the one that counts: this transaction holds up the second.
+	l.d1.seen = nil
+	answer := make(chan reply, 1)
+	if err := l.db.Write(t.Context(), func(q *store.Queries) error {
+		go func() { answer <- l.post(mergePath+"/look-again", nil, admin) }()
+		for l.svc().Lock() { // until the request has it, which is after its first check
+			l.svc().Unlock()
+			time.Sleep(time.Millisecond)
+		}
+		return q.SetTeamPermission(t.Context(), "team-operations", auth.Admin, false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "Admin just went", <-answer, 403)
+	if len(l.d1.seen) != 0 || l.auditCount("member.merge_looked_again", keptID) != 0 {
+		t.Fatalf("Cloudflare was asked %q", l.d1.seen)
 	}
 	if l.lookAgain() != "done" {
 		t.Fatal("an owner can't")
@@ -259,22 +307,33 @@ func TestMergeUndoAfterAnEdit(t *testing.T) {
 	for name, c := range map[string]struct {
 		edit, back string
 		says, not  []string
+		first      string // before the merge
 	}{
 		"a name": {`UPDATE People SET first_name='Wren' WHERE person_id='m-rowan'`, `UPDATE People SET first_name='Rowan' WHERE person_id='m-rowan'`,
-			[]string{"It is about: first name.", "Right after the merge it had: first name “Rowan”. If this is still the same person, put that back, undo"}, []string{"Wren"}},
+			[]string{"It is about: first name.", "Right after the merge it had: first name “Rowan”. If this is still the same person, put that back, undo"}, []string{"Wren"}, ""},
 		"a detail the merge changed": {`UPDATE People SET major='Art' WHERE person_id='m-rowan'`, `UPDATE People SET major='Physics' WHERE person_id='m-rowan'`,
-			[]string{"Right after the merge it had: major “Physics”. If this"}, []string{"Math"}},
+			[]string{"Right after the merge it had: major “Physics”. If this"}, []string{"Math"}, ""},
 		"an email the form doesn't take": {`UPDATE People SET uw_email='new@uw.edu' WHERE person_id='m-rowan'`, `UPDATE People SET uw_email='rvale@uw.example' WHERE person_id='m-rowan'`,
-			[]string{"UW email “rvale@uw.example”", "put that back in the membership database, because"}, nil},
+			[]string{"UW email “rvale@uw.example”", "put that back in the membership database, because"}, nil, ""},
 		"the join date": {`UPDATE People SET join_date='2026-05-05' WHERE person_id='m-rowan'`, `UPDATE People SET join_date='2025-10-01' WHERE person_id='m-rowan'`,
-			nil, []string{"put that back", "Right after"}},
+			nil, []string{"put that back", "Right after"}, ""},
 		"any detail, without a form of their own": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET campus='Tacoma', demographics='other' WHERE person_id='m-rowan'`,
 			`UPDATE People SET campus='Seattle', demographics='kept private' WHERE person_id='m-rowan'`,
-			[]string{"campus “Seattle”. A detail that isn't shown here differs too.", "put that back in the membership database, undo"}, []string{"private", "demographics", "other"}},
+			[]string{"campus “Seattle”. A detail that isn't shown here differs too.", "put that back in the membership database, undo"}, []string{"private", "demographics", "other"}, ""},
+		"a name and a detail": {`UPDATE People SET first_name='Wren', major='Art' WHERE person_id='m-rowan'`, `UPDATE People SET first_name='Rowan', major='Physics' WHERE person_id='m-rowan'`,
+			[]string{"first name “Rowan”", "major “Physics”"}, []string{"Wren", "Art"}, ""},
+		"an empty text": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET campus='Tacoma' WHERE person_id='m-rowan'`, `UPDATE People SET campus='' WHERE person_id='m-rowan'`,
+			[]string{"no campus", "put that back in the membership database"}, nil, `UPDATE People SET campus='' WHERE person_id='m-rowan'`},
+		"an email that isn't one": {`DELETE FROM Membership_submissions WHERE submission_id='r1'; UPDATE People SET personal_email=NULL WHERE person_id='m-rowan'`, `UPDATE People SET personal_email='none yet' WHERE person_id='m-rowan'`,
+			[]string{"“none yet”", "put that back in the membership database"}, nil, `UPDATE People SET personal_email='none yet' WHERE person_id='m-rowan'`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l := openMergeLab(t)
+			if c.first != "" {
+				l.d1.exec(c.first)
+				syncMembers(t, l.testEnv)
+			}
 			l.mustOK(l.confirm(l.look(l.owner()), l.owner()))
 			run := func(sql string) {
 				for q := range strings.SplitSeq(sql, "; ") {

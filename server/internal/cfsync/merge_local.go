@@ -165,7 +165,7 @@ func formsOf(rows []json.RawMessage) ([]cloudflare.Submission, error) {
 func (s *Service) notMoved(ctx context.Context, m store.MemberMerge, actor *string, why error) error {
 	s.logger().Error("the dashboard's side of a member merge failed", "merge", m.ID, "error", why)
 	if errors.Is(why, store.ErrMergeAffects) || errors.Is(why, store.ErrMergeEdited) {
-		return s.stuck(ctx, m, actor, "D1 has it, and moving the dashboard's own records would change something of another member, or a later edit")
+		return s.stuck(ctx, m, actor, "Cloudflare has finished, but the dashboard would have to change something of another member, or a later edit")
 	}
-	return s.waits(ctx, m, actor, false, fmt.Sprintf("D1 has it, and the dashboard's own records could not be moved, %d looks in a row", mergeTries))
+	return s.waits(ctx, m, actor, false, fmt.Sprintf("Cloudflare has finished, but the dashboard couldn't save its own part %d times in a row", mergeTries))
 }

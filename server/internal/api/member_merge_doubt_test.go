@@ -283,6 +283,7 @@ func TestMergeNeverSentIsDropped(t *testing.T) {
 			"nothing else": `SELECT 1`,
 			"a new name":   `UPDATE People SET last_name='Else' WHERE person_id='m-rowan'`,
 			"a trigger":    `CREATE TRIGGER u AFTER UPDATE ON People BEGIN SELECT 1; END`,
+			"too much":     `INSERT INTO Membership_submissions SELECT 'big'||value,'m-rowan','{"q":"'||printf('%.*c',1900000,'x')||'"}','2026-01-01' FROM json_each('[1,2,3,4,5,6,7,8,9,10]')`,
 		} {
 			t.Run(fmt.Sprintf("undo=%v %s", undo, name), func(t *testing.T) {
 				l, act := mergeStep{kind: mergeKinds[0], undo: undo}.start(t)
@@ -299,6 +300,9 @@ func TestMergeNeverSentIsDropped(t *testing.T) {
 				l.p.on(nil)
 				l.d1.exec(do)
 				before := l.d1.dump()
+				if seen := l.found(); seen.str("answer") != "read" || seen.str("stands") != "start" || len(seen.list("inTheWay")) != 0 {
+					t.Errorf("the page says %s", seen.Raw)
+				}
 				l.srv.MemberUpkeep(t.Context())
 				if l.d1.dump() != before || l.state() != state {
 					t.Fatalf("state %q, want %q", l.state(), state)
