@@ -14,12 +14,14 @@ import (
 // The dashboard's own side of undoing a merge, with D1. What goes back is tested row by row in
 // store/member_merge_undo_test.go.
 
-func (l *mergeLab) leaves() (stays []store.MergeStay, err error) {
+func (l *mergeLab) leaves() ([]store.MergeStay, error) {
 	l.t.Helper()
-	return stays, l.locked(func(s *cfsync.Service) (err error) {
-		stays, err = s.UndoLeaves(l.t.Context(), l.merges()[0].ID)
+	var out cfsync.UndoOutcome
+	err := l.locked(func(s *cfsync.Service) (err error) {
+		out, err = s.PreviewUndo(l.t.Context(), l.merges()[0].ID)
 		return err
 	})
+	return out.Stays, err
 }
 
 // mergedLab is merged, with a visit and a confirmed address of the extra member.
@@ -50,7 +52,7 @@ func TestMergeUndoMovesBack(t *testing.T) {
 	if l.state() != store.MergeMerged || l.member(extraID) != 0 || l.scalar(`SELECT group_concat(id||member_id) FROM event_guests`) != before {
 		t.Fatal("looking changed something")
 	}
-	if err := l.undoAs(cfsync.UndoRequest{ID: l.merges()[0].ID, By: "user-leadership", Seen: stays}); err != nil {
+	if err := l.undo(); err != nil {
 		t.Fatal(err)
 	}
 	if l.state() != "" || l.member(extraID) != 1 || l.scalar(`SELECT member_id FROM event_guests WHERE id='g-1'`) != any(extraID) || l.scalar(`SELECT person_id FROM member_emails WHERE email='a1@mail.example'`) != any(keptID) {
@@ -136,20 +138,16 @@ func TestMergeIsWhatWasAgreedTo(t *testing.T) {
 	if err != nil || len(seen) != 0 {
 		t.Fatalf("%v %v", seen, err)
 	}
-	undo := cfsync.UndoRequest{ID: l.merges()[0].ID, By: "user-leadership", Seen: seen, Agreed: func(*store.Queries) error { return no }}
-	if err := l.undoAs(undo); err != no {
-		t.Fatalf("%v", err)
-	}
-	// A guest moves to the kept member's address after the officer looked.
-	l.exec(`UPDATE event_guests SET email='rowan@home.example' WHERE id='g-1'`)
-	undo.Agreed = nil
-	var refused *cfsync.MergeRefused
-	if err := l.undoAs(undo); !errors.As(err, &refused) || l.d1.dump() != merged || l.state() != store.MergeMerged {
+	undo := cfsync.UndoRequest{ID: l.merges()[0].ID, By: "user-leadership", Agreed: func(_ *store.Queries, now cfsync.UndoOutcome) error {
+		if now.Extra.ID != extraID || now.Back.Events != 1 || len(now.Stays) != 0 {
+			t.Errorf("%+v", now)
+		}
+		return no
+	}}
+	if err := l.undoAs(undo); err != no || l.d1.dump() != merged || l.state() != store.MergeMerged {
 		t.Fatalf("%v, state %q", err, l.state())
 	}
-	if undo.Seen, err = l.leaves(); err != nil || len(undo.Seen) != 1 {
-		t.Fatalf("%v %v", undo.Seen, err)
-	}
+	undo.Agreed = nil
 	if err := l.undoAs(undo); err != nil || l.member(extraID) != 1 {
 		t.Fatal(err)
 	}

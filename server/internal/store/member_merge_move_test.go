@@ -301,7 +301,8 @@ func TestMergeMovesEverything(t *testing.T) {
 			l.exec(`INSERT INTO merged_members VALUES('m-older','2024-01-01','m-kept','2026-02-03','op-0',1,'{}'),('m-other','2024-01-01','m-kept','2020-01-01','op-0',1,'{}')`)
 			l.moved()
 			l.want("old IDs", []string{"m-extra|2025-10-01|m-kept|2025-10-01|op-1", "m-older|2024-01-01|m-kept|2025-10-01|op-0", "m-other|2024-01-01|m-kept|2020-01-01|op-0"}, `SELECT old_id, old_joined, person_id, person_joined, merge_id FROM merged_members ORDER BY 1`)
-			l.want("the trace", []string{`{"names":["Rowan Vale"],"emails":["rowan@uw.example","shared@home.example","vale@uw.example","vale@cs.example"],"accounts":[]}`}, `SELECT trace_json FROM merged_members WHERE old_id='m-extra'`)
+			l.want("the trace", []string{"m-kept|Rowan|rowan@uw.example||shared@home.example|", "m-extra|Rowan| Vale@uw.example|vale@cs.example|shared@home.example|"},
+				`SELECT json_extract(p.value,'$.person_id'), json_extract(p.value,'$.first_name'), json_extract(p.value,'$.uw_email'), coalesce(json_extract(p.value,'$.cs_email'),''), json_extract(p.value,'$.personal_email'), json_extract(p.value,'$.join_date') FROM merged_members, json_each(trace_json,'$.people') p WHERE old_id='m-extra'`)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

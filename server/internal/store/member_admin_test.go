@@ -261,7 +261,7 @@ func TestScrubMemberAuditRedactsOnlySnapshots(t *testing.T) {
 	mk("a1", "member.update_requested", "member", "p1", `{"person_id":"p1"}`, `{"changes":{}}`)
 	mk("a2", "member.updated", "member", "p1", `{"person_id":"p1"}`, `{"person_id":"p1","first_name":"Ada"}`)
 	mk("a3", "user.updated", "user", "user-priya", `{"name":"Priya"}`, `{"name":"P"}`)
-	scrub := func(q *Queries) (int, error) { return q.ScrubMemberAudit(ctx, "p1") }
+	scrub := func(q *Queries) (int, error) { return q.ScrubMemberAudit(ctx, "p1", 0) }
 	n := -1
 	// Not before the deletion itself is in the log.
 	if err := db.Write(ctx, func(q *Queries) error { _, e := scrub(q); return e }); err == nil {

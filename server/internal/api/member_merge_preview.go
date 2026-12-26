@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
 
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
 )
@@ -23,6 +25,8 @@ type mergePreviewDTO struct {
 	Moves  mergeMovesDTO     `json:"moves"`
 	// Addresses are those that will be confirmed for the kept member and weren't.
 	Addresses []string `json:"addresses"`
+	// Dropped are addresses of either record that will be neither on the merged one nor confirmed.
+	Dropped []string `json:"dropped"`
 	// Shared are emails of the merged record that somebody else's record has too.
 	Shared   []store.SharedEmail `json:"shared"`
 	Accounts []mergeAccountDTO   `json:"accounts"`
@@ -35,7 +39,7 @@ type mergePreviewDTO struct {
 	Fingerprint  string   `json:"fingerprint"`
 }
 
-// mergeMovesDTO counts what the extra member has.
+// mergeMovesDTO counts what moves. Guests are visits of guests with an email of theirs.
 type mergeMovesDTO struct {
 	Forms        int `json:"forms"`
 	Events       int `json:"events"`
@@ -73,34 +77,23 @@ func (c *Ctx) memberMergePreview() error {
 	if err != nil {
 		return c.mergeAnswer(err, false)
 	}
-	out := mergePreviewDTO{Kept: ask.kept, Extra: ask.extra, Addresses: []string{}, UndoEndsWith: []string{"name", "join_date"}}
+	out := mergePreviewDTO{Kept: ask.kept, Extra: ask.extra}
 	if out.Result, err = (cloudflare.MemberRecord{Person: plan.Last().Kept}).Member(); err != nil {
 		return err
 	}
 	out.Kept.Demographics, out.Extra.Demographics, out.Result.Demographics = nil, nil, nil
-	chosen, err := mergeChanged(ask.kept, out.Result)
-	if err != nil {
+	if out.UndoEndsWith, err = mergeUndoEnds(plan, ask.kept, out.Result); err != nil {
 		return err
-	}
-	if slices.ContainsFunc(chosen, func(column string) bool {
-		return !slices.Contains([]string{"first_name", "last_name", "join_date"}, column)
-	}) {
-		out.UndoEndsWith = append(out.UndoEndsWith, "chosen")
 	}
 	if out.Moves, err = mergeMoves(plan, local); err != nil {
 		return err
-	}
-	for _, email := range slices.Sorted(maps.Keys(local.Sections["confirmed"].Original)) {
-		if string(local.Sections["confirmed"].Original[email]) == "null" {
-			out.Addresses = append(out.Addresses, email)
-		}
 	}
 	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
 		accounts, err := c.mergeAccounts(ctx, q, ask.kept.ID, nil, ask.kept, ask.extra)
 		if err != nil {
 			return err
 		}
-		if out.Shared, err = q.EmailsOfOthers(ctx, []string{ask.kept.ID, ask.extra.ID}, personEmails(out.Result)); err != nil {
+		if err := out.addresses(ctx, q, local); err != nil {
 			return err
 		}
 		out.Accounts, out.Needs = mergeAccountDTOs(accounts), c.mergeNeeds(accounts)
@@ -115,12 +108,67 @@ func (c *Ctx) memberMergePreview() error {
 	}); err != nil {
 		return err
 	}
-	if out.Alum != nil {
+	// Only a mark that the merge changes.
+	if out.Alum != nil && local.Sections["alum"].Intended[ask.kept.ID] != nil {
 		out.UndoEndsWith = append(out.UndoEndsWith, "alum_mark")
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	writeJSON(c.W, 200, out)
 	return nil
+}
+
+// mergeUndoEnds are the details of the kept record that can't be edited without losing the undo.
+func mergeUndoEnds(plan cloudflare.MergePlan, kept, result cloudflare.Person) ([]string, error) {
+	// Without a form of their own only the whole record shows that it is still theirs.
+	if len(plan.Own) == 0 {
+		return []string{"any_detail"}, nil
+	}
+	out := []string{"name", "join_date"}
+	chosen, err := mergeChanged(kept, result)
+	if slices.ContainsFunc(chosen, func(column string) bool {
+		return !slices.Contains([]string{"first_name", "last_name", "join_date"}, column)
+	}) {
+		out = append(out, "chosen")
+	}
+	return out, err
+}
+
+// addresses says what becomes of the emails of the two.
+func (d *mergePreviewDTO) addresses(ctx context.Context, q *store.Queries, local store.MergeLocal) (err error) {
+	member := func(raw json.RawMessage) string {
+		var row struct{ Member string }
+		if err == nil && raw != nil {
+			err = json.Unmarshal(raw, &row)
+		}
+		return row.Member
+	}
+	d.Addresses, d.Dropped = []string{}, []string{}
+	moved := local.Sections["confirmed"]
+	for _, email := range slices.Sorted(maps.Keys(moved.Intended)) {
+		if member(moved.Intended[email]) == d.Kept.ID && member(moved.Original[email]) != d.Kept.ID {
+			d.Addresses = append(d.Addresses, email)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	theirs := slices.Concat(d.Addresses, personEmails(d.Result))
+	known, err := q.MemberOtherEmails(ctx, d.Kept.ID, theirs)
+	if err != nil {
+		return err
+	}
+	for _, e := range known {
+		if e.ConfirmedAt != nil {
+			theirs = append(theirs, e.Email)
+		}
+	}
+	for _, email := range personEmails(d.Kept, d.Extra) {
+		if !slices.Contains(theirs, email) {
+			d.Dropped = append(d.Dropped, email)
+		}
+	}
+	d.Shared, err = q.EmailsAlsoOn(ctx, []string{d.Kept.ID, d.Extra.ID}, personEmails(d.Result))
+	return err
 }
 
 // mergeChanged are the columns of a member that a merge changes.
@@ -142,7 +190,7 @@ func mergeChanged(was, is cloudflare.Person) ([]string, error) {
 	return out, nil
 }
 
-// mergeMoves counts what goes from the extra member to the kept one, or on an undo came from them.
+// mergeMoves counts what goes from the extra member to the kept one.
 func mergeMoves(plan cloudflare.MergePlan, local store.MergeLocal) (out mergeMovesDTO, err error) {
 	out.Forms = len(plan.First().ExtraOwns)
 	type row struct {
@@ -190,13 +238,20 @@ func mergeMoves(plan cloudflare.MergePlan, local store.MergeLocal) (out mergeMov
 		}
 		*n = len(rows)
 	}
-	guests, _, err := local.Section("attendees")
-	for id, was := range guests.Original {
-		if string(was) != "null" && string(guests.Intended[id]) == "null" {
+	rows, _, err := local.Section("guests")
+	if err != nil {
+		return out, err
+	}
+	for id, raw := range rows.Original {
+		var was, is struct{ AttendeeID *string }
+		if err := errors.Join(json.Unmarshal(raw, &was), json.Unmarshal(rows.Intended[id], &is)); err != nil {
+			return out, err
+		}
+		if was.AttendeeID != nil && is.AttendeeID == nil {
 			out.Guests++
 		}
 	}
-	return out, err
+	return out, nil
 }
 
 func mergeAccountDTOs(accounts []store.User) []mergeAccountDTO {
@@ -272,8 +327,13 @@ func (c *Ctx) mergeAlum(ctx context.Context, q *store.Queries, ask mergeAsk, loc
 		out.Note = out.Kept.Note
 		return out, nil
 	}
+	made := local.Sections["alum"].Intended[ask.kept.ID]
+	if made == nil { // the extra one's says nothing new
+		out.Note = out.Kept.Note
+		return out, nil
+	}
 	var mark struct{ Note *string }
-	err = json.Unmarshal(local.Sections["alum"].Intended[ask.kept.ID], &mark)
+	err = json.Unmarshal(made, &mark)
 	out.Note = mark.Note
 	return out, err
 }
@@ -282,19 +342,30 @@ type mergeUndoPreviewDTO struct {
 	Kept      cloudflare.Person `json:"kept"`
 	Extra     cloudflare.Person `json:"extra"`
 	UndoUntil string            `json:"undoUntil"`
-	// Back counts what the merge moved.
-	Back        mergeMovesDTO  `json:"back"`
-	Stays       []mergeStayDTO `json:"stays"`
-	Needs       *string        `json:"needs"`
-	Fingerprint string         `json:"fingerprint"`
+	// Back counts what the extra member will have again.
+	Back mergeMovesDTO `json:"back"`
+	// Addresses are those that will be confirmed for the extra member.
+	Addresses []string       `json:"addresses"`
+	Stays     []mergeStayDTO `json:"stays"`
+	Needs     *string        `json:"needs"`
+	// Alum is the marks after it, for Admin, and nil when there is none.
+	Alum        *mergeUndoAlumDTO `json:"alum"`
+	Fingerprint string            `json:"fingerprint"`
+}
+
+type mergeUndoAlumDTO struct {
+	Kept  *MemberAlumDTO `json:"kept"`
+	Extra *MemberAlumDTO `json:"extra"`
 }
 
 // mergeStayDTO is something the undo can't put back as it was. Kind is a section of store.MergeLocal.
 type mergeStayDTO struct {
-	Kind    string  `json:"kind"`
-	Name    string  `json:"name"`
-	Event   *string `json:"event"`
-	Goes    string  `json:"goes"` // kept | extra
+	Kind  string  `json:"kind"`
+	Name  string  `json:"name"`
+	Event *string `json:"event"`
+	// Goes says who has an unclear visit then: kept or extra. Nil: it stays as it is now, which
+	// can be with somebody else, or gone.
+	Goes    *string `json:"goes"`
 	Unclear bool    `json:"unclear"`
 }
 
@@ -307,22 +378,33 @@ func (c *Ctx) memberMergeUndoPreview() error {
 		return err
 	}
 	defer unlock()
-	u, err := c.lookAtUndo()
+	u, err := c.undoOf()
 	if err != nil {
 		return err
 	}
-	out := mergeUndoPreviewDTO{Kept: u.kept, Extra: u.extra, UndoUntil: isoMs(u.merge.UndoUntil), Stays: []mergeStayDTO{}, Needs: c.mergeNeeds(u.accounts), Fingerprint: u.fingerprint}
+	ctx := c.Context()
+	now, err := c.S.cfg.Cloudflare.PreviewUndo(ctx, u.merge.ID)
+	if err != nil {
+		return c.mergeAnswer(err, true)
+	}
+	b := now.Back
+	out := mergeUndoPreviewDTO{Kept: now.Kept, Extra: now.Extra, UndoUntil: isoMs(u.merge.UndoUntil), Addresses: b.Addresses, Stays: []mergeStayDTO{}, Needs: c.mergeNeeds(u.accounts),
+		Back: mergeMovesDTO{Forms: b.Forms, Events: b.Events, EventsJoined: b.EventsJoined, Guests: b.GuestVisits, Builders: b.Builders, OfficerLinks: b.OfficerLinks, Questions: b.Questions}}
 	out.Kept.Demographics, out.Extra.Demographics = nil, nil
-	if out.Back, err = mergeMoves(u.merge.Plan, *u.merge.Moved); err != nil {
+	if out.Fingerprint, err = u.fingerprint(now, u.accounts); err != nil {
 		return err
 	}
-	for _, s := range u.stays {
-		d := mergeStayDTO{Kind: s.Section, Goes: "kept", Unclear: s.Unclear}
-		if s.ToExtra {
-			d.Goes = "extra"
+	if out.Alum, err = c.mergeUndoAlum(ctx, b); err != nil {
+		return err
+	}
+	for _, s := range now.Stays {
+		d := mergeStayDTO{Kind: s.Section, Unclear: s.Unclear}
+		if s.Unclear {
+			goes := map[bool]string{true: "extra", false: "kept"}[s.ToExtra]
+			d.Goes = &goes
 		}
 		var event string
-		if d.Name, event, err = c.S.db.Read().MergeStayName(c.Context(), s.Section, s.Key); err != nil {
+		if d.Name, event, err = c.S.db.Read().MergeStayName(ctx, s.Section, s.Key); err != nil {
 			return err
 		}
 		if event != "" {
@@ -335,78 +417,61 @@ func (c *Ctx) memberMergeUndoPreview() error {
 	return nil
 }
 
-// mergeUndo is an undo as it would be now.
+func (c *Ctx) mergeUndoAlum(ctx context.Context, b store.MergeReturn) (*mergeUndoAlumDTO, error) {
+	if !c.has(auth.Admin) || b.KeptMark.PotentialAlumAt == nil && b.ExtraMark.PotentialAlumAt == nil {
+		return nil, nil
+	}
+	var out mergeUndoAlumDTO
+	var err error
+	if out.Kept, err = alumDTO(ctx, c.S.db.Read(), b.KeptMark); err != nil {
+		return nil, err
+	}
+	out.Extra, err = alumDTO(ctx, c.S.db.Read(), b.ExtraMark)
+	return &out, err
+}
+
+// mergeUndo is an undo that an officer looks at or confirms.
 type mergeUndo struct {
-	merge       store.MemberMerge
-	kept, extra cloudflare.Person
-	stays       []store.MergeStay
-	accounts    []store.User
-	fingerprint string
-	was, live   cloudflare.Person // the kept member before the merge and now
+	merge    store.MemberMerge
+	accounts []store.User
+	// records are the two before the merge and the kept member now.
+	records []cloudflare.Person
 }
 
 // accountsIn are the officer accounts that the undo is about: from when it was merged and from now.
 func (u *mergeUndo) accountsIn(c *Ctx, q *store.Queries) ([]store.User, error) {
 	saved := slices.Sorted(maps.Keys(u.merge.Moved.Sections["accounts"].Original))
-	return c.mergeAccounts(c.Context(), q, u.merge.KeptID, saved, u.live, u.was, u.extra)
+	return c.mergeAccounts(c.Context(), q, u.merge.KeptID, saved, u.records...)
 }
 
-// lookAtUndo works out the undo of this member's merge. The caller has the lock.
-func (c *Ctx) lookAtUndo() (u mergeUndo, err error) {
+// fingerprint stands for everything the undo would do.
+func (u *mergeUndo) fingerprint(now cfsync.UndoOutcome, accounts []store.User) (string, error) {
+	return keyedHash(u.merge.ID, u.merge.Revision, now, accountIDs(accounts))
+}
+
+// undoOf finds this member's merge and its accounts, without asking Cloudflare.
+func (c *Ctx) undoOf() (u mergeUndo, err error) {
 	ctx, q := c.Context(), c.S.db.Read()
 	if u.merge, err = c.mergeOf(ctx, q, c.R.PathValue("id")); err != nil {
 		return u, err
 	}
-	if u.stays, err = c.S.cfg.Cloudflare.UndoLeaves(ctx, u.merge.ID); err != nil {
-		return u, c.mergeAnswer(err, true)
+	if u.merge.Moved == nil {
+		return u, conflict("The merge or its undo isn't finished yet.")
 	}
-	if u.live, err = q.Member(ctx, u.merge.KeptID); err != nil {
+	live, err := q.Member(ctx, u.merge.KeptID)
+	if err != nil {
 		return u, err
 	}
-	record := func(raw json.RawMessage) (p cloudflare.Person) {
-		if err == nil {
-			p, err = cloudflare.MemberRecord{Person: raw}.Member()
+	u.records = append(u.records, live)
+	for _, raw := range []json.RawMessage{u.merge.Plan.First().Kept, u.merge.Plan.First().Extra} {
+		p, err := cloudflare.MemberRecord{Person: raw}.Member()
+		if err != nil {
+			return u, err
 		}
-		return p
+		u.records = append(u.records, p)
 	}
-	merged := record(u.merge.Plan.Last().Kept)
-	u.was = record(u.merge.Plan.First().Kept)
-	if u.extra = record(u.merge.Plan.First().Extra); err != nil {
-		return u, err
-	}
-	if u.kept, err = asBefore(u.live, u.was, merged); err != nil {
-		return u, err
-	}
-	if u.accounts, err = u.accountsIn(c, q); err != nil {
-		return u, err
-	}
-	u.fingerprint, err = keyedHash(u.merge.ID, u.merge.Revision, u.kept, u.stays, accountIDs(u.accounts))
+	u.accounts, err = u.accountsIn(c, q)
 	return u, err
-}
-
-// asBefore is the kept member with what the merge changed as it was. The undo refuses when somebody
-// has edited one of those since.
-func asBefore(live, was, merged cloudflare.Person) (out cloudflare.Person, err error) {
-	changed, err := mergeChanged(was, merged)
-	if err != nil {
-		return out, err
-	}
-	now, err := personColumns(live)
-	if err != nil {
-		return out, err
-	}
-	before, err := personColumns(was)
-	if err != nil {
-		return out, err
-	}
-	for _, column := range append(changed, "has_been_cseed_officer") {
-		now[column] = before[column]
-	}
-	raw, err := json.Marshal(now)
-	if err != nil {
-		return out, err
-	}
-	return out, json.Unmarshal(raw, &out)
 }
 
 // memberMergeDTO is a merge on a member's profile.

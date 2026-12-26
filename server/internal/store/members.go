@@ -167,7 +167,8 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 		if kept[s.PersonID].State == MemberRemoved || slices.Contains(held, s.PersonID) {
 			continue
 		}
-		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?) ON CONFLICT(submission_id) DO NOTHING", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
+		// The only one that can be there already is held for an unsettled merge, and D1 says whose it is.
+		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?) ON CONFLICT(submission_id) DO UPDATE SET person_id=excluded.person_id,payload_json=excluded.payload_json,received_at=excluded.received_at", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
 			return err
 		}
 	}

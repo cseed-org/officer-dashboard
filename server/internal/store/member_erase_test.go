@@ -135,11 +135,11 @@ func TestMemberAuditEmailsFollowTheVisits(t *testing.T) {
 	e.member("m-ada", "Ada", "Lovell", "shared@uw.example", "old@home.example")
 	e.merge()
 	e.member("m-ada", "Ada", "Lovell", "ada@uw.example", "")
-	got, err := e.db.Read().MemberAuditEmails(e.ctx, "m-ada")
+	got, err := e.db.Read().MemberAuditEmails(e.ctx, "m-ada", 0)
 	if err != nil || strings.Join(got, " ") != "old@home.example shared@uw.example" {
 		t.Fatalf("emails %v %v", got, err)
 	}
-	if got, err := e.db.Read().MemberAuditEmails(e.ctx, "m-ida"); err != nil || len(got) != 0 {
+	if got, err := e.db.Read().MemberAuditEmails(e.ctx, "m-ida", 0); err != nil || len(got) != 0 {
 		t.Fatalf("the other member's: %v %v", got, err)
 	}
 	// A survey answer has nothing but the address to go by.

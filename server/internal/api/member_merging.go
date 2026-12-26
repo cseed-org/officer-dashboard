@@ -100,6 +100,10 @@ func (c *Ctx) mergeAskIn(ask *mergeAsk, keptID, extraID string, take []string) (
 		return err
 	}
 	if ask.extra, err = q.Member(c.Context(), extraID); err != nil {
+		// Trying again after an answer that got lost.
+		if m, e := c.mergeOf(c.Context(), q, keptID); errors.Is(err, store.ErrNotFound) && e == nil && m.ExtraID == extraID {
+			return conflict("These two are already merged.")
+		}
 		return err
 	}
 	// The merge itself refuses when the directory isn't what D1 has.
@@ -189,27 +193,28 @@ func (c *Ctx) memberMergeUndo() error {
 		return err
 	}
 	defer unlock()
-	u, err := c.lookAtUndo()
+	u, err := c.undoOf()
 	if err != nil {
 		return err
 	}
 	if err := c.canMergeAccounts(c.S.db.Read(), u.accounts); err != nil {
 		return err
 	}
-	if u.fingerprint != fingerprint {
-		return errMergeChanged()
-	}
-	agreed := func(q *store.Queries) error {
+	agreed := func(q *store.Queries, now cfsync.UndoOutcome) error {
 		accounts, err := u.accountsIn(c, q)
 		if err != nil {
 			return err
 		}
-		if !slices.Equal(accountIDs(accounts), accountIDs(u.accounts)) {
-			return errMergeChanged()
+		if err := c.canMergeAccounts(q, accounts); err != nil {
+			return err
 		}
-		return c.canMergeAccounts(q, accounts)
+		is, err := u.fingerprint(now, accounts)
+		if err == nil && is != fingerprint {
+			err = errMergeChanged()
+		}
+		return err
 	}
-	if err := c.S.cfg.Cloudflare.UndoMerge(c.Context(), cfsync.UndoRequest{ID: u.merge.ID, By: c.User.ID, Seen: u.stays, Agreed: agreed}); err != nil {
+	if err := c.S.cfg.Cloudflare.UndoMerge(c.Context(), cfsync.UndoRequest{ID: u.merge.ID, By: c.User.ID, Agreed: agreed}); err != nil {
 		return c.mergeAnswer(err, true)
 	}
 	kept, err := c.mergedMember(u.merge.KeptID)
@@ -310,7 +315,8 @@ func keyedHash(about ...any) (string, error) {
 }
 
 // mergeFingerprint stands for everything a merge would do. What the dashboard's rows become has new
-// IDs and times in it; it follows from the plan and what the rows are.
+// IDs and times in it; it follows from the plan and what the rows are. Open invites aren't in it: a
+// merge changes none, so one that was sent since the preview is no reason to ask again.
 func mergeFingerprint(plan cloudflare.MergePlan, local store.MergeLocal, accounts []store.User) (string, error) {
 	rows := map[string]map[string]json.RawMessage{}
 	for name, s := range local.Sections {

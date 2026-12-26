@@ -101,11 +101,11 @@ func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, 
 	return q.MoveBack(ctx, back)
 }
 
-// tryBack is what the undo that is planned can't put back as it was. It refuses as tryMove.
-func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (stays []store.MergeStay, err error) {
+// tryBack is what the undo that is planned would do. It refuses as tryMove, and changes nothing.
+func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cloudflare.MergePlan) (out UndoOutcome, err error) {
 	forms, err := formsOf(undo.Submissions)
 	if err != nil {
-		return nil, unplanned(err)
+		return out, unplanned(err)
 	}
 	for i := range forms {
 		forms[i].PersonID = m.KeptID
@@ -113,17 +113,31 @@ func tryBack(ctx context.Context, q *store.Queries, m store.MemberMerge, undo cl
 			forms[i].PersonID = m.ExtraID
 		}
 	}
+	var errs [2]error
+	out.Kept, errs[0] = personOf(undo.Last().Kept)
+	out.Extra, errs[1] = personOf(undo.Last().Extra)
+	if err := errors.Join(errs[:]...); err != nil {
+		return out, unplanned(err)
+	}
+	guests, err := q.GuestVisits(ctx)
+	if err != nil {
+		return out, err
+	}
 	err = q.Trial(ctx, func() (err error) {
-		stays, err = moveBack(ctx, q, m, undo.Last().Kept, undo.Last().Extra, store.MergeBack{Submissions: forms, Now: m.StartedAt})
+		if out.Stays, err = moveBack(ctx, q, m, undo.Last().Kept, undo.Last().Extra, store.MergeBack{Submissions: forms, Now: m.StartedAt}); err != nil {
+			return err
+		}
+		out.Back, err = q.MergeReturned(ctx, m.KeptID, m.ExtraID)
 		return err
 	})
+	out.Back.GuestVisits -= guests
 	switch {
 	case errors.Is(err, store.ErrMergeEdited):
-		return nil, &MergeRefused{Reason: "The potential alum mark was changed since the merge. Undo never overwrites that, so this merge can't be undone any more.", AlumMark: true}
+		return out, &MergeRefused{Reason: "The potential alum mark was changed since the merge. Undo never overwrites that, so this merge can't be undone any more.", AlumMark: true}
 	case errors.Is(err, store.ErrMergeAffects):
-		return nil, refuse("The undo would change whose an email address, an event visit or an officer account is for somebody else, or put an officer's link in doubt. Nothing was changed.")
+		return out, refuse("The undo would change whose an email address, an event visit or an officer account is for somebody else, or put an officer's link in doubt. Nothing was changed.")
 	}
-	return stays, err
+	return out, err
 }
 
 func formsOf(rows []json.RawMessage) ([]cloudflare.Submission, error) {

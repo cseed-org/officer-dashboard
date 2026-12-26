@@ -12,7 +12,6 @@ var mergeStayNames = map[string]string{
 	"builders":  `SELECT name, NULL FROM buildspace_launchpad_people WHERE id=?1`,
 	"links":     `SELECT name, NULL FROM users WHERE id=?1`,
 	"reviews":   `SELECT coalesce(nullif(guest_name,''),email), NULL FROM match_reviews WHERE id=?1`,
-	"attendees": `SELECT coalesce(nullif(name,''),email), NULL FROM attendees WHERE id=?1`,
 	// A visit is a row, or a row and the address in it.
 	"guests": `SELECT CASE instr(?1,'/') WHEN 0 THEN coalesce(nullif(g.name,''),g.email) ELSE substr(?1,instr(?1,'/')+1) END, e.name FROM event_guests g JOIN events e ON e.id=g.event_id
 	 WHERE g.id=CASE instr(?1,'/') WHEN 0 THEN ?1 ELSE substr(?1,1,instr(?1,'/')-1) END`,
@@ -34,22 +33,42 @@ func (q *Queries) MergeStayName(ctx context.Context, section, key string) (name,
 	return deref(n), deref(e), err
 }
 
-// SharedEmail is an email that another member's record has.
-type SharedEmail struct {
-	Email  string `json:"email"`
-	Member string `json:"member"`
+// MergeReturn is what two members have after an undo: of the extra one, all there is, since they
+// weren't listed before it.
+type MergeReturn struct {
+	Forms, Events, EventsJoined, Builders, OfficerLinks, Questions int
+	// GuestVisits are all visits of guests, of whom an undo may bring some back.
+	GuestVisits int
+	// Addresses are confirmed for the extra member.
+	Addresses []string
+	// The marks of the two, empty without one.
+	KeptMark, ExtraMark MemberFlag
 }
 
-// EmailsOfOthers finds which of these emails are on the record of a member other than ids.
-func (q *Queries) EmailsOfOthers(ctx context.Context, ids, emails []string) ([]SharedEmail, error) {
-	out := []SharedEmail{}
-	err := iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name||' '||m.last_name FROM json_each(?2) e JOIN members_mirror m
-	 ON lower(e.value) IN (lower(trim(m.uw_email)), lower(trim(json_extract(m.record_json,'$.cs_email'))), lower(trim(json_extract(m.record_json,'$.personal_email'))))
-	 WHERE m.person_id NOT IN (SELECT value FROM json_each(?1)) ORDER BY e.value, m.person_id`, jsonList(ids), jsonList(emails))).each(func(rows *sql.Rows) error {
-		var s SharedEmail
-		err := rows.Scan(&s.Email, &s.Member)
-		out = append(out, s)
-		return err
-	})
+// GuestVisits counts the visits of people who are no members.
+func (q *Queries) GuestVisits(ctx context.Context) (n int, err error) {
+	err = q.q.QueryRowContext(ctx, `SELECT count(*) FROM event_guests WHERE attendee_id IS NOT NULL`).Scan(&n)
+	return n, err
+}
+
+// MergeReturned reads that inside the trial of an undo.
+func (q *Queries) MergeReturned(ctx context.Context, keptID, extraID string) (out MergeReturn, err error) {
+	if err := q.q.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM members_submissions_mirror WHERE person_id=?1),
+	 (SELECT count(*) FROM event_guests WHERE member_id=?1),
+	 (SELECT count(*) FROM event_guests g WHERE member_id=?1 AND EXISTS (SELECT 1 FROM event_guests k WHERE k.event_id=g.event_id AND k.member_id=?2)),
+	 (SELECT count(*) FROM buildspace_launchpad_people WHERE member_id=?1),
+	 (SELECT count(*) FROM officer_links WHERE person_id=?1),
+	 (SELECT count(*) FROM match_reviews WHERE candidate_person_id=?1)`, extraID, keptID).
+		Scan(&out.Forms, &out.Events, &out.EventsJoined, &out.Builders, &out.OfficerLinks, &out.Questions); err != nil {
+		return out, err
+	}
+	if out.GuestVisits, err = q.GuestVisits(ctx); err != nil {
+		return out, err
+	}
+	if out.Addresses, err = q.texts(ctx, `SELECT email FROM member_emails WHERE person_id=? ORDER BY email`, extraID); err != nil {
+		return out, err
+	}
+	flags, err := q.MemberFlags(ctx)
+	out.KeptMark, out.ExtraMark = flags[keptID], flags[extraID]
 	return out, err
 }

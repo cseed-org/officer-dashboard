@@ -340,7 +340,7 @@ func (c *Ctx) neededForUndo(id string) error {
 		}
 	}
 	if len(others) == 0 {
-		return nil
+		return c.neededForMerge(id)
 	}
 	what, each := "points at this one", "each point at this one"
 	if marksDuplicate(column) {
@@ -403,7 +403,7 @@ func (t taken) logged(entry map[string]any) map[string]any {
 func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation string, both bool) (taken, error) {
 	ctx := c.Context()
 	id := t.person.ID
-	out := taken{people: []cloudflare.Person{t.person}}
+	out := taken{people: append([]cloudflare.Person{t.person}, t.merged.People...)}
 	d1ctx, cancel := freshContext(ctx, memberD1Timeout)
 	defer cancel()
 	live, err := d1.ReadMember(d1ctx, id)

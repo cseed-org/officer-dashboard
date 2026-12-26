@@ -2115,21 +2115,21 @@ export const MemberMergePreviewRequest = z.object({extraId:MemberId,take:z.array
 /** `fingerprint` is the preview's. When anything about the two has changed since, it answers 409 and changes nothing. */
 export const MemberMergeRequest = MemberMergePreviewRequest.extend({fingerprint:z.string().min(1).max(64)});
 export const MemberMergeUndoRequest = z.object({fingerprint:z.string().min(1).max(64)});
-/** What the other record has. `eventsJoined`: of `events`, those that both were at. `guests`: guests whose email was on both records, so it was nobody's. */
+/** What the other record has. `eventsJoined`: of `events`, those that both were at. `guests`: visits of guests with an email that was on both records, so it was nobody's. */
 export const MergeMoves = z.object({forms:z.number().int(),events:z.number().int(),eventsJoined:z.number().int(),guests:z.number().int(),builders:z.number().int(),officerLinks:z.number().int(),questions:z.number().int()});
 export type MergeMoves = z.infer<typeof MergeMoves>;
 const MergeAccount = z.object({id:Id,name:z.string(),email:z.string()});
 /** What the officer lacks to confirm it, null for nothing. */
 const MergeNeeds = z.enum(['deactivate_accounts','owner']).nullable();
-/** POST /api/members/:id/merge/preview. Demographics are always null, whatever they are. `addresses`: emails that become confirmed for the kept member. `shared`: emails of `result` that another member's record has too, with that member's name. `accounts`: active officer accounts with an email of either; a merge changes none. `invites`: null without Invite officers. `alum`: only for Admin, null when neither has a mark; `note` is the merged one. `undoEndsWith`: what makes the undo impossible for good when it is edited later (`chosen`: a detail the merge changed; `alum_mark` only for Admin). */
-export const MemberMergePreview = z.object({kept:Member,extra:Member,result:Member,moves:MergeMoves,addresses:z.array(z.string()),shared:z.array(z.object({email:z.string(),member:z.string()})),accounts:z.array(MergeAccount),invites:z.array(MergeAccount).nullable(),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable(),note:z.string().nullable()}).nullable(),undoEndsWith:z.array(z.enum(['name','join_date','chosen','alum_mark'])),fingerprint:z.string()});
+/** POST /api/members/:id/merge/preview. Demographics are always null, whatever they are. `addresses`: emails that become confirmed for the kept member. `dropped`: emails of the two that will be neither on the result nor confirmed. `shared`: emails of the result that another member's record has too, with that member's name. `accounts`: active officer accounts with an email of either; a merge changes none. `invites`: null without Invite officers. `alum`: only for Admin, null when neither has a mark; `note` is the merged one. `undoEndsWith`: what makes the undo impossible for good when it is edited later (`any_detail`: any at all, alone or with `alum_mark`; `chosen`: a detail the merge changed; `alum_mark` only for Admin). */
+export const MemberMergePreview = z.object({kept:Member,extra:Member,result:Member,moves:MergeMoves,addresses:z.array(z.string()),dropped:z.array(z.string()),shared:z.array(z.object({email:z.string(),member:z.string()})),accounts:z.array(MergeAccount),invites:z.array(MergeAccount).nullable(),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable(),note:z.string().nullable()}).nullable(),undoEndsWith:z.array(z.enum(['any_detail','name','join_date','chosen','alum_mark'])),fingerprint:z.string()});
 export type MemberMergePreview = z.infer<typeof MemberMergePreview>;
 export const MemberMergedResponse = z.object({member:Member,undoUntil:IsoDateTime});
-/** Something an undo can't put back as it was, and which member has it then. `unclear`: a visit that can't be shown to be one member's; otherwise somebody changed it since, and it stays as it is now. `name` can be an address, and is empty when the thing is gone. */
-export const MergeStay = z.object({kind:z.enum(['confirmed','builders','links','dismissals','merged','reviews','attendees','guests']),name:z.string(),event:z.string().nullable(),goes:z.enum(['kept','extra']),unclear:z.boolean()});
+/** Something an undo can't put back as it was. `unclear`: a visit that can't be shown to be one member's, and `goes` says who has it then. Otherwise somebody changed it since, and it stays as it is now, which can be with somebody else (`goes` is null). `name` can be an address. It is empty when the thing is gone, and always for `merged`. */
+export const MergeStay = z.object({kind:z.enum(['confirmed','builders','links','dismissals','merged','reviews','guests']),name:z.string(),event:z.string().nullable(),goes:z.enum(['kept','extra']).nullable(),unclear:z.boolean()});
 export type MergeStay = z.infer<typeof MergeStay>;
-/** GET /api/members/:id/merge/undo. `kept` and `extra` as they will be; `back` counts what the merge moved. */
-export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,stays:z.array(MergeStay),needs:MergeNeeds,fingerprint:z.string()});
+/** GET /api/members/:id/merge/undo. `kept` and `extra` as they will be; `back` counts what `extra` will have, `addresses` are the emails confirmed for them, both also since the merge. `alum`: the marks after it, only for Admin, null when neither has one. */
+export const MemberMergeUndoPreview = z.object({kept:Member,extra:Member,undoUntil:IsoDateTime,back:MergeMoves,addresses:z.array(z.string()),stays:z.array(MergeStay),needs:MergeNeeds,alum:z.object({kept:MemberAlum.nullable(),extra:MemberAlum.nullable()}).nullable(),fingerprint:z.string()});
 export type MemberMergeUndoPreview = z.infer<typeof MemberMergeUndoPreview>;
 export const MemberMergeUndoneResponse = z.object({member:Member,extra:Member});
 /** POST /api/members/:id/remove. `registeredAgain`: only for a removal Cloudflare never confirmed, when they registered again since; that registration is removed too, and Undo brings back the earlier details. */
@@ -2145,8 +2145,10 @@ export type AttendanceKept = z.infer<typeof AttendanceKept>;
 /** One line of what Delete erases: what an event, or a file that waits for an answer (`eventId` null), has of the member. `survey`: an answer without a guest row. `otherName`: a name on it was never on their record. */
 export const ErasedVisit = z.object({eventId:z.string().nullable(),eventName:z.string(),startsAt:z.string(),kind:z.enum(['guest','survey','host','file']),names:z.array(z.string()),emails:z.array(z.string()),otherName:z.boolean()});
 export type ErasedVisit = z.infer<typeof ErasedVisit>;
-/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, and what it would leave. `fingerprint` stands for this list; Delete needs it. */
-export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit),kept:z.array(AttendanceKept),fingerprint:z.string()});
+/** Another record that Delete covers too, because it was merged into the member's. `name` is null once it is erased. */
+export const MergedRecord = z.object({id:z.string(),name:z.string().nullable()});
+/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, what it would leave, and the records merged into theirs that go with it. `fingerprint` stands for this list; Delete needs it. */
+export const MemberDeletePreviewResponse = z.object({merged:z.array(MergedRecord).default([]),erased:z.array(ErasedVisit),kept:z.array(AttendanceKept),fingerprint:z.string()});
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});

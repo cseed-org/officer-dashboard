@@ -264,7 +264,7 @@ func TestDeleteAfterUndoLeavesTheGuest(t *testing.T) {
 	guests := []string{"ev-1|jlee@mail.example|Jordan Lee|50", "ev-2|jlee@mail.example|Jordan Lee|60"}
 	const theirs = `SELECT event_id, email, name, checked_in_at FROM event_guests WHERE attendee_id IS NOT NULL ORDER BY event_id`
 	former := func(e *peopleEnv) []string {
-		out, err := e.db.Read().MemberAuditEmails(e.ctx, "m-jo")
+		out, err := e.db.Read().MemberAuditEmails(e.ctx, "m-jo", 0)
 		if err != nil {
 			e.t.Fatal(err)
 		}

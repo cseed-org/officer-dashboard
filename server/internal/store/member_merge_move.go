@@ -80,7 +80,7 @@ func (q *Queries) MoveMerged(ctx context.Context, m MergeMove) (MergeLocal, erro
 		func() error { return q.moveAnswers(ctx, m) },
 		func() error { return q.moveAlumMark(ctx, m) },
 		func() error { return q.moveVisits(ctx, m, emails) },
-		func() error { return q.rememberMerged(ctx, m, accounts) },
+		func() error { return q.rememberMerged(ctx, m) },
 		// It runs before every commit, and a trial has none.
 		func() error { return q.settleOfficerLinks(ctx) },
 	} {
@@ -275,21 +275,16 @@ func (q *Queries) moveVisits(ctx context.Context, m MergeMove, emails string) er
 	return nil
 }
 
-// mergeTrace is what a merged record is still found by.
+// mergeTrace is what is still known of a merged record: the names and emails of both, as they were.
+// It is empty once the member they became was removed and their 30 days are over.
 type mergeTrace struct {
-	Names    []string `json:"names"`
-	Emails   []string `json:"emails"`
-	Accounts []string `json:"accounts"`
+	People []cloudflare.Person `json:"people"`
 }
 
-func (q *Queries) rememberMerged(ctx context.Context, m MergeMove, accounts []string) error {
-	trace := mergeTrace{Names: []string{}, Emails: memberKeys(m.WasKept, m.WasExtra), Accounts: accounts}
+func (q *Queries) rememberMerged(ctx context.Context, m MergeMove) error {
+	trace := mergeTrace{}
 	for _, p := range []cloudflare.Person{m.WasKept, m.WasExtra} {
-		for _, first := range []string{p.FirstName, deref(p.PreferredName)} {
-			if name := strings.TrimSpace(first + " " + p.LastName); first != "" && !slices.Contains(trace.Names, name) {
-				trace.Names = append(trace.Names, name)
-			}
-		}
+		trace.People = append(trace.People, cloudflare.Person{ID: p.ID, FirstName: p.FirstName, LastName: p.LastName, PreferredName: p.PreferredName, UWEmail: p.UWEmail, CSEmail: p.CSEmail, PersonalEmail: p.PersonalEmail})
 	}
 	raw, err := json.Marshal(trace)
 	if err != nil {
