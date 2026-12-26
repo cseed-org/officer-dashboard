@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/cseed-org/officer-dashboard/compare/v1.4.2...v1.5.0) (2026-12-26)
+
+
+### Features
+
+* **members:** show and save several majors for a member ([#502](https://github.com/cseed-org/officer-dashboard/issues/502)) ([a358459](https://github.com/cseed-org/officer-dashboard/commit/a3584592500f87238e32fafe610528b01b6848b7))
+
 ## [1.4.2](https://github.com/cseed-org/officer-dashboard/compare/v1.4.1...v1.4.2) (2026-12-26)
 
 
