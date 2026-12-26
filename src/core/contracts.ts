@@ -2142,8 +2142,10 @@ export type AttendanceKept = z.infer<typeof AttendanceKept>;
 /** One line of what Delete erases: what an event, or a file that waits for an answer (`eventId` null), has of the member. `survey`: an answer without a guest row. `otherName`: a name on it was never on their record. */
 export const ErasedVisit = z.object({eventId:z.string().nullable(),eventName:z.string(),startsAt:z.string(),kind:z.enum(['guest','survey','host','file']),names:z.array(z.string()),emails:z.array(z.string()),otherName:z.boolean()});
 export type ErasedVisit = z.infer<typeof ErasedVisit>;
-/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, and what it would leave. `fingerprint` stands for this list; Delete needs it. */
-export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit),kept:z.array(AttendanceKept),fingerprint:z.string()});
+/** Another record that Delete covers too, because it was merged into the member's. `name` is null once it is erased. */
+export const MergedRecord = z.object({id:z.string(),name:z.string().nullable()});
+/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, what it would leave, and the records merged into theirs that go with it. `fingerprint` stands for this list; Delete needs it. */
+export const MemberDeletePreviewResponse = z.object({merged:z.array(MergedRecord).default([]),erased:z.array(ErasedVisit),kept:z.array(AttendanceKept),fingerprint:z.string()});
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});

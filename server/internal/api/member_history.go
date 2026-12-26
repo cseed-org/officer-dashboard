@@ -51,8 +51,9 @@ type attendance struct {
 // the directory can be a day old. Without an answer, or without a plan, there is no Delete.
 // now is their record as it is, people every version of it. settled means their removal's 30 days
 // are over (store.SettleAttendance).
-func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, now, people []cloudflare.Person, undo memberUndo, settled bool) (attendance, error) {
-	a := attendance{trace: store.MemberTrace{PersonID: id, Record: personEmails(now...), Settled: settled}}
+func (c *Ctx) attendanceOf(d1 *cloudflare.Client, m memberTarget, now, people []cloudflare.Person, undo memberUndo) (attendance, error) {
+	id := m.person.ID
+	a := attendance{trace: store.MemberTrace{PersonID: id, Record: personEmails(now...), Settled: m.gone(), Merged: m.merged}}
 	t := &a.trace
 	ctx, q := c.Context(), c.S.db.Read()
 	attended, err := q.AttendanceEmails(ctx, undo.Attendance)
@@ -60,10 +61,7 @@ func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, now, people []cloud
 		return a, err
 	}
 	t.Own = foldEmails(append(personEmails(people...), attended...)...)
-	if t.Former, err = q.MemberAuditEmails(ctx, id); err != nil {
-		return a, err
-	}
-	if t.Names, err = q.MemberAuditNames(ctx, id); err != nil {
+	if t.Names, t.Former, err = q.AuditTraces(ctx, id, m.merged); err != nil {
 		return a, err
 	}
 	for _, p := range people {
@@ -151,6 +149,7 @@ func (a attendance) plan(ctx context.Context, q *store.Queries, undo memberUndo)
 // deleteList is a plan as the officer sees it. The fingerprint stands for the list they approved:
 // Delete erases that and nothing else. It is never stored.
 type deleteList struct {
+	Merged      []mergedRecordDTO   `json:"merged"`
 	Erased      []erasedVisitDTO    `json:"erased"`
 	Kept        []AttendanceKeptDTO `json:"kept"`
 	Fingerprint string              `json:"fingerprint"`
@@ -160,8 +159,23 @@ func keptOf(k store.KeptVisits) AttendanceKeptDTO {
 	return AttendanceKeptDTO{k.Email, append([]string{}, k.Names...), k.Rows, k.Reason}
 }
 
-func listOf(plan *store.ErasePlan) (deleteList, error) {
-	l := deleteList{Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
+// mergedRecordDTO is another record that Delete covers, because it was merged into the member's. Name
+// is null once it is erased, and for one merged into an earlier registration of the same ID.
+type mergedRecordDTO struct {
+	ID   string  `json:"id"`
+	Name *string `json:"name"`
+}
+
+func listOf(plan *store.ErasePlan, merged store.MergedRecords) (deleteList, error) {
+	l := deleteList{Merged: []mergedRecordDTO{}, Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
+	for _, id := range merged.Erased() {
+		d := mergedRecordDTO{ID: id}
+		if i := slices.IndexFunc(merged.People, func(p cloudflare.Person) bool { return p.ID == id }); i >= 0 {
+			name := memberName(merged.People[i])
+			d.Name = &name
+		}
+		l.Merged = append(l.Merged, d)
+	}
 	for _, v := range plan.Visits {
 		l.Erased = append(l.Erased, erasedVisitDTO{v.EventID, v.EventName, v.StartsAt, v.Kind, append([]string{}, v.Names...), append([]string{}, v.Emails...), v.OtherName})
 	}
@@ -190,7 +204,7 @@ func (a attendance) approved(ctx context.Context, q *store.Queries, undo memberU
 	if err != nil {
 		return nil, err
 	}
-	l, err := listOf(plan)
+	l, err := listOf(plan, a.trace.Merged)
 	if err == nil && l.Fingerprint != fingerprint {
 		err = errListChanged
 	}
@@ -207,6 +221,7 @@ func (t memberTarget) removalUndo() (undo memberUndo, err error) {
 			}
 		}
 	}
+	undo.Versions = append(undo.Versions, t.merged.People...)
 	return undo, nil
 }
 
@@ -233,7 +248,7 @@ func (c *Ctx) historyOf(d1 *cloudflare.Client, t memberTarget, undo memberUndo, 
 			now, people = append(now, p), append(people, p)
 		}
 	}
-	return c.attendanceOf(d1, t.person.ID, now, people, undo, t.gone())
+	return c.attendanceOf(d1, t, now, people, undo)
 }
 
 // knows says that a version of the person has nothing this wasn't worked out with.
@@ -264,6 +279,9 @@ func (c *Ctx) memberDeletePreview() error {
 	if err != nil {
 		return err
 	}
+	if err := c.readMerged(svc.Client, &t, false); err != nil {
+		return err
+	}
 	undo, err := t.removalUndo()
 	if err != nil {
 		return err
@@ -276,7 +294,7 @@ func (c *Ctx) memberDeletePreview() error {
 	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
 		plan, err := history.plan(ctx, q, undo)
 		if err == nil {
-			list, err = listOf(plan)
+			list, err = listOf(plan, t.merged)
 		}
 		return err
 	}); err != nil {

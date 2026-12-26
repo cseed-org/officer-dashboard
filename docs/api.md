@@ -831,8 +831,8 @@ date or a changed form answer counts as registering again, because members can e
 site.
 
 **Whose attendance.** `GET /api/members/:id/delete-preview` lists what Delete would erase on past events,
-with the names and emails on each, and what it would leave; the page shows it before Delete. It changes
-nothing, needs `edit_officers`, refuses connected agents, and answers 502 when D1 can't say who else has the
+with the names and emails on each, and what it would leave; the page shows it before Delete. `merged` names
+the other records Delete covers, because they were merged into this one. It changes nothing, needs `edit_officers`, refuses connected agents, and answers 502 when D1 can't say who else has the
 emails.
 
 **Delete erases only the list that was approved.** The preview has a `fingerprint`, and

@@ -9,13 +9,23 @@ import (
 	"officerdashboard/internal/store"
 )
 
+// expireRemovedMembers erases the private copies of removals and of merges whose 30 days are over.
 func (s *Server) expireRemovedMembers(ctx context.Context) error {
 	return s.db.Write(ctx, func(w *store.Queries) error {
 		n, err := w.ExpireRemovedMembers(ctx, s.nowMs())
 		if err == nil && n > 0 {
 			s.log.Info("erased removed members' saved copies", "count", n)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if n, err = w.ExpireMemberMerges(ctx, s.nowMs()); err == nil && n > 0 {
+			s.log.Info("erased the saved copies of member merges", "count", n)
+		}
+		if err != nil {
+			return err
+		}
+		return w.ForgetTraces(ctx)
 	})
 }
 
