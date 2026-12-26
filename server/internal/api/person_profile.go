@@ -350,6 +350,9 @@ func (c *Ctx) mergeUndo() error {
 		if _, err := c.canIn(w, auth.EditOfficers); err != nil {
 			return err
 		}
+		if err := c.answerSettledIn(w, id); err != nil {
+			return err
+		}
 		if res, err = w.UndoMerge(ctx, id, c.auditActor()); err != nil || res.MemberID == "" {
 			return err
 		}

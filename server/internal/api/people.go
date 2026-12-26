@@ -433,6 +433,9 @@ func (c *Ctx) matchReviewDecide() error {
 				return err
 			}
 		}
+		if err := c.answerSettledIn(w, c.R.PathValue("id")); err != nil {
+			return err
+		}
 		return w.DecideReview(ctx, c.R.PathValue("id"), confirm, c.auditActor())
 	})
 	switch {

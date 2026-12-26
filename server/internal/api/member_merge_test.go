@@ -512,6 +512,7 @@ func TestMergeLateStatementsNeverMatchAgain(t *testing.T) {
 		if l.d1.dump() != before {
 			t.Fatalf("a late merge ran again:\n%s", l.d1.dump())
 		}
+		syncMembers(t, l.testEnv) // the undo doesn't bring the extra member back here yet
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}
@@ -931,21 +932,18 @@ func TestMergeSavesLocalChangesFirst(t *testing.T) {
 	t.Parallel()
 	l := newMergeLab(t, mergeKinds[0])
 	r := l.request()
-	r.Local.Sections = map[string]store.MergeSection{
-		"links": {Original: map[string]json.RawMessage{"a1": json.RawMessage(`{"member":"m-vale"}`)}, Intended: map[string]json.RawMessage{"a1": json.RawMessage(`{"member":"m-rowan"}`)}},
-		"marks": {},
-	}
+	l.exec(`INSERT INTO member_emails(email,person_id,confirmed_at) VALUES('a1@mail.example','m-vale',1)`)
 	look := func(when string) {
 		t.Helper()
 		got := l.merges()[0].Local
-		links, ok, err := got.Section("links")
-		if err != nil || !ok || string(links.Original["a1"]) != `{"member":"m-vale"}` || string(links.Intended["a1"]) != `{"member":"m-rowan"}` {
-			t.Errorf("%s: %+v %v %v", when, links, ok, err)
+		confirmed, ok, err := got.Section("confirmed")
+		if err != nil || !ok || string(confirmed.Original["a1@mail.example"]) != `{"member":"m-vale","by":null,"at":1}` || string(confirmed.Intended["a1@mail.example"]) != `{"member":"m-rowan","by":null,"at":1}` {
+			t.Errorf("%s: %+v %v %v", when, confirmed, ok, err)
 		}
-		if marks, ok, err := got.Section("marks"); err != nil || !ok || len(marks.Original) != 0 {
+		if marks, ok, err := got.Section("alum"); err != nil || !ok || len(marks.Original) != 0 {
 			t.Errorf("%s: an empty section reads as %+v %v %v", when, marks, ok, err)
 		}
-		if _, ok, err := got.Section("guests"); err != nil || ok {
+		if _, ok, err := got.Section("later"); err != nil || ok {
 			t.Errorf("%s: a feature that didn't exist reads as %v %v", when, ok, err)
 		}
 	}

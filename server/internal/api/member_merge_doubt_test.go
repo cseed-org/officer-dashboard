@@ -424,6 +424,7 @@ func TestMergeNeverSharesAnAddressAnew(t *testing.T) {
 	t.Run("the kept member's", func(t *testing.T) {
 		l := newMergeLab(t, mergeKinds[3])
 		l.d1.exec(`UPDATE People SET uw_email='other@uw.example' WHERE person_id='m-rowan'`)
+		syncMembers(t, l.testEnv)
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}
@@ -442,7 +443,8 @@ func TestMergeNeverSharesAnAddressAnew(t *testing.T) {
 	// Someone who shared one address may not take the other.
 	l := newMergeLab(t, mergeKinds[3])
 	l.d1.exec(`UPDATE People SET uw_email='other@uw.example' WHERE person_id='m-rowan'`)
-	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-new','other@uw.example','Rowan','Vale','2026-01-01',1)`)
+	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-new','other@uw.example','Rowan','Vale','2026-01-01',1),('m-too','other@uw.example','Rowan','Vale','2026-01-01',1)`)
+	syncMembers(t, l.testEnv)
 	if err := l.merge(); err != nil {
 		t.Fatal(err)
 	}

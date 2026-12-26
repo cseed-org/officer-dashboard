@@ -77,8 +77,6 @@ type MergeRequest struct {
 	// Changes are the chosen values of the kept record, by D1 column: text, or nil for none.
 	Changes map[string]any
 	By      string
-	// Local is what the merge will change in the dashboard; its version is filled in.
-	Local store.MergeLocal
 }
 
 // mergeColumns can be chosen in a merge; true means it can't be empty.
@@ -128,14 +126,16 @@ func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err err
 		return "", err
 	}
 	now := s.nowMs()
-	r.Local.Version = store.MergeLocalVersion
 	m := store.MemberMerge{
 		ID: auth.UUID(), KeptID: r.KeptID, ExtraID: r.ExtraID, State: store.MergeMerging, StartedAt: now, StartedBy: &r.By,
-		UndoUntil: now + mergeUndoWindow.Milliseconds(), Plan: plan, Local: r.Local,
+		UndoUntil: now + mergeUndoWindow.Milliseconds(), Plan: plan,
 	}
 	if err := s.DB.WriteDurable(ctx, func(q *store.Queries) error {
 		// Again: another process may have begun one since.
 		if err := s.mergeable(ctx, q, "", r.KeptID, r.ExtraID); err != nil {
+			return err
+		}
+		if m.Local, err = tryMove(ctx, q, m); err != nil {
 			return err
 		}
 		if err := q.InsertMemberMerge(ctx, m); err != nil {
@@ -217,6 +217,9 @@ func (s *Service) mergeable(ctx context.Context, q *store.Queries, except, keptI
 	}
 	for _, st := range statuses {
 		if st.State == store.MemberExpired {
+			if except == "" && (st.PersonID == keptID || st.PersonID == extraID) {
+				return refuse("One of these records has a history that a merge can't take along yet, so they can't be merged.")
+			}
 			continue
 		}
 		if st.PersonID == keptID || st.PersonID == extraID {
@@ -431,7 +434,7 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		case !errors.Is(err, cloudflare.ErrUnreadable):
 			return s.unconfirmed(ctx, m, actor, begin)
 		case unsent:
-			return s.settle(ctx, m, actor, false, false)
+			return s.settle(ctx, m, now, actor, false, false)
 		default:
 			return s.stuck(ctx, m, actor, "D1 holds more of these two members than can be read, or something else than members")
 		}
@@ -446,9 +449,9 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		startable := begin && err == nil && at == 0 && now.Structure == plan.Structure
 		switch {
 		case unsent && !startable, !unsent && at == 0:
-			return s.settle(ctx, m, actor, false, refused)
+			return s.settle(ctx, m, now, actor, false, refused)
 		case at == end:
-			return s.settle(ctx, m, actor, true, false)
+			return s.settle(ctx, m, now, actor, true, false)
 		case at < 0:
 			return s.stuck(ctx, m, actor, "D1 doesn't hold what any step of it leaves behind, or not for certain: a record or a form was changed, is gone, or may be another one under the same ID")
 		case now.Structure != plan.Structure:
@@ -481,8 +484,10 @@ func taken(err error) error {
 	return err
 }
 
-// settle records that D1 holds the end of the plan (done) or its start.
-func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string, done, refused bool) error {
+// settle records that D1 holds the end of the plan (done) or its start. now is what D1 has. When a
+// merge is done, the dashboard's own rows move in the same transaction; when that fails nothing of it
+// is kept, and the merge waits as it was.
+func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflare.MergeView, actor *string, done, refused bool) error {
 	undo := m.State == store.MergeUndoing
 	action := "member.merged"
 	switch {
@@ -501,6 +506,7 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 	if done {
 		about["submissionsMoved"] = max(len(plan.First().ExtraOwns), len(plan.Last().ExtraOwns))
 	}
+	was := m
 	m.Undo, m.ExpiresAt, m.Tries, m.Problem = nil, nil, 0, nil
 	err := s.finish(ctx, func(ctx context.Context, q *store.Queries) error {
 		var err error
@@ -508,6 +514,12 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 			err = q.DeleteMemberMerge(ctx, m)
 		} else {
 			m.State = store.MergeMerged
+			if !undo {
+				if m.Moved, err = moveLocal(ctx, q, m, now, s.nowMs()); err != nil {
+					return err
+				}
+				about["changed"] = movedCounts(m.Moved)
+			}
 			err = q.UpdateMemberMerge(ctx, &m)
 		}
 		if err != nil {
@@ -518,18 +530,24 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, actor *string
 	if err == nil && !done {
 		return &MergeNotMade{Refused: refused}
 	}
+	if err != nil && done && !undo && !errors.Is(err, store.ErrMergeTaken) {
+		return errors.Join(err, s.notMoved(ctx, was, actor, err))
+	}
 	return taken(err)
 }
 
 // unconfirmed leaves it for later, and asks for a person when that has been so for long. The log
 // says it for the officer's own try and when a person is asked, not for each look.
 func (s *Service) unconfirmed(ctx context.Context, m store.MemberMerge, actor *string, begin bool) error {
+	return s.waits(ctx, m, actor, begin, fmt.Sprintf("D1 gave no answer that settles it, %d looks in a row", mergeTries))
+}
+
+func (s *Service) waits(ctx context.Context, m store.MemberMerge, actor *string, begin bool, problem string) error {
 	if !begin {
 		m.Tries++
 	}
 	ask := m.Tries >= mergeTries && m.Problem == nil
 	if ask {
-		problem := fmt.Sprintf("D1 gave no answer that settles it, %d looks in a row", mergeTries)
 		m.Problem = &problem
 	}
 	action := "member.merge_unfinished"
