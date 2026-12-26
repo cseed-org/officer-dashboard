@@ -256,8 +256,12 @@ func wayBack(r *cfsync.MergeRefused) (string, error) {
 		return "", err
 	}
 	parts, where := []string{}, ""
-	for _, m := range mergeColumns {
+	for _, m := range mergeShown {
 		if !slices.Contains(r.Columns, m.column) {
+			continue
+		}
+		if mark, ok := was[m.column].(float64); ok && m.column == formerColumn {
+			parts = append(parts, map[bool]string{false: "no ", true: "the "}[mark == 1]+m.name)
 			continue
 		}
 		value, _ := was[m.column].(string)
