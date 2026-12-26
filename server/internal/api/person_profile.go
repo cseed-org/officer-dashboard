@@ -299,7 +299,11 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 
 // personHistory fills in the timeline and the figures.
 func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonProfileDTO, kind, joined string, kept, accounts []string) error {
-	events, err := q.PersonEvents(ctx, kind, out.ID, kept, accounts)
+	onRecord, err := c.cachedMemberEmails(ctx, q)
+	if err != nil {
+		return err
+	}
+	events, err := q.PersonEvents(ctx, kind, out.ID, kept, accounts, onRecord)
 	if err != nil {
 		return err
 	}

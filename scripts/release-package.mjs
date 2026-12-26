@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the slim release package for one release tag: the tracked source that
 // `git archive` exports (so the exclusion list lives only in .gitattributes),
-// without screenshots, as officer-dashboard-<version>.tar.gz, .zip and
+// without screenshots and benchmarks, as officer-dashboard-<version>.tar.gz, .zip and
 // SHA256SUMS. release-package.yml attaches them to the GitHub Release.
 //
 //   node scripts/release-package.mjs build --ref vX.Y.Z --out dist (--published <file> | --backfill)

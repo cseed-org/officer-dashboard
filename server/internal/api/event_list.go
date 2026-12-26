@@ -32,7 +32,7 @@ func (c *Ctx) eventsListItems(ctx context.Context, q *store.Queries, cat *catalo
 	if err != nil {
 		return nil, err
 	}
-	if err := cat.loadFormer(ctx, q); err != nil {
+	if err := cat.loadFormer(ctx, c.S, q); err != nil {
 		return nil, err
 	}
 	zone := c.S.clubZone(ctx)
