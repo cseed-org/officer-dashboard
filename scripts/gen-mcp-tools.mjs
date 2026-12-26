@@ -28,7 +28,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * Not exposed: sign-in, onboarding and Google Calendar connection (browser flows), file
  * downloads (binary), /api/admin/* (owners, roles, accounts, service tokens: an agent must
  * never manage access or credentials), team changes (teams grant permissions; update_officer
- * and update_my_profile refuse them), officer invites (an invite link is a sign-up
+ * and update_my_profile refuse them), making someone a former officer or an officer again, officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
  * removing, restoring and deleting members and the potential alum mark (a person decides these),
