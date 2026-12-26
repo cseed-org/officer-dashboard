@@ -165,10 +165,11 @@ type settings struct {
 	ServiceAccountJSON, DriveRoot    string
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
-	OrgCalendarPushOff               bool // ORG_CALENDAR_PUSH=off
-	OrgCalendarPersonalMode          bool // ORG_CALENDAR_PERSONAL_MODE=1
-	LiveTypingOff                    bool // LIVE_TYPING=off
-	MemberMergingOff                 bool // MEMBER_MERGING=off
+	OrgCalendarPushOff               bool  // ORG_CALENDAR_PUSH=off
+	OrgCalendarPersonalMode          bool  // ORG_CALENDAR_PERSONAL_MODE=1
+	LiveTypingOff                    bool  // LIVE_TYPING=off
+	MemberMergingOff                 bool  // MEMBER_MERGING=off
+	MemberMergingErr                 error // another value than on and off, which only serve refuses
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -227,7 +228,13 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
 	s.OrgCalendarPersonalMode = env("ORG_CALENDAR_PERSONAL_MODE", "") == "1"
 	s.LiveTypingOff = strings.EqualFold(env("LIVE_TYPING", ""), "off")
-	s.MemberMergingOff = strings.EqualFold(env("MEMBER_MERGING", ""), "off")
+	switch v := env("MEMBER_MERGING", ""); strings.ToLower(strings.TrimSpace(v)) {
+	case "", "on":
+	case "off":
+		s.MemberMergingOff = true
+	default:
+		s.MemberMergingErr = fmt.Errorf("MEMBER_MERGING must be on or off (unset means on), not %q", v)
+	}
 	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
 	for _, key := range managed.Keys() {
 		if getenv(hostValuesKey) == "1" {
@@ -453,6 +460,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	}
 	if s.AccessModeErr != nil {
 		return s.AccessModeErr
+	}
+	if s.MemberMergingErr != nil {
+		return s.MemberMergingErr
 	}
 	s.DBPath, err = filepath.Abs(s.DBPath)
 	if err != nil {
