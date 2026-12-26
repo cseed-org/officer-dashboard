@@ -14,7 +14,8 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Merging two member records in D1, and undoing it. Nothing calls Merge or UndoMerge yet.
+// Merging two member records in D1, and undoing it. api/member_merging.go calls both,
+// and is switched off.
 //
 // cloudflare.MergePlan has the statements and why they can't run at the wrong moment. The rules here:
 //   - The plan is on disk before D1 is called, and every attempt is, before it is sent.
@@ -41,6 +42,9 @@ const (
 	// asked. It counts looks, not time: the officer's own try isn't one, the upkeep makes one every
 	// five minutes, and each sync makes one too. The looks go on after that.
 	mergeTries = 12
+	// settleShare is how long one look at the unsettled merges may take, or a third of the time that
+	// is left, so that a sync still gets to the members. The next look goes on from there.
+	settleShare = 90 * time.Second
 )
 
 var (
@@ -695,15 +699,28 @@ func (s *Service) SettleMerges(ctx context.Context) error {
 	return s.settleMerges(ctx)
 }
 
-// settleMerges looks at every unsettled merge. The caller holds the lock.
+// settleMerges looks at the unsettled merges in turn, as many as fit. The caller holds the lock.
 func (s *Service) settleMerges(ctx context.Context) error {
 	merges, err := s.DB.Read().UnsettledMerges(ctx)
 	if err != nil {
 		return err
 	}
+	last := slices.IndexFunc(merges, func(m store.MemberMerge) bool { return m.ID == s.settleTurn })
+	merges = slices.Concat(merges[last+1:], merges[:last+1])
 	var failures []error
+	share := settleShare
+	if end, ok := ctx.Deadline(); ok {
+		share = min(share, time.Until(end)/3)
+	}
+	shareCtx, cancel := context.WithTimeout(ctx, share)
+	defer cancel()
+	began := s.nowMs()
 	for _, m := range merges {
-		d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
+		if shareCtx.Err() != nil || s.nowMs()-began >= share.Milliseconds() {
+			break
+		}
+		s.settleTurn = m.ID
+		d1ctx, cancel := context.WithTimeout(shareCtx, mergeTimeout)
 		err := s.drive(ctx, d1ctx, m, nil, false)
 		cancel()
 		var not *MergeNotMade

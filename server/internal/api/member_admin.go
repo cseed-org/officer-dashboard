@@ -66,6 +66,7 @@ type memberTarget struct {
 	restored *store.MemberStatus // undone: an ordinary member, whose copy is kept a little longer
 	past     *store.MemberStatus // a removal whose 30 days are over
 	listed   bool                // in the local directory
+	merged   store.MergedRecords // see readMerged
 }
 
 func (t memberTarget) state() string {
@@ -196,6 +197,12 @@ func (c *Ctx) memberRemove() error {
 	}
 	if t.state() == store.MemberRemoved {
 		return conflict("That member is already removed")
+	}
+	if err := c.readMerged(d1, &t, true); err != nil {
+		return err
+	}
+	if err := c.neededForMerge(t.person.ID); err != nil {
+		return err
 	}
 	operation := auth.UUID()
 	got, err := c.takeFromD1(d1, t, "remove", operation, both)
@@ -435,14 +442,11 @@ func (c *Ctx) memberDelete() error {
 	if err := c.neededForUndo(id); err != nil {
 		return err
 	}
-	// An Undo D1 never answered can still run, and would put them back after this.
-	lost, err := c.S.db.Read().LostUndo(c.Context(), id, c.S.nowMs()-store.RemovalSettles.Milliseconds())
-	if err != nil {
+	if err := c.readMerged(d1, &t, false); err != nil {
 		return err
 	}
-	if lost != nil {
-		at := time.UnixMilli(*lost).Add(store.RemovalSettles + time.Minute - time.Millisecond).In(c.S.clubLocation(c.Context(), c.S.db.Read()))
-		return conflict("Nothing was changed. Cloudflare never answered a recent Undo and could still make it, which would put them back after you delete them. Try again at " + at.Format("3:04 PM MST") + ".")
+	if err := c.undoMayRun(id); err != nil {
+		return err
 	}
 	// Accounts an earlier Remove turned off still count, here and in the log.
 	undo, err := t.removalUndo()
@@ -475,7 +479,7 @@ func (c *Ctx) memberDelete() error {
 		if t.status != nil {
 			now = append(now, t.person)
 		}
-		if history, err = c.attendanceOf(d1, id, now, got.people, undo, t.gone()); err != nil {
+		if history, err = c.attendanceOf(d1, t, now, got.people, undo); err != nil {
 			return c.unfinished("deletion", err)
 		}
 	}
@@ -519,7 +523,10 @@ func (c *Ctx) memberDelete() error {
 		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, got.logged(map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "attendanceRowsKept": rowsLeft, "alsoBlanked": plan.AuditIDs(), "accounts": append([]memberUndoAccount{}, undo.Accounts...)})); err != nil {
 			return err
 		}
-		if _, err := w.ScrubMemberAudit(ctx, id); err != nil {
+		if _, err := w.ScrubMemberAudit(ctx, id, t.merged.Blank); err != nil {
+			return err
+		}
+		if err := c.deleteMerged(ctx, w, t, operation); err != nil {
 			return err
 		}
 		// Rows that were filed under them by mistake go to the member whose email it is.
@@ -758,8 +765,14 @@ func (c *Ctx) memberAdminDetail(ctx context.Context, q *store.Queries, t memberT
 			return nil, nil, nil, err
 		}
 		removal, accounts = &d, d.Accounts
-	} else if accounts, err = c.memberAccounts(ctx, q, t.person.ID, personEmails(t.person), memberUndo{}); err != nil {
-		return nil, nil, nil, err
+	} else {
+		merged, err := q.MergedRecords(ctx, t.person.ID, t.person.JoinDate)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if accounts, err = c.memberAccounts(ctx, q, t.person.ID, personEmails(append(merged.People, t.person)...), memberUndo{}); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	if !c.has(auth.Admin) {
 		return removal, nil, accounts, nil

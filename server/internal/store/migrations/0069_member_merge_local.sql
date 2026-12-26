@@ -5,8 +5,8 @@ ALTER TABLE member_merges ADD COLUMN moved_json TEXT CHECK(moved_json IS NULL OR
 --> statement-breakpoint
 -- A member record that was merged into another, one row per registration: the same ID with another
 -- join date is somebody else, and so is the member it became. trace_json is private: the names and
--- emails both records had, and the officer accounts with those. It outlives the merge's own row, so
--- that Remove and Delete still find what is theirs.
+-- emails both records had. It outlives the merge's own row, so that Remove and Delete still find what
+-- is theirs, officer accounts included.
 -- No foreign key: every sync refills the mirror. merge_id outlives its row.
 CREATE TABLE merged_members (
  old_id TEXT NOT NULL,
