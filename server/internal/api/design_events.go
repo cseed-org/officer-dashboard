@@ -178,7 +178,7 @@ func (c *Ctx) eventDesignNeed() error {
 				return err
 			}
 		}
-		dc, err := loadDesignCtx(ctx, w, viewer)
+		dc, err := c.S.loadDesignCtx(ctx, w, viewer)
 		if err != nil {
 			return err
 		}

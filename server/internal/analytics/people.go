@@ -71,6 +71,7 @@ type Person struct {
 	Name     string // members only
 	Joined   *Joined
 	Attended []Attended // oldest first
+	visits   int
 }
 
 // In counts a person's check-ins at events in a span. Those at events without a date are in none.
@@ -108,34 +109,51 @@ type Book struct {
 
 // Open sorts the input.
 func Open(in Input) *Book {
-	b := &Book{Input: in, byID: map[PersonID]*Person{}, events: map[string]*Event{}, checked: map[string][]*Person{}, Current: TermOf(in.Now.In(in.Loc))}
+	b := &Book{Input: in, byID: make(map[PersonID]*Person, len(in.Members)), events: make(map[string]*Event, len(in.Events)), checked: make(map[string][]*Person, len(in.Events)), Current: TermOf(in.Now.In(in.Loc))}
 	b.end = b.ago(0)
 	for i := range in.Events {
 		e := &b.Events[i]
 		b.events[e.ID] = e
 	}
-	for _, m := range in.Members {
+	people, joined := make([]Person, len(in.Members)), make([]Joined, len(in.Members))
+	b.People = make([]*Person, 0, len(in.Members))
+	for i, m := range in.Members {
 		id := PersonID{true, m.ID}
 		if in.LeaveOut[id] {
 			continue
 		}
-		p := &Person{ID: id, Name: m.Name}
+		p := &people[i]
+		p.ID, p.Name = id, m.Name
 		if j, ok := ParseJoined(m.JoinDate, in.Loc); ok && j.At.Before(b.end) {
-			p.Joined = &j
+			joined[i] = j
+			p.Joined = &joined[i]
 		} else {
 			b.NoDate++
 		}
 		b.byID[id] = p
 		b.People = append(b.People, p)
 	}
-	for _, v := range in.Visits {
+	b.checkIns(in)
+	for _, p := range b.People {
+		slices.SortFunc(p.Attended, func(x, y Attended) int {
+			return cmp.Or(x.When.Compare(y.When), x.In.Compare(y.In), cmp.Compare(x.EventID, y.EventID))
+		})
+	}
+	return b
+}
+
+// checkIns gives every check-in to its event and its person. It counts each person's first, so that
+// all of them fit in one list that is made once.
+func (b *Book) checkIns(in Input) {
+	who := make([]*Person, len(in.Visits)) // nil for a check-in that is nobody's here
+	for i, v := range in.Visits {
 		e := b.events[v.EventID]
 		if e == nil || in.LeaveOut[v.Person] {
 			continue
 		}
 		if v.Person.ID == "" {
 			b.Erased++
-			b.checked[v.EventID] = append(b.checked[v.EventID], nil)
+			b.checked[e.ID] = append(b.checked[e.ID], nil)
 			continue
 		}
 		p := b.byID[v.Person]
@@ -144,20 +162,30 @@ func Open(in Input) *Book {
 			b.byID[v.Person] = p
 			b.People = append(b.People, p)
 		}
-		a := Attended{EventID: e.ID, When: e.Start, In: v.CheckedIn, Term: b.TermOf(e)}
+		b.checked[e.ID] = append(b.checked[e.ID], p)
+		who[i] = p
+		p.visits++
+	}
+	all, terms := make([]Attended, len(in.Visits)), make(map[*Event]Term, len(in.Events))
+	for _, p := range b.People {
+		p.Attended, all = all[:0:p.visits], all[p.visits:]
+	}
+	for i := range in.Events {
+		terms[&b.Events[i]] = b.TermOf(&b.Events[i])
+	}
+	for i, v := range in.Visits {
+		p := who[i]
+		if p == nil {
+			continue
+		}
+		e := b.events[v.EventID]
+		a := Attended{EventID: e.ID, When: e.Start, In: v.CheckedIn, Term: terms[e]}
 		if a.Term == NoTerm {
 			a.When = v.CheckedIn
 			b.Undated++
 		}
 		p.Attended = append(p.Attended, a)
-		b.checked[e.ID] = append(b.checked[e.ID], p)
 	}
-	for _, p := range b.People {
-		slices.SortFunc(p.Attended, func(x, y Attended) int {
-			return cmp.Or(x.When.Compare(y.When), x.In.Compare(y.In), cmp.Compare(x.EventID, y.EventID))
-		})
-	}
-	return b
 }
 
 // TermOf is an event's term: its start date in the club's time zone.

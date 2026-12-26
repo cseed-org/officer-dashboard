@@ -272,18 +272,40 @@ const FormerOfficer = "A former officer"
 // named only while one of its addresses is a current member's. Whose credit the event is, MatchOfficer
 // says; that doesn't matter here.
 func (q *Queries) FormerOfficers(ctx context.Context, users []User) (map[string]bool, error) {
+	return q.FormerOfficersBy(ctx, users, func() (map[string]string, error) { return q.MemberIDsByEmail(ctx) })
+}
+
+// FormerOfficersBy is FormerOfficers for a caller that may have MemberIDsByEmail already. It asks
+// only when an account is off.
+func (q *Queries) FormerOfficersBy(ctx context.Context, users []User, memberIDsByEmail func() (map[string]string, error)) (map[string]bool, error) {
 	out := map[string]bool{}
 	if !slices.ContainsFunc(users, func(u User) bool { return !u.Active }) {
 		return out, nil
 	}
-	members, err := q.MemberMatches(ctx)
+	onRecord, err := memberIDsByEmail()
+	if err != nil {
+		return nil, err
+	}
+	addresses := func(u User) (out []string) {
+		for _, e := range []*string{u.SchoolEmail, u.PersonalEmail, u.Email} {
+			if e != nil {
+				out = append(out, Fold(strings.TrimSpace(*e)))
+			}
+		}
+		return out
+	}
+	emails := []string{}
+	for _, u := range users {
+		if !u.Active {
+			emails = append(emails, addresses(u)...)
+		}
+	}
+	members, err := q.currentMemberEmails(ctx, emails, onRecord)
 	if err != nil {
 		return nil, err
 	}
 	for _, u := range users {
-		out[u.ID] = !u.Active && !slices.ContainsFunc([]*string{u.SchoolEmail, u.PersonalEmail, u.Email}, func(e *string) bool {
-			return e != nil && members[Fold(strings.TrimSpace(*e))].PersonID != ""
-		})
+		out[u.ID] = !u.Active && !slices.ContainsFunc(addresses(u), func(e string) bool { return members[e] })
 	}
 	return out, nil
 }

@@ -148,6 +148,7 @@ type Server struct {
 	memberMu         sync.Mutex
 	memberEmails     map[string]string
 	memberGeneration int64
+	memberReads      map[int64]*memberRead // by generation, while they run
 	// removalReminder is when MemberUpkeep, its only user, last reminded about an unfinished removal.
 	removalReminder time.Time
 	// mergeReminder is the same for a merge that waits for a person.

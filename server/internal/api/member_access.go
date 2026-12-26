@@ -193,20 +193,27 @@ type linkedAccount struct {
 
 // linkedAccounts are the active officer accounts with any of a member's emails.
 func linkedAccounts(ctx context.Context, q *store.Queries, id string, emails []string) ([]linkedAccount, error) {
-	others, err := q.OtherMemberEmails(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 	users, err := q.Users(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []linkedAccount{}
+	out, addresses := []linkedAccount{}, []string{}
 	for _, u := range users {
 		theirs := accountEmails(u)
 		if u.Active && slices.ContainsFunc(theirs, func(e string) bool { return slices.Contains(emails, e) }) {
-			out = append(out, linkedAccount{u, slices.ContainsFunc(theirs, func(e string) bool { return others[e] })})
+			out = append(out, linkedAccount{User: u})
+			addresses = append(addresses, theirs...)
 		}
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	others, err := q.EmailsOfOthers(ctx, id, addresses)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].shared = slices.ContainsFunc(accountEmails(out[i].User), func(e string) bool { return others[e] })
 	}
 	return out, nil
 }

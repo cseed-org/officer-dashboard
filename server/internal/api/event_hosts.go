@@ -162,7 +162,7 @@ func hostSnapshot(snap map[string]any, h *store.EventHosts) map[string]any {
 
 // hostProfiles lists the host officers for the event page: the lead first, each with
 // their role (title) and team names.
-func hostProfiles(ctx context.Context, q *store.Queries, cat *catalog, e *store.Event) ([]HostProfile, error) {
+func (s *Server) hostProfiles(ctx context.Context, q *store.Queries, cat *catalog, e *store.Event) ([]HostProfile, error) {
 	h, err := currentHosts(ctx, q, e.ID)
 	if err != nil {
 		return nil, err
@@ -171,7 +171,7 @@ func hostProfiles(ctx context.Context, q *store.Queries, cat *catalog, e *store.
 	if err != nil {
 		return nil, err
 	}
-	if err := cat.loadFormer(ctx, q); err != nil {
+	if err := cat.loadFormer(ctx, s, q); err != nil {
 		return nil, err
 	}
 	out := []HostProfile{}

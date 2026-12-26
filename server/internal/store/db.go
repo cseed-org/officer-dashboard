@@ -31,6 +31,12 @@ import (
 // needle with the same code.
 func Fold(s string) string { return strings.ToLower(s) }
 
+// folded is fold() of a text column in SQL. What is only ASCII, which is nearly everything, SQLite's
+// own lower() folds the same without a call into Go for every row.
+func folded(text string) string {
+	return `CASE WHEN length(` + text + `)=octet_length(` + text + `) THEN lower(` + text + `) ELSE fold(` + text + `) END`
+}
+
 const driverName = "sqlite3_fold"
 
 func init() {
@@ -279,8 +285,18 @@ type Q interface {
 
 // Queries is the typed method set, bound to the reader pool or to one write transaction.
 type Queries struct {
-	q     Q
-	cache *queryCache
+	q       Q
+	cache   *queryCache
+	writing bool // in a write that can still be rolled back
+}
+
+// Writing says that what is read here may never be committed, so nothing may be kept of it.
+func (q *Queries) Writing() bool { return q.writing }
+
+// InTx says that everything read here is from one moment of the database, over one connection.
+func (q *Queries) InTx() bool {
+	_, ok := q.q.(*sql.Tx)
+	return ok
 }
 
 // prepared returns the cached statement for query. Preparing can wait for a free
@@ -365,7 +381,7 @@ func (d *DB) runTx(ctx context.Context, tx *sql.Tx, fn func(w *Queries) error) e
 			panic(p)
 		}
 	}()
-	w := &Queries{q: tx}
+	w := &Queries{q: tx, writing: true}
 	err := fn(w)
 	if err == nil && !d.unmigrated {
 		err = w.settleOfficerLinks(ctx)
