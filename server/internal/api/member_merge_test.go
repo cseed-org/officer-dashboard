@@ -963,6 +963,32 @@ func TestMergeSavesLocalChangesFirst(t *testing.T) {
 	look("merged")
 }
 
+// D1 makes a merge and says it refused. The officer undoes it at once, and D1 runs the same request
+// again.
+func TestMergeRefusedUndoneAndRunAgain(t *testing.T) {
+	t.Parallel()
+	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
+		l := newMergeLab(t, kind)
+		before := l.d1.dump()
+		body := l.once(func(w http.ResponseWriter, body string) {
+			l.some(body, len(batchOf(t, body)))
+			refuseD1(w)
+		})
+		_ = l.merge()
+		_ = l.undo()
+		l.d1.later(*body)
+		l.kept("run again at once")
+		l.settle()
+		if err := l.undo(); err != nil {
+			t.Fatal(err)
+		}
+		l.d1.later(*body)
+		if l.state() != "" || l.d1.dump() != before {
+			t.Fatalf("state %q, D1 has\n%s", l.state(), l.d1.dump())
+		}
+	})
+}
+
 // Random merges, undos, syncs and failing D1 calls. At every moment both originals are in D1 or in
 // the private copy, and once D1 answers again it holds one end or the other.
 func TestMergeRandomFailuresLoseNothing(t *testing.T) {
