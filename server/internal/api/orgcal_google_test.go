@@ -633,7 +633,7 @@ func TestOrgCalendarGoogleProgramSkipMoveAndRestore(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/programs/"+id+"/exceptions?onDate=2026-11-03", nil, who))
 	e.srv.WaitBackground()
 }
-func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
+func orgGoogleEnv(t testing.TB, opts ...func(*Config)) (*testEnv, *orgFake) {
 	f := &orgFake{events: map[string][]orgcal.Event{}}
 	httpSrv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(httpSrv.Close)
