@@ -9,7 +9,7 @@
   "server/internal/api/officers.go": 933,
   "server/internal/api/portal.go": 1063,
   "server/internal/api/requests.go": 1011,
-  "server/internal/files/drive.go": 1185,
+  "server/internal/files/drive.go": 1153,
   "server/internal/setup/cffake/account.go": 841,
   "server/internal/setup/cfprovision/discover.go": 937,
   "server/internal/setup/verify_cmd.go": 872,

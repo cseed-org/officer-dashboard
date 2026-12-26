@@ -1,7 +1,6 @@
 package files
 
 import (
-	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -16,9 +15,7 @@ import (
 	"io"
 	"math/big"
 	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
@@ -27,8 +24,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"officerdashboard/internal/auth"
 )
 
 // ServiceAccount is the part of a Google service-account key file the JWT flow needs.
@@ -401,17 +396,13 @@ func (d *Drive) dropToken() {
 }
 
 // once sends one request to an absolute googleapis URL and returns the response whatever its
-// status; the error is a token or transport failure.
-func (d *Drive) once(ctx context.Context, method, rawURL string, header http.Header, body []byte) (*http.Response, error) {
+// status; the error is a token or transport failure. The body is sent as one, in the order given.
+func (d *Drive) once(ctx context.Context, method, rawURL string, header http.Header, body ...[]byte) (*http.Response, error) {
 	tok, err := d.accessToken(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var rd io.Reader
-	if body != nil {
-		rd = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, rd)
+	req, err := newRequest(ctx, method, rawURL, body)
 	if err != nil {
 		return nil, err
 	}
@@ -475,10 +466,10 @@ func (d *Drive) parseRetryAfter(v string) (time.Duration, bool) {
 }
 
 // send makes a request with bounded retries and returns a 2xx response, or the last error.
-func (d *Drive) send(ctx context.Context, method, rawURL string, header http.Header, body []byte) (*http.Response, error) {
+func (d *Drive) send(ctx context.Context, method, rawURL string, header http.Header, body ...[]byte) (*http.Response, error) {
 	refreshed := false
 	for attempt := 0; ; attempt++ {
-		res, err := d.once(ctx, method, rawURL, header, body)
+		res, err := d.once(ctx, method, rawURL, header, body...)
 		if err == nil {
 			if res.StatusCode/100 == 2 {
 				return res, nil
@@ -505,8 +496,8 @@ func (d *Drive) send(ctx context.Context, method, rawURL string, header http.Hea
 	}
 }
 
-func (d *Drive) call(ctx context.Context, method, path string, header http.Header, body []byte) (*http.Response, error) {
-	return d.send(ctx, method, d.base+path, header, body)
+func (d *Drive) call(ctx context.Context, method, path string, header http.Header, body ...[]byte) (*http.Response, error) {
+	return d.send(ctx, method, d.base+path, header, body...)
 }
 
 func (d *Drive) callJSON(ctx context.Context, method, path string, payload any, out any) error {
@@ -743,29 +734,6 @@ func (d *Drive) List(ctx context.Context, folderID string) ([]Entry, error) {
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Name < found[j].Name })
 	return found, nil
-}
-
-func multipartBody(meta any, mimeType string, media []byte) ([]byte, string) {
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	_ = mw.SetBoundary("cseed_" + auth.UUID())
-	mp, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"application/json; charset=UTF-8"}})
-	raw, _ := json.Marshal(meta)
-	_, _ = mp.Write(raw)
-	fp, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {mimeType}})
-	_, _ = fp.Write(media)
-	_ = mw.Close()
-	return buf.Bytes(), "multipart/related; boundary=" + mw.Boundary()
-}
-
-func (d *Drive) uploadJSON(ctx context.Context, method, path string, meta any, mimeType string, media []byte, out any) error {
-	body, ct := multipartBody(meta, mimeType, media)
-	res, err := d.call(ctx, method, path, http.Header{"Content-Type": {ct}}, body)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 }
 
 // Put uploads a receipt or design file under the folder path below the root folder (or
