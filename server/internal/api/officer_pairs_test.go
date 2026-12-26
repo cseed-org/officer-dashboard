@@ -203,6 +203,13 @@ func TestWhatNeedsAnotherLook(t *testing.T) {
 	if r.at("paused", 0, "member") != nil || r.str("paused", 0, "removal", "name") != "First Sample" {
 		t.Errorf("a removed member: %s", r.Raw)
 	}
+	// Only a removal that Cloudflare confirmed runs out, and takes the link with it.
+	for _, state := range []string{"removed", "removing", "restored"} {
+		e.exec(`UPDATE member_status SET state=?`, state)
+		if r := e.mustOK(e.get(linksPath, who)); r.str("paused", 0, "removal", "state") != state {
+			t.Errorf("a member who is %s: %v", state, r.at("paused", 0, "removal"))
+		}
+	}
 }
 
 // Whatever paused a link and whatever the emails say, the list has it, with what ends it.
