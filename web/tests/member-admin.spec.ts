@@ -284,7 +284,7 @@ for (const theme of THEMES) {
 test('A refusal from Cloudflare is shown and nothing is removed', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
   await devLoginOwner(page);
-  const refusal = 'Cloudflare D1 refused, so nothing was changed. Cloudflare said: D1 is read-only';
+  const refusal = 'Cloudflare D1 refused. Nothing is known to have changed, and their record is saved. Cloudflare said: D1 is read-only';
   const api = await standIn(page, { refuse: refusal });
   await page.goto('/members');
   await menu(page, 'Ada Seed', 'Remove…');
