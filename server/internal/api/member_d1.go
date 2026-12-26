@@ -495,7 +495,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if err != nil {
 			return out, err
 		}
-		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: past.Attendance}); err != nil {
+		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: past.Attendance, Expired: &past}); err != nil {
 			return out, err
 		}
 	}
@@ -570,10 +570,10 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	switch {
 	case err != nil:
 		return out, err
-	case refused && before != nil && before.State != store.MemberRestored:
+	case refused && removed:
 		return out, fail(502, "internal", "Cloudflare D1 refused. Nothing is known to have changed. Their saved record stays under Show removed: try again in 20 minutes."+d1Reason(remoteErr))
 	case refused:
-		return out, fail(502, "internal", "Cloudflare D1 refused. Nothing is known to have changed, and their record is saved. The dashboard checks again by itself in about 20 minutes. If nothing changed, they are a member again. Until then they are under Show removed."+d1Reason(remoteErr))
+		return out, fail(502, "internal", "Cloudflare D1 refused. Nothing is known to have changed, and their record is saved. The dashboard checks again by itself in about 20 minutes. If nothing changed, they are an ordinary member again. Until then they are also under Show removed. If they are still there after that, press Sync now."+d1Reason(remoteErr))
 	}
 	return out, fail(502, "internal", "Cloudflare D1 did not confirm the change, and may still make it. Their record is kept: find them under Show removed and try again in a few minutes.")
 }
