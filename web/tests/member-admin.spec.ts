@@ -675,6 +675,7 @@ for (const theme of THEMES) {
     for (const [name, removal, line, advice] of [
       ['back', { mismatch: 'back' }, 'Cloudflare has them again · Undo until', 'Undo the removal to bring them back here too.'],
       ['gone', { state: 'restored', mismatch: 'gone' }, 'Undo not finished', 'Undo it again to put back what is missing.'],
+      ['removing', { state: 'removing' }, 'Removal not confirmed by Cloudflare', 'this closes by itself about 20 minutes after the last try.'],
     ] as const) {
       const api = await open(removal);
       await expect(row(page, 'm-bo')).toContainText(line);

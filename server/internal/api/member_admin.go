@@ -112,9 +112,10 @@ func snapshotOf(st store.MemberStatus) (cloudflare.MemberRecord, cloudflare.Pers
 }
 
 // stillKept: a removal that can be undone, or that D1 never confirmed, or whose Undo isn't sure to
-// last. The last two don't run out: their copy may be the only one there is.
+// last. The last two don't run out, nor does one with a delete that may still run: their copy may be
+// the only one there is.
 func stillKept(st store.MemberStatus, now int64) bool {
-	return st.State == store.MemberRemoving || st.State == store.MemberRestored || st.State == store.MemberRemoved && st.UndoUntil > now
+	return st.State == store.MemberRemoving || st.State == store.MemberRestored || st.State == store.MemberRemoved && (st.UndoUntil > now || !st.Settled(now))
 }
 
 // loadMemberTarget finds a current or removed member; ErrNotFound once a removal's 30 days are
