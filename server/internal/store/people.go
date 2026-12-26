@@ -1108,8 +1108,8 @@ type SharedEmail struct {
 	Member string `json:"member"` // their name
 }
 
-// EmailsAlsoOn finds these addresses on the records of members other than person.
-func (q *Queries) EmailsAlsoOn(ctx context.Context, person string, emails []string) ([]SharedEmail, error) {
+// EmailsAlsoOn finds these addresses on the records of members other than people.
+func (q *Queries) EmailsAlsoOn(ctx context.Context, people, emails []string) ([]SharedEmail, error) {
 	out := []SharedEmail{}
 	if len(emails) == 0 {
 		return out, nil
@@ -1118,9 +1118,9 @@ func (q *Queries) EmailsAlsoOn(ctx context.Context, person string, emails []stri
 	if err != nil {
 		return nil, err
 	}
-	err = iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name || ' ' || m.last_name FROM json_each(?1) e JOIN members_mirror m ON m.person_id <> ?2
+	err = iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name || ' ' || m.last_name FROM json_each(?1) e JOIN members_mirror m ON m.person_id NOT IN (SELECT value FROM json_each(?2))
 		AND e.value IN (lower(trim(m.uw_email, char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.cs_email'), char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.personal_email'), char(9,10,13,32))))
-		ORDER BY e.key, m.person_id`, string(raw), person)).each(func(rows *sql.Rows) error {
+		ORDER BY e.key, m.person_id`, string(raw), jsonList(people))).each(func(rows *sql.Rows) error {
 		var s SharedEmail
 		err := rows.Scan(&s.Email, &s.Member)
 		out = append(out, s)

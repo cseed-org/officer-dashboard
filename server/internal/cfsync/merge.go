@@ -90,10 +90,16 @@ type MergeRequest struct {
 // UndoRequest is an undo that an officer confirmed.
 type UndoRequest struct {
 	ID, By string
-	// Seen is the list from UndoLeaves that they confirmed. With another one now, nothing is undone.
-	Seen []store.MergeStay
 	// Agreed is as in MergeRequest.
-	Agreed func(q *store.Queries) error
+	Agreed func(q *store.Queries, now UndoOutcome) error
+}
+
+// UndoOutcome is what an undo makes of the two members. It holds private data.
+type UndoOutcome struct {
+	Kept, Extra cloudflare.Person
+	Back        store.MergeReturn
+	// Stays is what it can't put back as it was.
+	Stays []store.MergeStay
 }
 
 // mergeColumns can be chosen in a merge; true means it can't be empty.
@@ -170,19 +176,20 @@ func (s *Service) Merge(ctx context.Context, r MergeRequest) (id string, err err
 	return m.ID, s.drive(ctx, d1ctx, m, &r.By, true)
 }
 
-// UndoLeaves is what an undo couldn't put back as it was now, for the officer to see before
-// they confirm it. It changes nothing, and refuses what UndoMerge refuses. The caller holds the lock.
-func (s *Service) UndoLeaves(ctx context.Context, id string) (stays []store.MergeStay, err error) {
+// PreviewUndo is what an undo would do now, for the officer to see before they confirm it. It
+// changes nothing, and refuses what UndoMerge refuses. The caller holds the lock.
+func (s *Service) PreviewUndo(ctx context.Context, id string) (out UndoOutcome, err error) {
 	d1ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
 	m, undo, err := s.undoable(ctx, d1ctx, id)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	return stays, s.DB.Write(ctx, func(q *store.Queries) error {
-		stays, err = tryBack(ctx, q, m, undo)
+	err = s.DB.Write(ctx, func(q *store.Queries) (err error) {
+		out, err = tryBack(ctx, q, m, undo)
 		return err
 	})
+	return out, err
 }
 
 // undoable finds a merge that can be undone, and plans that.
@@ -223,15 +230,12 @@ func (s *Service) UndoMerge(ctx context.Context, r UndoRequest) error {
 		if err := s.mergeable(ctx, q, m.ID, m.KeptID, m.ExtraID); err != nil {
 			return err
 		}
-		stays, err := tryBack(ctx, q, m, undo)
+		now, err := tryBack(ctx, q, m, undo)
 		if err != nil {
 			return err
 		}
-		if !slices.Equal(stays, r.Seen) {
-			return refuse("What this undo can't put back has changed since you looked. Look at the list again.")
-		}
 		if r.Agreed != nil {
-			if err := r.Agreed(q); err != nil {
+			if err := r.Agreed(q, now); err != nil {
 				return err
 			}
 		}
@@ -329,7 +333,7 @@ func unplanned(err error) error {
 	case errors.Is(err, cloudflare.ErrStructureChanged):
 		return refuse("The membership database's structure has changed. Nothing was changed.")
 	case errors.Is(err, cloudflare.ErrNotTheOriginal):
-		return refuse("The kept record's name or join date was changed since the merge, or a form that has to go back is gone, changed or used for somebody else. The dashboard can't be sure these are still the same, so it changes nothing.")
+		return refuse("The kept record's name or join date was changed since the merge (without a sign-up form of its own, any other detail counts too), or a form that has to go back is gone, changed or used for somebody else. The dashboard can't be sure these are still the same, so it changes nothing.")
 	}
 	return refuse("These records hold something that merging can't write back.")
 }

@@ -68,15 +68,21 @@ func TestMergingIsSwitchedOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		uses += strings.Count(string(raw), "mergesInTests bool") + strings.Count(string(raw), "!c.S.mergesInTests")
-		if n := strings.Count(string(raw), ".mergesInTests"); n != strings.Count(string(raw), "!c.S.mergesInTests") || strings.Contains(string(raw), "mergesInTests:") {
+		uses += strings.Count(string(raw), "mergesInTests bool") + strings.Count(string(raw), "|| s.mergesInTests")
+		if n := strings.Count(string(raw), ".mergesInTests"); n != strings.Count(string(raw), "|| s.mergesInTests") || strings.Contains(string(raw), "mergesInTests:") {
 			t.Errorf("%s sets mergesInTests", name)
 		}
 	}
 	if uses != 2 {
-		t.Errorf("mergesInTests is in %d places, want its declaration and mergingAllowed", uses)
+		t.Errorf("mergesInTests is in %d places, want its declaration and mergingOn", uses)
 	}
 	l := newMergeLab(t, mergeKinds[0])
+	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.at("merging") != false || p.at("merge") != nil {
+		t.Errorf("the profile offers merging: %v %v", p.at("merging"), p.at("merge"))
+	}
+	if d := l.mustOK(l.get("/api/people/duplicates", l.owner())); d.at("merging") != false {
+		t.Error("the duplicates offer merging")
+	}
 	before := l.d1.dump()
 	l.d1.seen = nil
 	for name, ask := range map[string]func(who actor) reply{
@@ -160,7 +166,7 @@ func TestMergeUndoSaysWhatStays(t *testing.T) {
 	l.exec(`UPDATE member_emails SET confirmed_at=5 WHERE email='a1@mail.example'`)
 	wantRefusal(t, "the list grew", l.confirmUndo(seen, owner), 409, "Look at it again")
 	seen = l.mustOK(l.get(mergePath+"/undo", owner))
-	if s := seen.list("stays"); len(s) != 1 || seen.str("stays", 0, "kind") != "confirmed" || seen.str("stays", 0, "name") != "a1@mail.example" || seen.str("stays", 0, "goes") != "kept" {
+	if s := seen.list("stays"); len(s) != 1 || seen.str("stays", 0, "kind") != "confirmed" || seen.str("stays", 0, "name") != "a1@mail.example" || seen.at("stays", 0, "goes") != nil {
 		t.Errorf("stays %v", s)
 	}
 	l.mustOK(l.confirmUndo(seen, owner))
@@ -180,7 +186,7 @@ func TestMergeUndoSaysWhatStays(t *testing.T) {
 		s := func(key string) any { return seen.at("stays", i, key) }
 		got = append(got, fmt.Sprint(s("kind"), s("name"), s("event"), s("goes"), s("unclear")))
 	}
-	if want := []string{fmt.Sprint("guests", "rowan@home.example", "Test night", "kept", false), fmt.Sprint("guests", "vale@cs.example", "Second night", "extra", true)}; !slices.Equal(got, want) {
+	if want := []string{fmt.Sprint("guests", "rowan@home.example", "Test night", nil, false), fmt.Sprint("guests", "vale@cs.example", "Second night", "extra", true)}; !slices.Equal(got, want) {
 		t.Errorf("stays %q, want %q", got, want)
 	}
 	l.mustOK(l.confirmUndo(seen, owner))
@@ -239,6 +245,7 @@ func TestMergeAuthority(t *testing.T) {
 	if seen.str("needs") != string(auth.DeactivateAccounts) || seen.str("accounts", 0, "id") != "u-vale" {
 		t.Errorf("with an account: %s", seen.Raw)
 	}
+	l.d1.seen = nil
 	expectStatus(t, "an account's member", l.confirm(seen, editor), 403)
 	l.exec(`UPDATE users SET is_owner=1, role='leadership' WHERE id='u-vale'`)
 	if seen = l.look(editor); seen.str("needs") != "owner" {
@@ -255,9 +262,10 @@ func TestMergeAuthority(t *testing.T) {
 	if undo.str("needs") != "owner" {
 		t.Errorf("undo %s", undo.Raw)
 	}
+	l.d1.seen = nil
 	expectStatus(t, "undoing an owner's", l.confirmUndo(undo, editor), 403)
-	if l.state() != store.MergeMerged {
-		t.Fatalf("state %q", l.state())
+	if l.state() != store.MergeMerged || len(l.d1.seen) != 0 {
+		t.Fatalf("state %q, Cloudflare was asked %q", l.state(), l.d1.seen)
 	}
 }
 
@@ -306,6 +314,10 @@ func TestMergeRequestsItRefuses(t *testing.T) {
 	expectStatus(t, "somebody unknown", l.post(mergePath+"/preview", mergeBody("extraId", "m-nobody"), owner), 404)
 	expectStatus(t, "an unknown kept member", l.post("/api/members/m-nobody/merge/preview", mergeBody(), owner), 404)
 	expectStatus(t, "nothing to undo", l.get(mergePath+"/undo", owner), 404)
+	again := openMergeLab(t)
+	seen := again.look(again.owner())
+	again.mustOK(again.confirm(seen, again.owner()))
+	wantRefusal(t, "a second time, after a lost answer", again.confirm(seen, again.owner()), 409, "already merged")
 	l.d1.exec(`UPDATE People SET major='Art' WHERE person_id='m-vale'`)
 	wantRefusal(t, "changed since the sync", l.post(mergePath+"/preview", mergeBody(), owner), 409, "since the last sync")
 	if !l.svc().Lock() {
@@ -336,4 +348,196 @@ func TestMergeAnswersWhenCloudflareFails(t *testing.T) {
 	l.heard()
 	wantRefusal(t, "no answer", r, 502, "Both original records are saved")
 	wantRefusal(t, "meanwhile", l.post(mergePath+"/preview", mergeBody(), l.owner()), 409, "try again in 20 minutes")
+}
+
+// A mark is the officer's own to lose: the preview says what it becomes, and whether an edit ends the undo.
+func TestMergePreviewOfTwoMarks(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		kept, extra, want any
+		ends              bool
+	}{
+		"no notes":        {nil, nil, nil, false},
+		"the same note":   {"known", "known", "known", false},
+		"only the kept's": {"known", nil, "known", false},
+		"two notes":       {"first", "second", "first\n\nsecond", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := openMergeLab(t)
+			owner := l.owner()
+			for id, note := range map[string]any{keptID: c.kept, extraID: c.extra} {
+				l.exec(`INSERT INTO member_flags(person_id,potential_alum_at,note) VALUES(?,1,?)`, id, note)
+			}
+			seen := l.look(owner)
+			if seen.at("alum", "note") != c.want || slices.Contains(seen.list("undoEndsWith"), any("alum_mark")) != c.ends {
+				t.Errorf("%v, ends with %v", seen.at("alum"), seen.at("undoEndsWith"))
+			}
+			l.mustOK(l.confirm(seen, owner))
+			if !c.ends {
+				l.exec(`UPDATE member_flags SET note='edited'`)
+			}
+			undo := l.mustOK(l.get(mergePath+"/undo", owner))
+			if undo.at("alum", "extra", "note") != c.extra || undo.at("alum", "kept") == nil {
+				t.Errorf("after the undo %v", undo.at("alum"))
+			}
+			if editor := l.mustOK(l.get(mergePath+"/undo", grant(t, l.testEnv, auth.EditOfficers))); editor.at("alum") != nil {
+				t.Error("the marks are shown without Admin")
+			}
+			l.mustOK(l.confirmUndo(undo, owner))
+		})
+	}
+	l := openMergeLab(t)
+	l.mark(keptID, "only theirs")
+	if seen := l.look(l.owner()); seen.str("alum", "note") != "only theirs" || slices.Contains(seen.list("undoEndsWith"), any("alum_mark")) {
+		t.Errorf("%v, ends with %v", seen.at("alum"), seen.at("undoEndsWith"))
+	}
+}
+
+// Which later edits end the undo depends on whether the kept member has a sign-up form of their own.
+func TestMergeSaysWhatEndsTheUndo(t *testing.T) {
+	t.Parallel()
+	for _, own := range []bool{true, false} {
+		l := openMergeLab(t)
+		owner := l.owner()
+		want := "[name join_date]"
+		if !own {
+			want = "[any_detail]"
+			l.d1.exec(`DELETE FROM Membership_submissions WHERE person_id='m-rowan'`)
+			syncMembers(t, l.testEnv)
+		}
+		body := mergeBody("take", []string{})
+		seen := l.mustOK(l.post(mergePath+"/preview", body, owner))
+		if got := fmt.Sprint(seen.list("undoEndsWith")); got != want {
+			t.Errorf("own form %v: %s", own, got)
+		}
+		l.mustOK(l.post(mergePath, with(body, "fingerprint", seen.str("fingerprint")), owner))
+		l.d1.exec(`UPDATE People SET major='Art' WHERE person_id='m-rowan'`)
+		if r := l.get(mergePath+"/undo", owner); own {
+			l.mustOK(r)
+		} else {
+			wantRefusal(t, "an edit without an own form", r, 409, "any other detail")
+		}
+	}
+}
+
+func TestMergeSaysWhatBecomesOfAddresses(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	owner := l.owner()
+	l.exec(`INSERT INTO member_emails(email,person_id,confirmed_at) VALUES('a1@mail.example','m-vale',1),('a2@mail.example','m-rowan',1)`)
+	// It is their UW email, so it was theirs before.
+	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement,personal_email) VALUES('m-third','vale@cs.example','Vera','Lane','2026-12-01',1,'Rowan@home.example')`)
+	syncMembers(t, l.testEnv)
+	seen := l.look(owner)
+	if fmt.Sprint(seen.list("addresses")) != "[a1@mail.example rowan@uw.example]" || fmt.Sprint(seen.list("dropped")) != "[vale@cs.example]" {
+		t.Errorf("confirmed %v, dropped %v", seen.at("addresses"), seen.at("dropped"))
+	}
+	if len(seen.list("shared")) != 1 || seen.str("shared", 0, "email") != "rowan@home.example" || seen.str("shared", 0, "member") != "Vera Lane" {
+		t.Errorf("shared %v", seen.at("shared"))
+	}
+	l.mustOK(l.confirm(seen, owner))
+	if got := l.scalar(`SELECT group_concat(email) FROM (SELECT email FROM member_emails WHERE person_id='m-rowan' ORDER BY email)`); got != any("a1@mail.example,a2@mail.example,rowan@uw.example") {
+		t.Errorf("confirmed are %v", got)
+	}
+	if undo := l.mustOK(l.get(mergePath+"/undo", owner)); fmt.Sprint(undo.list("addresses")) != "[a1@mail.example]" {
+		t.Errorf("goes back: %v", undo.at("addresses"))
+	}
+}
+
+// The undo's preview is worked out from D1 and from what the undo itself does.
+func TestMergeUndoPreviewIsWhatHappens(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	owner := l.owner()
+	l.visit("g-1", "vale@cs.example", extraID)
+	l.exec(`INSERT OR IGNORE INTO buildspace_launchpad_cohorts(id,name,starts_on,created_at,updated_at) VALUES('c-1','Test','2026-01-01',1,1)`)
+	l.exec(`INSERT INTO buildspace_launchpad_projects(id,name,track,stage,updated_at,cohort_id) VALUES('p-1','Lamp','Software','Building',1,'c-1')`)
+	l.exec(`INSERT INTO buildspace_launchpad_people(id,name,member_id,project_id,joined_on,cohort_id) VALUES('b-1','Rowan','m-vale','p-1','2026-01-01','c-1'),('b-2','Ro','m-vale','p-1','2026-01-01','c-1')`)
+	l.exec(`INSERT INTO member_flags(person_id,potential_alum_at) VALUES('m-vale',1)`)
+	l.mustOK(l.confirm(l.look(owner), owner))
+	seen := l.mustOK(l.get(mergePath+"/undo", owner))
+	if seen.num("back", "builders") != 2 || seen.num("back", "events") != 1 || seen.at("alum", "kept") != nil || seen.at("alum", "extra") == nil {
+		t.Errorf("back %v, marks %v", seen.at("back"), seen.at("alum"))
+	}
+	// Since then: a builder is somebody else's, there is a new visit, and the membership site changed a detail.
+	l.exec(`UPDATE buildspace_launchpad_people SET member_id=NULL WHERE id='b-2'`)
+	l.exec(`INSERT INTO events(id,name,starts_at,status,created_at,updated_at) VALUES('ev-two','Second night','2026-10-02T18:00:00-07:00','published',1,1)`)
+	l.exec(`INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g-2','ev-two','vale@cs.example',?,'email')`, keptID)
+	l.d1.exec(`UPDATE People SET grad_year='2031', has_been_cseed_officer=1 WHERE person_id='m-rowan'`)
+	wantRefusal(t, "an outdated undo", l.confirmUndo(seen, owner), 409, "Look at it again")
+	seen = l.mustOK(l.get(mergePath+"/undo", owner))
+	if seen.num("back", "builders") != 1 || seen.num("back", "events") != 2 || len(seen.list("stays")) != 1 || seen.at("stays", 0, "goes") != nil {
+		t.Errorf("back %v, stays %v", seen.at("back"), seen.at("stays"))
+	}
+	if seen.str("kept", "grad_year") != "2031" {
+		t.Errorf("kept %v", seen.at("kept"))
+	}
+	done := l.mustOK(l.confirmUndo(seen, owner))
+	if fmt.Sprint(done.at("member")) != fmt.Sprint(seen.at("kept")) || fmt.Sprint(done.at("extra")) != fmt.Sprint(seen.at("extra")) {
+		t.Errorf("undone %s\nseen %s", done.Raw, seen.Raw)
+	}
+	for table, n := range map[string]int64{`event_guests WHERE member_id='m-vale'`: 2, `buildspace_launchpad_people WHERE member_id='m-vale'`: 1} {
+		if got := l.count(table); got != n {
+			t.Errorf("%s: %d", table, got)
+		}
+	}
+}
+
+// A guest with an address of both records was nobody, and may have a visit that stays a guest's.
+func TestMergeCountsVisitsOfGuests(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	owner := l.owner()
+	l.d1.exec(`UPDATE People SET personal_email='rowan@home.example' WHERE person_id='m-vale'`)
+	syncMembers(t, l.testEnv)
+	l.exec(`INSERT INTO attendees(id,email,first_seen_at,created_at) VALUES('a-1','rowan@home.example',1,1)`)
+	for _, id := range []string{"one", "two", "own"} {
+		l.exec(`INSERT INTO events(id,name,starts_at,status,created_at,updated_at) VALUES(?1,?1,'2026-10-02T18:00:00-07:00','published',1,1)`, "ev-"+id)
+		l.exec(`INSERT INTO event_guests(id,event_id,email,attendee_id,match) VALUES(?,?,'rowan@home.example','a-1','none')`, "g-"+id, "ev-"+id)
+	}
+	l.exec(`UPDATE event_guests SET name='Somebody Else' WHERE id='g-own'`)
+	l.exec(`INSERT INTO guests_apart(guest_row_id) VALUES('g-own')`)
+	seen := l.look(owner)
+	if seen.num("moves", "guests") != 2 {
+		t.Errorf("moves %v", seen.at("moves"))
+	}
+	l.mustOK(l.confirm(seen, owner))
+	if n := l.count(`event_guests WHERE member_id='m-rowan'`); n != 2 {
+		t.Fatalf("%d visits moved", n)
+	}
+	undo := l.mustOK(l.get(mergePath+"/undo", owner))
+	if undo.num("back", "guests") != 2 {
+		t.Errorf("back %v", undo.at("back"))
+	}
+	l.mustOK(l.confirmUndo(undo, owner))
+	if n := l.count(`event_guests WHERE attendee_id='a-1'`); n != 3 {
+		t.Errorf("%d visits of guests", n)
+	}
+}
+
+// What a page reads to offer merging, and to show one that isn't over.
+func TestMergeOnTheProfile(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	editor, plain := grant(t, l.testEnv, auth.EditOfficers), l.officer()
+	profile := func(id string, who actor) reply { l.t.Helper(); return l.mustOK(l.get("/api/people/"+id, who)) }
+	if p := profile(keptID, editor); p.at("merging") != true || p.at("merge") != nil {
+		t.Errorf("before: %v %v", p.at("merging"), p.at("merge"))
+	}
+	if l.mustOK(l.get("/api/people/duplicates", editor)).at("merging") != true || l.mustOK(l.get("/api/people/duplicates", plain)).at("merging") != false {
+		t.Error("the duplicates offer merging to the wrong people")
+	}
+	seen := l.look(editor)
+	l.once(dropD1)
+	expectStatus(t, "no answer", l.confirm(seen, editor), 502)
+	l.heard()
+	for id, other := range map[string]string{keptID: extraID, extraID: keptID} {
+		if p := profile(id, editor); p.str("merge", "state") != store.MergeMerging || p.str("merge", "otherId") != other || p.str("merge", "otherName") != "Rowan Vale" || p.at("merge", "stuck") != false {
+			t.Errorf("%s: %v", id, p.at("merge"))
+		}
+		if p := profile(id, plain); p.at("merging") != false || p.at("merge") != nil {
+			t.Errorf("a plain officer sees %v", p.at("merge"))
+		}
+	}
 }

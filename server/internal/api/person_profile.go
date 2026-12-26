@@ -43,6 +43,10 @@ type PersonProfileDTO struct {
 	Emails        []PersonEmailDTO   `json:"emails"`
 	Events        []PersonEventDTO   `json:"events"`
 	Merges        []PersonMergeDTO   `json:"merges"`
+	// Merging: this officer may merge the member with another one. Merge is one that can still be
+	// undone or isn't settled, for them only.
+	Merging bool            `json:"merging"`
+	Merge   *memberMergeDTO `json:"merge"`
 }
 
 type PersonOfficerDTO struct {
@@ -204,6 +208,11 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 		return nil, err
 	}
 	out.Officers = activeOfficers(accounts)
+	if out.Merging = c.mayMerge() && out.Kind == personMember; out.Merging {
+		if out.Merge, err = c.memberMergeState(ctx, q, p.ID); err != nil {
+			return nil, err
+		}
+	}
 	merges, err := q.PersonMerges(ctx, p.ID)
 	if err != nil {
 		return nil, err
