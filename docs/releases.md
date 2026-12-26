@@ -27,10 +27,14 @@ A rerun uses the workflow file of its release's tag. For `v1.1.1` and older, che
 | App image `ghcr.io/cseed-org/officer-dashboard:X.Y.Z` | GHCR | `release-publish.yml`, promoting the digest main CI built |
 | Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
 
-The package is the tagged source, without the screenshots, the benchmarks and the release CLI's lockfile. It holds no binary and no image. What it
-leaves out are the `export-ignore` lines in `.gitattributes`, and nothing else. Packaging fails if
-another image is in it or it passes 15 MB: add an `export-ignore` line. Point people at the Downloads
+The package is the tagged source, without the tests, what only tests or CI use, the screenshots and the release
+CLI's lockfile. It holds no binary and no image. What it leaves out are the `export-ignore` lines in
+`.gitattributes`, and nothing else; links to those files in the packaged docs go to GitHub at the tag. Packaging
+fails if another image is in it or it passes 15 MB: add an `export-ignore` line. Point people at the Downloads
 section, not at GitHub's own **Source code** links, whose docs can have dead links.
+
+**Running the tests needs the repository.** The package keeps one set, in `server/internal/setup/sinkbundle`,
+because building the image runs it. `scripts/release-package.test.mjs` fails when another test file would ship.
 
 A package has no git history. The updater is unaffected, but refreshing the installed scripts means
 downloading the newer package

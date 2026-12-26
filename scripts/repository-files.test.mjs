@@ -1,7 +1,7 @@
 // What the repository tracks, ignores and serves.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -10,10 +10,8 @@ import { parse } from "yaml";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(path.join(root, file), "utf8");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
-// A release package has no git files. In CI a missing checkout is a failure, never a quiet skip.
-const skip = !existsSync(path.join(root, ".git")) && !process.env.GITHUB_ACTIONS && "not a git checkout";
 
-test("docs/evidence is not tracked, and it and the captures folder are ignored", { skip }, () => {
+test("docs/evidence is not tracked, and it and the captures folder are ignored", () => {
   assert.deepEqual(git("ls-files", "--", "docs/evidence"), [], "finished screenshots live at tag v1.1.1");
   const pictures = ["docs/evidence/new/page.png", "web/tmp/shots/new/page.png"];
   assert.deepEqual(git("check-ignore", "--no-index", "--", ...pictures), pictures);
@@ -26,7 +24,7 @@ test("browser tests take screenshots from one spec, with one switch", () => {
   assert.deepEqual(readers, ["shots.ts"], "use shotsDir");
 });
 
-test("every file in web/public is used by the app", { skip }, () => {
+test("every file in web/public is used by the app", () => {
   // Fonts and link icons have their own checks, helloMedia.ts looks for media/, and browsers ask for /favicon.ico.
   const served = git("ls-files", "--", "web/public").filter((file) => !/^web\/public\/(fonts\/|link-icons\/|media\/|favicon\.ico$)/.test(file));
   const source = git("ls-files", "--", "web/src").map(read).join("\n");
@@ -45,7 +43,7 @@ test("no image build gets the deployment secrets", () => {
   }
 });
 
-test("git ignores every env file but the examples, and no tracked file is ignored", { skip }, () => {
+test("git ignores every env file but the examples, and no tracked file is ignored", () => {
   const env = [".env", ".env.local", "web/.env.development", "server/deploy/.env.bak", "server/deploy/dashboard.env", "server/deploy/dashboard.env.bak"];
   const examples = ["server/deploy/.env.example", "server/deploy/dashboard.env.example"];
   assert.deepEqual(git("check-ignore", "--no-index", "--", ...env, ...examples), env);

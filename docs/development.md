@@ -12,7 +12,8 @@ git clone https://github.com/cseed-org/officer-dashboard.git
 cd officer-dashboard
 ```
 
-Unless a section says otherwise, run commands from this repository root.
+Unless a section says otherwise, run commands from this repository root. The app also runs from an unpacked
+[release package](releases.md#what-a-release-carries), but the tests, the browser checks included, need the repository.
 
 ## Run it in Docker
 

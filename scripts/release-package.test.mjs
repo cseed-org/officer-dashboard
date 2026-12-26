@@ -7,7 +7,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { buildPackage, checkVersion, rewriteEvidenceLinks, upsertDownloads } from './release-package.mjs';
+import { checkFiles } from './check-doc-links.mjs';
+import { buildPackage, checkVersion, rewriteLinks, upsertDownloads } from './release-package.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const REPO = 'cseed-org/officer-dashboard';
@@ -165,8 +166,22 @@ test('evidence links are rewritten wherever Markdown can hold them', () => {
     ['web/x.md', '[own folder](evidence/a.png)', '[own folder](evidence/a.png)'],
   ];
   for (const [file, input, expected] of cases) {
-    assert.equal(rewriteEvidenceLinks(input, file, at), expected, `${file}: ${input}`);
+    assert.equal(rewriteLinks(input, file, at), expected, `${file}: ${input}`);
   }
+});
+
+test('links to any file the package leaves out point at GitHub at the release tag', (t) => {
+  const dir = fixture(t, {
+    '.gitattributes': 'docs/evidence export-ignore\nweb/design/**/*.png export-ignore\n*_test.go export-ignore\nweb/tests export-ignore\ntools/Smoke export-ignore\n',
+    'server/main.go': 'package main\n', 'server/main_test.go': 'package main\n', 'web/tests/a.spec.ts': '', 'tools/Smoke': '',
+    'docs/other.md': '[test](../server/main_test.go#L3) [specs](../web/tests) [specs](../web/tests/) [tool](../tools/Smoke) [folder](../tools)\n'
+      + '[code](../server/main.go) [server](../server) [gone](../server/gone_test.go) `../web/tests`\n\n[ref]: ../server/main_test.go\n',
+  });
+  build(dir);
+  const url = 'https://github.com/cseed-org/officer-dashboard';
+  assert.equal(tarRead(outDir(dir), 'officer-dashboard-1.2.3.tar.gz', 'officer-dashboard-1.2.3/docs/other.md'),
+    `[test](${url}/blob/v1.2.3/server/main_test.go#L3) [specs](${url}/tree/v1.2.3/web/tests) [specs](${url}/tree/v1.2.3/web/tests/) [tool](${url}/blob/v1.2.3/tools/Smoke) [folder](${url}/tree/v1.2.3/tools)\n`
+      + `[code](../server/main.go) [server](../server) [gone](../server/gone_test.go) \`../web/tests\`\n\n[ref]: ${url}/blob/v1.2.3/server/main_test.go\n`);
 });
 
 test('packaging fails on an image outside web/public that is not one of the four allowed', (t) => {
@@ -185,7 +200,7 @@ test('packaging fails on an image outside web/public that is not one of the four
 test('packaging fails on a link into docs/evidence it cannot rewrite, instead of shipping it dead', (t) => {
   for (const html of ['<img src=evidence/run/home.png>', '<img src = "evidence/run/home.png">', "<a href= 'evidence/run/README.md'>notes</a>"]) {
     const dir = fixture(t, { 'docs/other.md': `# Other\n\n${html}\n` });
-    assert.throws(() => build(dir), /docs\/other\.md: link\(s\) into docs\/evidence could not be rewritten: evidence\/run\//, html);
+    assert.throws(() => build(dir), /docs\/other\.md: link\(s\) to files the package leaves out could not be rewritten: evidence\/run\//, html);
     assert.equal(existsSync(outDir(dir)), false, 'nothing is written on failure');
   }
   // The same shapes pointing elsewhere are not this check's business.
@@ -256,11 +271,7 @@ test('the Downloads section is added once and replaced on a rerun', () => {
   assert.equal(upsertDownloads('', { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }).startsWith('<!-- release-package:start -->'), true);
 });
 
-// In CI a missing checkout is a failure, never a quiet skip.
-const skipWithoutGit = !existsSync(path.join(root, '.git')) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
-
-// Skipped in an unpacked release package, which has no git history to archive.
-test('this repository at HEAD packages without screenshots and with docs links that open', { skip: skipWithoutGit }, (t) => {
+test('this repository at HEAD packages without screenshots and with docs links that open', (t) => {
   const out = mkdtempSync(path.join(tmpdir(), 'release-package-head-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const result = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
@@ -281,4 +292,88 @@ test('this repository at HEAD packages without screenshots and with docs links t
   assert.ok(mcp.includes('](https://github.com/cseed-org/officer-dashboard/blob/v1.1.1/docs/evidence/mcp-agents/README.md)'), 'the archive link is kept as written');
   assert.doesNotMatch(mcp, /\]\(evidence\//);
   assert.ok(result.unpackedBytes < 15 * 1024 * 1024, `unpacked size ${result.unpackedBytes} stays under 15 MB`);
+});
+
+// What a test is, by its path or by what it loads, so that a new kind of test file is caught too.
+const TEST_PATH = /(^|\/)(tests?|__tests__|testdata|e2e|fixtures)\/|_test\.\w+$|\.(test|spec|bench|fixture|stories)\.\w+$|(^|\/)(test_|conftest)[^/]*\.py$|(^|\/)(compose\.e2e|fake-|playwright\.)|[-_]e2e\.|(rehearsal|roundtrip|smoke)\.m?js$|^server\/internal\/(.*\/)?\w*(fake|mock|test)\//;
+const TEST_CODE = [
+  [/\.go$/, /^\s*(\w+ )?"(testing|net\/http\/httptest)"$/m],
+  [/\.([cm]?[jt]sx?|astro)$/, /(from|import|require\()\s*['"](node:test|vitest|@playwright\/test|preact-render-to-string)/],
+  [/\.py$/, /^\s*(import|from) (unittest|pytest)\b/m],
+];
+// Left out for another reason.
+const NOT_TESTS = ['.github/release-please/package-lock.json', 'scripts/file-sizes.json'];
+
+test('this repository at HEAD packages no tests, and everything else', (t) => {
+  const out = mkdtempSync(path.join(tmpdir(), 'release-package-tests-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const { version } = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
+  const prefix = `officer-dashboard-${version}/`;
+  const files = new Map([...zipEntries(path.join(out, `officer-dashboard-${version}.zip`))].map(([name, { data }]) => [name.slice(prefix.length), data.toString('utf8')]));
+  const names = [...files.keys()];
+  const has = (name) => files.has(name) || names.some((file) => file.startsWith(`${name}/`));
+
+  // Building the image runs these: `go test` passes when there are none, so the check would vanish unseen.
+  const tracked = git(root, 'ls-tree', '-r', '--name-only', '-z', 'HEAD').split('\0').filter(Boolean);
+  const dockerfile = files.get('server/Dockerfile');
+  const tested = [...dockerfile.matchAll(/^RUN go test .* \.\/(\S+?)\/?$/gm)].map((match) => `server/${match[1]}/`);
+  assert.deepEqual(tested, ['server/internal/setup/sinkbundle/']);
+  const imageTests = tracked.filter((file) => /_test\.go$/.test(file) && tested.includes(file.slice(0, file.lastIndexOf('/') + 1)));
+  assert.ok(imageTests.length >= 4, imageTests.join());
+  assert.deepEqual(imageTests.filter((file) => !files.has(file)), [], 'the image build needs these tests');
+
+  const isTest = (file, text) => TEST_PATH.test(file) || TEST_CODE.some(([name, code]) => name.test(file) && code.test(text));
+  const shipped = names.filter((file) => !imageTests.includes(file) && isTest(file, files.get(file)));
+  assert.deepEqual(shipped, [], 'export-ignore these tests in .gitattributes');
+  const missing = tracked.filter((file) => !files.has(file) && !NOT_TESTS.includes(file) && !TEST_PATH.test(file));
+  assert.deepEqual(missing, [], 'these are not tests: .gitattributes must not leave them out');
+
+  // A Go package that no packaged code imports is a test helper with a new kind of name.
+  const goCode = names.filter((file) => file.endsWith('.go') && !imageTests.includes(file));
+  const imported = new Set(goCode.flatMap((file) => [...files.get(file).matchAll(/"officerdashboard\/([^"]+)"/g)].map((match) => `server/${match[1]}`)));
+  const packages = [...new Set(goCode.map((file) => path.posix.dirname(file)))].filter((folder) => folder.startsWith('server/internal/'));
+  assert.ok(packages.length > 20);
+  assert.deepEqual(packages.filter((folder) => !imported.has(folder)), [], 'only tests import these packages: export-ignore them');
+  assert.deepEqual([...imported].filter((folder) => !packages.includes(folder)), [], 'packaged code imports these packages');
+
+  // What packaged code, image builds, npm scripts and the production Compose files name is there.
+  const needs = [];
+  const need = (from, target) => { if (!has(path.posix.normalize(target).replace(/\/$/, ''))) needs.push(`${from}: ${target}`); };
+  for (const [file, text] of files) {
+    const folder = path.posix.dirname(file);
+    if (/\.([cm]?[jt]sx?|astro)$/.test(file)) {
+      for (const [, target] of text.matchAll(/^\s*(?:import|export|\} from)\b[^'"\n]*['"](\.{1,2}\/[^'"\n?]+)['"]/gm)) {
+        const at = path.posix.join(folder, target);
+        if (!['', '.ts', '.tsx', '.mjs', '/index.ts', '/index.tsx'].some((end) => files.has(at + end))) needs.push(`${file}: ${target}`);
+      }
+    }
+    if (file.endsWith('.go')) {
+      for (const [, target] of text.matchAll(/^\/\/go:embed (\S+)$/gm)) if (target !== 'all:dist') need(file, `${folder}/${target.replace(/\/\*[^/]*$/, '')}`);
+    }
+    if (/Dockerfile$/.test(file)) {
+      for (const [, sources] of text.matchAll(/^COPY (?!--from)(.+) \S+$/gm)) for (const source of sources.split(' ')) need(file, source);
+    }
+  }
+  for (const folder of ['', 'web/', 'server/deploy/backup-sink/']) {
+    for (const command of Object.values(JSON.parse(files.get(`${folder}package.json`)).scripts)) {
+      for (const [, script] of command.matchAll(/\bnode (\S+\.mjs)\b/g)) need(`${folder}package.json`, folder + script);
+    }
+  }
+  assert.deepEqual(needs, [], 'packaged files need these');
+  for (const kept of ['compose.dev.yaml', 'docker/dev.Dockerfile', 'scripts/hostlib.py', 'scripts/update', 'scripts/restore-from-d1', 'scripts/buildspace-discord-stub.mjs', 'scripts/contract-check.mjs',
+    'server/deploy/compose.cloudflare.yml', 'server/deploy/backup.py', 'server/cmd/dashboard/seed_local.go', 'server/internal/api/devauth_on.go', 'server/internal/seed/data.go', 'web/tsconfig.json']) {
+    assert.ok(files.has(kept), `${kept} is in the package`);
+  }
+});
+
+test('every relative link in the packaged docs opens', (t) => {
+  const out = mkdtempSync(path.join(tmpdir(), 'release-package-links-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const { version } = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
+  execFileSync('tar', ['-xzf', `officer-dashboard-${version}.tar.gz`], { cwd: out });
+  const unpacked = path.join(out, `officer-dashboard-${version}`);
+  const docs = readdirSync(unpacked, { recursive: true }).map((file) => file.replaceAll('\\', '/')).filter((file) => file.endsWith('.md'));
+  const { checked, failures } = checkFiles(unpacked, docs);
+  assert.deepEqual(failures, []);
+  assert.ok(checked > 100, `${checked} links`);
 });

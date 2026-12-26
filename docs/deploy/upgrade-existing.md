@@ -96,7 +96,8 @@ B's data and image pin intact. CI runs it every week and on pull requests that c
 or deploy files.
 
 Use a development machine, not the production host: the updater's container gets the Docker socket. You
-need Docker with Compose, Node 26, and ports 5003 and 8791 free. From the repository root:
+need Docker with Compose, Node 26, and ports 5003 and 8791 free. A release package doesn't have the
+rehearsal, so run it from the root of a [clone](../development.md#get-the-code):
 
 ```sh
 docker build -f server/Dockerfile -t dashboard-backup-qa .
