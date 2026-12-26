@@ -833,7 +833,8 @@ duplicate record never locks anyone out. `accounts` names each account with one 
   that says so, and the removal is kept as `removing`.
 - Closing the browser doesn't stop an action that has started.
 - A `removing` copy never expires. Removing them again or undoing it settles it. So does a sync at least 15
-  minutes later, if D1 then holds every saved row: they are a member again. The dashboard runs one for this
+  minutes later, if D1 then has them with the same join date, every saved submission and
+  every linked row: they are an ordinary member again. Details they edited since are accepted. The dashboard runs one for this
   15 to 20 minutes after the delete.
 - A delete D1 refused or never answered can still run after an Undo. The Undo isn't held up for it: the member is back
   at once, and the copy stays (`restored`) until a sync 15 minutes after that delete finds them in D1 with

@@ -93,7 +93,7 @@ export function RemovalFacts({ removal: r }: { removal: MemberRemoval }) {
   return (
     <PersonSection title="Removal">
       {r.state === 'removing' && (
-        <p class="notice notice--attention">Cloudflare never confirmed this removal, so it may be unfinished and an officer account may still be on. Remove them again to finish it, or undo it.</p>
+        <p class="notice notice--attention">Cloudflare never confirmed this removal, so it may be unfinished and an officer account may still be on. Remove them again to finish it, or undo it. If Cloudflare still has their record, this closes by itself about 20 minutes after the last try.</p>
       )}
       {r.mismatch === 'back' && (
         <p class="notice notice--attention">Cloudflare has their record again, all or part of it: an earlier Undo may not have finished. Undo the removal to bring them back here too. To keep them removed, undo it and then remove them again.</p>
