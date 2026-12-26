@@ -132,7 +132,7 @@ func TestMergeFinishesDespiteAThirdMember(t *testing.T) {
 	for _, slot := range []string{"cs_email", "personal_email"} {
 		l := newMergeLab(t, mergeKinds[0])
 		l.lostAnswer(func() {
-			l.exec(`INSERT INTO members_mirror SELECT 'm-new',first_name,last_name,'new@uw.example',major,grad_year,campus,join_date,has_been_officer,json_set(record_json,'$.person_id','m-new','$.uw_email','new@uw.example','$.personal_email',NULL,'$.cs_email',NULL,'$.`+slot+`','vale@cs.example') FROM members_mirror WHERE person_id='m-rowan'`)
+			l.exec(`INSERT INTO members_mirror SELECT 'm-new',first_name,last_name,'new@uw.example',major,grad_year,campus,join_date,has_been_officer,json_set(record_json,'$.person_id','m-new','$.uw_email','new@uw.example','$.personal_email',NULL,'$.cs_email',NULL,'$.` + slot + `','vale@cs.example') FROM members_mirror WHERE person_id='m-rowan'`)
 		})
 		l.settle()
 		if l.state() != store.MergeMerged || l.member(extraID) != 0 || l.scalar(`SELECT person_id FROM member_email WHERE email='vale@cs.example'`) != any("m-new") {
