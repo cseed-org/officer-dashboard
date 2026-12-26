@@ -221,7 +221,7 @@ func run(args []string) error {
 			if err := publishCheckpoint(transaction); err != nil {
 				return err
 			}
-			return copyDatabase(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
+			return copyStopped(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
 		})
 	case "rollback":
 		transaction, err := transactionOption(args[1:])
