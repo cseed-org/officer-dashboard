@@ -318,13 +318,14 @@ func TestMergeThereAndBack(t *testing.T) {
 	})
 }
 
-// D1 stops after each statement: it refuses the next one, its answer is lost, or it runs later.
+// D1 stops after each statement: it refuses the next one, its answer is lost, or it runs later. A
+// refusal isn't final either: D1 may still run what it refused.
 func TestMergeStopsAfterEachStatement(t *testing.T) {
 	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
 		eachMergeStep(t, kind, func(s mergeStep) {
-			for _, how := range []string{"refused", "lost", "late"} {
-				if kind.atomic && s.k > 0 && s.k < s.n || how == "refused" && s.k == s.n || how == "late" && s.k > 0 {
+			for _, how := range []string{"refused", "refused late", "lost", "late"} {
+				if kind.atomic && s.k > 0 && s.k < s.n || how == "refused" && s.k == s.n && s.undo || strings.HasSuffix(how, "late") && s.k > 0 {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s %s", s, how), func(t *testing.T) { s.stop(t, how) })
@@ -373,7 +374,7 @@ func (s mergeStep) stop(t *testing.T, how string) {
 	l, act := s.start(t)
 	body := l.once(func(w http.ResponseWriter, body string) {
 		l.some(body, s.k)
-		if how == "refused" {
+		if strings.HasPrefix(how, "refused") {
 			refuseD1(w)
 			return
 		}
@@ -381,15 +382,14 @@ func (s mergeStep) stop(t *testing.T, how string) {
 	})
 	err := act()
 	l.kept("at once")
-	if how == "refused" {
-		// D1 answered, so it is finished at once: all of it, or none when nothing ran.
-		if want := map[bool]string{true: s.from, false: s.to}[s.k == 0]; l.d1.dump() != want {
-			t.Fatalf("%v; D1 has\n%s\nwant\n%s", err, l.d1.dump(), want)
+	if how == "refused" && s.k > 0 {
+		// The rest is asked for at once. A merge still waits: undone now, it could run once more.
+		if l.d1.dump() != s.to || s.undo && err != nil {
+			t.Fatalf("%v; D1 has\n%s\nwant\n%s", err, l.d1.dump(), s.to)
 		}
-		if (err == nil) != (s.k > 0) {
-			t.Fatalf("answer: %v", err)
+		if s.undo {
+			return
 		}
-		return
 	}
 	if !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
 		t.Fatalf("answer: %v", err)
@@ -399,12 +399,12 @@ func (s mergeStep) stop(t *testing.T, how string) {
 	l.clock = l.clock.Add(4 * time.Minute)
 	l.srv.MemberUpkeep(t.Context()) // too early
 	l.unsettled(s.undo)
-	if how == "late" {
+	if strings.HasSuffix(how, "late") {
 		l.d1.later(*body)
 	}
 	l.settle()
 	want := s.to
-	if s.k == 0 && how != "late" {
+	if s.k == 0 && !strings.HasSuffix(how, "late") {
 		want = s.from
 	}
 	if got := l.d1.dump(); got != want {
@@ -450,10 +450,10 @@ func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 			l := newMergeLab(t, kind)
 			before := l.d1.dump()
 			l.d1.refuse, l.d1.reason = refuse, "CHECK constraint failed"
-			var not *cfsync.MergeNotMade
-			if err := l.merge(); !errors.As(err, &not) || !not.Refused {
-				t.Fatalf("%s: %v", refuse, err)
+			if err := l.merge(); !errors.Is(err, cfsync.ErrMergeRefusedByD1) || l.state() != store.MergeMerging {
+				t.Fatalf("%s: state %q, %v", refuse, l.state(), err)
 			}
+			l.settle()
 			if l.d1.dump() != before || l.state() != "" {
 				t.Fatalf("%s: state %q, D1 has\n%s", refuse, l.state(), l.d1.dump())
 			}
@@ -464,10 +464,10 @@ func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 		}
 		after := l.d1.dump()
 		l.d1.refuse, l.d1.reason = "INSERT INTO People", "CHECK constraint failed"
-		var not *cfsync.MergeNotMade
-		if err := l.undo(); !errors.As(err, &not) {
-			t.Fatal(err)
+		if err := l.undo(); !errors.Is(err, cfsync.ErrMergeRefusedByD1) || l.state() != store.MergeUndoing {
+			t.Fatalf("undo: state %q, %v", l.state(), err)
 		}
+		l.settle()
 		if l.d1.dump() != after || l.state() != store.MergeMerged {
 			t.Fatalf("undo: state %q, D1 has\n%s", l.state(), l.d1.dump())
 		}
@@ -963,6 +963,32 @@ func TestMergeSavesLocalChangesFirst(t *testing.T) {
 	look("merged")
 }
 
+// D1 makes a merge and says it refused. The officer undoes it at once, and D1 runs the same request
+// again.
+func TestMergeRefusedUndoneAndRunAgain(t *testing.T) {
+	t.Parallel()
+	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
+		l := newMergeLab(t, kind)
+		before := l.d1.dump()
+		body := l.once(func(w http.ResponseWriter, body string) {
+			l.some(body, len(batchOf(t, body)))
+			refuseD1(w)
+		})
+		_ = l.merge()
+		_ = l.undo()
+		l.d1.later(*body)
+		l.kept("run again at once")
+		l.settle()
+		if err := l.undo(); err != nil {
+			t.Fatal(err)
+		}
+		l.d1.later(*body)
+		if l.state() != "" || l.d1.dump() != before {
+			t.Fatalf("state %q, D1 has\n%s", l.state(), l.d1.dump())
+		}
+	})
+}
+
 // Random merges, undos, syncs and failing D1 calls. At every moment both originals are in D1 or in
 // the private copy, and once D1 answers again it holds one end or the other.
 func TestMergeRandomFailuresLoseNothing(t *testing.T) {
@@ -1021,6 +1047,9 @@ func (c *mergeChaos) fail(w http.ResponseWriter, body string, _ func()) bool {
 	case how < 8:
 		c.pending = append(c.pending, body)
 		panic(http.ErrAbortHandler)
+	case how == 8: // refused, and run later, or now and then once more
+		c.some(body, some)
+		c.pending = append(c.pending, body)
 	case !c.kind.atomic:
 		c.some(body, min(some, n-1))
 	}

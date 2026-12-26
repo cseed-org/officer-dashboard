@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -337,18 +339,41 @@ func TestMergeRequestsItRefuses(t *testing.T) {
 func TestMergeAnswersWhenCloudflareFails(t *testing.T) {
 	t.Parallel()
 	l := openMergeLab(t)
-	owner := l.owner()
-	refuse := func() { l.once(func(w http.ResponseWriter, _ string) { refuseD1(w) }) }
-	seen := l.look(owner)
-	refuse()
-	wantRefusal(t, "refused", l.confirm(seen, owner), 502, "Both records are as they were")
-	l.mustOK(l.confirm(l.look(owner), owner))
-	undo := l.mustOK(l.get(mergePath+"/undo", owner))
-	refuse()
-	wantRefusal(t, "a refused undo", l.confirmUndo(undo, owner), 502, "still merged")
+	before := l.d1.dump()
+	for name, d1 := range map[string]struct {
+		does        func(w http.ResponseWriter, body string)
+		merge, undo string
+		waits       bool
+	}{
+		"refused": {func(w http.ResponseWriter, _ string) { refuseD1(w) }, "in about ten minutes. If nothing changed, it closes this, and both members are free again", "in about ten minutes. If nothing changed, the records are still merged, and you can try the undo again", true},
+		"nothing done": {func(w http.ResponseWriter, _ string) {
+			_, _ = w.Write([]byte(`{"success":true,"result":[{"success":true}]}`))
+		}, "Both records are as they were", "still merged", false},
+	} {
+		closed := func(undo bool, state, want string) {
+			t.Helper()
+			if d1.waits {
+				l.unsettled(undo)
+				l.settle()
+			}
+			if l.state() != state || l.d1.dump() != want {
+				t.Fatalf("%s: not closed by itself: %q", name, l.state())
+			}
+		}
+		seen := l.look(l.owner())
+		l.once(d1.does)
+		wantRefusal(t, name, l.confirm(seen, l.owner()), 502, d1.merge)
+		closed(false, "", before)
+		l.mustOK(l.confirm(l.look(l.owner()), l.owner()))
+		after, undo := l.d1.dump(), l.mustOK(l.get(mergePath+"/undo", l.owner()))
+		l.once(d1.does)
+		wantRefusal(t, name+", undo", l.confirmUndo(undo, l.owner()), 502, d1.undo)
+		closed(true, store.MergeMerged, after)
+		l.mustOK(l.confirmUndo(l.mustOK(l.get(mergePath+"/undo", l.owner())), l.owner()))
+	}
 
 	l = openMergeLab(t)
-	seen = l.look(l.owner())
+	seen := l.look(l.owner())
 	l.once(dropD1)
 	r := l.confirm(seen, l.owner())
 	l.heard()
@@ -573,5 +598,17 @@ func TestMergeOnTheProfile(t *testing.T) {
 		if p := profile(id, plain); p.at("merging") != false || p.at("merge") != nil {
 			t.Errorf("a plain officer sees %v", p.at("merge"))
 		}
+	}
+}
+
+func TestMergeLogsWhatCantBeWrittenBack(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	l.d1.exec(`ALTER TABLE People ADD COLUMN initial TEXT AS (substr(first_name,1,1))`)
+	var logs bytes.Buffer
+	l.svc().Log = slog.New(slog.NewTextHandler(&logs, nil))
+	wantRefusal(t, "a computed column", l.post(mergePath+"/preview", mergeBody(), l.owner()), 409, "The dashboard's log says what.")
+	if !strings.Contains(logs.String(), "People.initial is a computed column") || strings.Contains(logs.String(), "Rowan") {
+		t.Errorf("the log says %q", logs.String())
 	}
 }
