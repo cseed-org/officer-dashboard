@@ -65,7 +65,7 @@ async function officer(page: Page, name: string, schoolEmail: string, personalEm
   made.push(id);
   return id;
 }
-/** Imports the guests of one event, as Luma exports them. The same guest ID again is the same guest. */
+/** Imports the guests of one event, as Luma exports them. The same guest ID again is the same guest. They stay in the database, so they have a name that no member of another test has. */
 const importGuests = (page: Page, event: string, name: string, guests: string[][]) =>
   page.evaluate(
     async ({ event, name, rows }) => {
@@ -75,7 +75,7 @@ const importGuests = (page: Page, event: string, name: string, guests: string[][
       const res = await fetch('/api/events/import', { method: 'POST', body });
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     },
-    { event, name, rows: guests.map(([id, email]) => `${id},Rowan Sampleton,${email},approved,2026-10-09T01:05:00Z\n`).join('') },
+    { event, name, rows: guests.map(([id, email]) => `${id},Guest ${id},${email},approved,2026-10-09T01:05:00Z\n`).join('') },
   );
 const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name });
 async function compare(page: Page) {
