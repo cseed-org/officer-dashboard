@@ -179,6 +179,7 @@ never `api/hooks` or `api/*`. Cloudflare does not log bypassed requests; the das
 | `/api/hooks/google-calendar`, `/robots.txt` | Google Calendar push notifications (`APIs-Google`) | **Bypass** (this step) |
 | `/api/hooks/luma` | Luma Plus webhooks (signed) | **Bypass** (this step, Luma Plus only) |
 | `/api/ingest/…`, `/api/agent/…` | the Discord check-in bot, the Luma import, the purchasing agent | **Service token** (step 5) |
+| `/api/bot/…` | the Discord bot that gives Launchpad roles | **Service token** (step 5, only with that bot) |
 | everything else, including `/oauth/authorize`, `/launchpad/…` and the sign-in callbacks under `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 
 ## 5. Create a service token for bots
@@ -201,6 +202,9 @@ pass Access with a Cloudflare **service token**: two values they send as headers
    - **Access policies:** a new policy named `Service token`, Action **Service Auth** (not
      **Allow**, which would show the bot the sign-in page). **Include** → selector **Service Token** →
      `officer-dashboard services`.
+   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles), add
+     `api/bot` to this same application: the dashboard accepts one services audience. `scripts/setup` expects
+     the two paths above, so it then reports the third as `drift`; leave it.
    - Do **not** add `api/orgcal` here. Service tokens with calendar scopes are valid in the dashboard, but at
      `/api/orgcal/` the browser sign-in policy stops an outside script. Changing that needs the owner's approval.
    - In the application's **Additional settings**, turn on **401 Response for Service Auth
@@ -238,6 +242,7 @@ Authorization: Bearer <the dashboard service token for that bot>
 | Bot | Where it lives | What its maintainer sets |
 | --- | --- | --- |
 | Discord check-in bot | its adapter is [`scripts/buildspace-discord-stub.mjs`](../../scripts/buildspace-discord-stub.mjs) | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the bot's environment |
+| Discord role bot | outside this repository | add both headers to every request to `/api/bot/launchpad-roles` |
 | Luma import | outside this repository | add both headers to its request |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
@@ -270,6 +275,8 @@ Agents and bots can't solve Cloudflare's challenges; in Claude.ai or ChatGPT one
    - **Luma Plus only:** add a second rule for Luma's webhook, with the same action; `scripts/setup` expects
      the first one unchanged. Expression:
      `(http.host eq "<your-hostname>" and http.request.uri.path eq "/api/hooks/luma")`.
+   - **Discord role bot only:** add another rule in the same way. Expression:
+     `(http.host eq "<your-hostname>" and starts_with(http.request.uri.path, "/api/bot/"))`.
 3. **Under Attack Mode: off** ([docs](https://developers.cloudflare.com/fundamentals/reference/under-attack-mode/)).
    On the domain's overview page, in **Quick Actions**, check that **Under Attack Mode** is off.
 4. If **Block AI bots** or **AI Crawl Control** is on (**Security** → **Settings**), leave it for

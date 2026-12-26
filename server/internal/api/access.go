@@ -317,9 +317,9 @@ func accessBypass(path string) bool {
 	return false
 }
 
-// Match the two service application path roots and their children, not lookalikes.
+// Match the service application path roots and their children, not lookalikes.
 func (v *AccessVerifier) audienceForPath(path string) string {
-	for _, root := range []string{"/api/ingest", "/api/agent"} {
+	for _, root := range []string{"/api/ingest", "/api/bot", "/api/agent"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return v.serviceAudience
 		}

@@ -69,7 +69,7 @@ func serviceScopePermission(scope string) auth.Permission {
 	switch scope {
 	case "agent:jobs":
 		return auth.ApprovePurchases
-	case "ingest:buildspace":
+	case "ingest:buildspace", "bot:launchpad-roles":
 		return auth.ManageLaunchpad
 	default:
 		return ""

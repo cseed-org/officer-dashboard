@@ -32,7 +32,7 @@ func TestRequiresOfficerSession(t *testing.T) {
 		want bool
 	}{
 		{"/api/admin/users", true}, {"/api/events", true}, {"/api/health", false},
-		{"/api/ingest/luma", false}, {"/api/agent/jobs", false}, {"/api/orgcal/events", false},
+		{"/api/ingest/luma", false}, {"/api/agent/jobs", false}, {"/api/bot/launchpad-roles", false}, {"/api/bots", true}, {"/api/orgcal/events", false},
 		{"/api/portal/me", false}, {"/api/portalized", true},
 		{"/api/hooks/google-calendar", false}, {"/api/hooks/google-calendar-x", true}, {"/api/hooks", true},
 	} {

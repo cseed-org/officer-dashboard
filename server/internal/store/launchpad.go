@@ -144,6 +144,29 @@ func (q *Queries) LaunchpadAccountByPerson(ctx context.Context, personID string)
 	return q.launchpadAccountWhere(ctx, `person_id=?`, personID)
 }
 
+// LaunchpadRole is who a Discord account is in Launchpad, and nothing more about them.
+type LaunchpadRole struct {
+	DiscordID string `json:"discordId"`
+	Kind      string `json:"kind"`
+}
+
+// LaunchpadRoles lists the active accounts linked to Discord: every mentor, and the builders of
+// active cohorts whose record and project are not archived.
+func (q *Queries) LaunchpadRoles(ctx context.Context) ([]LaunchpadRole, error) {
+	out := []LaunchpadRole{}
+	err := iter(q.query(ctx, `SELECT a.discord_id,a.kind FROM buildspace_launchpad_accounts a LEFT JOIN buildspace_launchpad_cohorts c ON c.id=a.cohort_id
+ WHERE a.status='active' AND a.discord_id<>'' AND (a.kind='mentor' OR (c.status='active' AND NOT EXISTS (
+  SELECT 1 FROM buildspace_launchpad_people b JOIN buildspace_launchpad_projects p ON p.id=b.project_id
+  WHERE b.id=a.person_id AND (b.archived_at IS NOT NULL OR p.archived_at IS NOT NULL))))
+ ORDER BY a.discord_id`)).each(func(rows *sql.Rows) error {
+		var r LaunchpadRole
+		err := rows.Scan(&r.DiscordID, &r.Kind)
+		out = append(out, r)
+		return err
+	})
+	return out, err
+}
+
 // SaveLaunchpadAccount inserts or fully replaces an account row.
 func (q *Queries) SaveLaunchpadAccount(ctx context.Context, a LaunchpadAccount) error {
 	return q.Exec(ctx, `INSERT INTO buildspace_launchpad_accounts(`+accountCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
