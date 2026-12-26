@@ -300,6 +300,8 @@ type Ctx struct {
 	SessionID string
 	// Agent is the MCP agent grant id when an agent is acting as User; "" otherwise.
 	Agent string
+	// dobby is the change Dobby is making as User; nil otherwise.
+	dobby *dobbyWrite
 }
 
 func (c *Ctx) Context() context.Context { return c.R.Context() }

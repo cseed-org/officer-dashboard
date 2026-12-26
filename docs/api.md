@@ -102,6 +102,27 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/admin/users` | `edit_officers` or `deactivate_accounts` |  | `AdminUsersResponse` |  |
 | POST | `/api/admin/users` | `invite_officers` | `AdminUserCreateRequest` | `AdminUserResponse` |  |
 | PATCH | `/api/admin/users/:id` | `edit_officers` or `deactivate_accounts` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner |
+| GET | `/api/agent/dobby/calendar` | token:dobby:read | query `DobbyCalendarQuery` | `DobbyCalendarResponse` |  |
+| GET | `/api/agent/dobby/changes` | token:dobby:read | query `DobbyChangesQuery` | `DobbyChangesResponse` |  |
+| GET | `/api/agent/dobby/design-requests` | token:dobby:requests |  | `DobbyDesignRequestsResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/design-requests` | token:dobby:requests | `DobbyDesignRequestCreateRequest` | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/design-requests/:id` | token:dobby:requests |  | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer` |
+| GET | `/api/agent/dobby/events` | token:dobby:read | query `EventsListQuery` | `DobbyEventsResponse` |  |
+| GET | `/api/agent/dobby/events/:id` | token:dobby:read |  | `DobbyEventResponse` |  |
+| PATCH | `/api/agent/dobby/events/:id` | token:dobby:write | `DobbyEventPatchRequest` | `DobbyEventResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/meetings` | token:dobby:write | `DobbyMeetingCreateRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| PATCH | `/api/agent/dobby/meetings/:id` | token:dobby:write | `DobbyMeetingPatchRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| DELETE | `/api/agent/dobby/meetings/:id` | token:dobby:write | query `DobbyMeetingDeleteQuery` | `OkResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/officers` | token:dobby:read |  | `DobbyOfficersResponse` |  |
+| GET | `/api/agent/dobby/programs` | token:dobby:read |  | `DobbyProgramsResponse` |  |
+| GET | `/api/agent/dobby/projects` | token:dobby:read |  | `DobbyProjectsResponse` |  |
+| PATCH | `/api/agent/dobby/projects/:id` | token:dobby:write | `DobbyProjectPatchRequest` | `DobbyProjectResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/purchase-requests` | token:dobby:requests |  | `DobbyPurchasesResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/purchase-requests` | token:dobby:requests | `DobbyPurchaseCreateRequest` | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/purchase-requests/:id` | token:dobby:requests |  | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/purchase-requests/:id/attachments` | token:dobby:requests | multipart | `DobbyAttachmentResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/purchase-requests/:id/submit` | token:dobby:requests |  | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/request-options` | token:dobby:requests |  | `DobbyRequestOptionsResponse` | for the officer in `X-Dobby-Officer` |
 | GET | `/api/agent/jobs` | token:agent:jobs | query `AgentJobsQuery` | `AgentJobsResponse` |  |
 | POST | `/api/agent/jobs/:id/claim` | token:agent:jobs |  | `AgentJobResponse` |  |
 | POST | `/api/agent/jobs/:id/complete` | token:agent:jobs | `AgentJobCompleteRequest` | `AgentJobResponse` |  |
@@ -548,7 +569,8 @@ What a person may do, ownership and owner recovery are in [Roles and permissions
   removes their owner flag.
 - **Service tokens** are shown once by `POST /api/admin/tokens`; only a SHA-256 hash is stored. A token acts
   with its creator's authority, read on every call: see [Service
-  tokens](integrations.md#service-tokens-and-purchasing-agents).
+  tokens](integrations.md#service-tokens-and-purchasing-agents). `/api/agent/dobby/*` also takes the officer it
+  is for and, on a write, an `Idempotency-Key`: see [Dobby](integrations.md#dobby).
 - **Agents.** `/api/admin/agents` lists and revokes every user's live [MCP](mcp.md) connections;
   `/api/me/agents` only the caller's own.
 - **Audit log.** `GET /api/admin/audit` takes one `entityType`, or several separated by commas.

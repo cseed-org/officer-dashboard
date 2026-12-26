@@ -239,6 +239,7 @@ Authorization: Bearer <the dashboard service token for that bot>
 | --- | --- | --- |
 | Discord check-in bot | its adapter is [`scripts/buildspace-discord-stub.mjs`](../../scripts/buildspace-discord-stub.mjs) | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the bot's environment |
 | Luma import | outside this repository | add both headers to its request |
+| [Dobby](../integrations.md#dobby), the Discord bot | [`cseed-org/dobby`](https://github.com/cseed-org/dobby) | save the Client ID and Client Secret in its setup |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
 This token does not go in `dashboard.env`. If the secret leaks: delete the token, create a new one, select it

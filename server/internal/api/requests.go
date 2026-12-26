@@ -192,8 +192,7 @@ func validateCategory(ctx context.Context, q *store.Queries, accountID, fundID s
 	if err != nil {
 		return err
 	}
-	a := cat.acctByID[accountID]
-	if a == nil || !a.Active || !a.Budgetable || a.Type != "expense" {
+	if a := cat.acctByID[accountID]; a == nil || !requestable(a) {
 		return badRequest("Select an active budgetable expense account")
 	}
 	if f := cat.fundByID[fundID]; f == nil || !f.Active {
@@ -225,7 +224,7 @@ func (c *Ctx) requestCreate() error {
 		return err
 	}
 	ctx := c.Context()
-	id := auth.UUID()
+	id := c.newID()
 	now := c.S.now()
 	var detail RequestDetail
 	var created *store.Request
@@ -471,7 +470,7 @@ func (c *Ctx) requestAttach() error {
 		return err
 	}
 	var dto AttachmentDTO
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.write(func(w *store.Queries) error {
 		cur, err := w.RequestByID(ctx, id)
 		if err != nil {
 			return err
@@ -492,7 +491,7 @@ func (c *Ctx) requestAttach() error {
 		if cur.Status == "closed" || cur.Status == "cancelled" || cur.Status == "denied" {
 			return conflict("Request no longer accepts attachments")
 		}
-		a := store.Attachment{ID: auth.UUID(), RequestID: &id, Kind: kind.V, Filename: filename, MimeType: mime, SizeBytes: stored.SizeBytes,
+		a := store.Attachment{ID: c.newID(), RequestID: &id, Kind: kind.V, Filename: filename, MimeType: mime, SizeBytes: stored.SizeBytes,
 			Storage: stored.Storage, StorageKey: stored.Key, UploadedBy: u.ID, CreatedAt: store.Ms(c.S.nowMs())}
 		if err := w.InsertAttachment(ctx, a); err != nil {
 			return err

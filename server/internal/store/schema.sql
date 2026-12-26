@@ -527,6 +527,17 @@ CREATE TABLE discord_message_settings (
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
 );
 
+CREATE TABLE dobby_requests (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ key TEXT NOT NULL,
+ fingerprint TEXT NOT NULL,
+ result_id TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY (user_id, key)
+) WITHOUT ROWID;
+
+CREATE INDEX dobby_requests_created ON dobby_requests(created_at);
+
 CREATE TABLE `donors` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,

@@ -499,6 +499,60 @@ must(held.json.request.settlementHold?.attemptedCents === 50000, 'the hold is vi
 await call('agentJobs', { who: agent, query: { status: 'held' } });
 await call('agentJobs', { who: officer, expect: 401 });
 
+// Dobby, the Discord bot: a token, and the officer it acts for in a header.
+{
+  const forOfficer = (key, discordId = '100000000000000002') => ({ 'x-dobby-officer': discordId, ...(key && { 'idempotency-key': `contract-${key}` }) });
+  const secret = async (...scopes) => ({ bearer: (await call('adminTokenCreate', { who: leadership, body: { name: 'contract check Dobby', scopes, expiresInDays: null } })).json.plaintext });
+  const dobby = await secret('dobby:read', 'dobby:write', 'dobby:requests');
+  const reader = await secret('dobby:read');
+  const start = (await call('dobbyChanges', { who: dobby })).json;
+  must(start.reset && !start.items.length && start.cursor, 'the first changes answer is only a cursor', start);
+  await call('dobbyOfficers', { who: dobby });
+  await call('dobbyEvents', { who: dobby, query: { when: 'upcoming', limit: '10' } });
+  await call('dobbyPrograms', { who: dobby });
+  await call('dobbyCalendar', { who: dobby, query: { from: '2026-10-01', to: '2027-01-01' } });
+  await call('dobbyCalendar', { who: dobby, query: { from: '2026-10-01' }, expect: 400 });
+  await call('dobbyEvents', { who: officer, expect: 401 });
+  await call('dobbyEvents', { who: agent, expect: 403 });
+  await call('dobbyEvents', { who: dobby, headers: forOfficer('', '199999999999999999'), expect: 403 });
+
+  const event = (await call('dobbyEvent', { who: dobby, params: { id: eventId } })).json.event;
+  const change = { expectedUpdatedAt: event.updatedAt, location: 'Room 9' };
+  const moved = await call('dobbyEventUpdate', { who: dobby, params: { id: eventId }, headers: forOfficer('event'), body: change });
+  must(moved.json.event.location === 'Room 9' && moved.json.event.name === event.name, 'Dobby changes only what it sent', moved.json);
+  await call('dobbyEventUpdate', { who: dobby, params: { id: eventId }, headers: forOfficer('event'), body: change });
+  await call('dobbyEventUpdate', { who: dobby, params: { id: eventId }, headers: forOfficer('stale'), body: change, expect: 409 });
+  await call('dobbyEventUpdate', { who: dobby, params: { id: eventId }, body: change, expect: 403 }); // for nobody
+  await call('dobbyEventUpdate', { who: reader, params: { id: eventId }, headers: forOfficer('scope'), body: change, expect: 403 });
+  const project = (await call('dobbyProjects', { who: dobby })).json.projects[0];
+  await call('dobbyProjectUpdate', { who: dobby, params: { id: project.id }, headers: forOfficer('project'), body: { expectedUpdatedAt: project.updatedAt, stage: project.stage } });
+
+  const meeting = { calendarKey: 'internal', title: 'Contract check meeting', startsAt: '2026-12-10T18:00:00-08:00', endsAt: '2026-12-10T19:00:00-08:00', invitees: [{ kind: 'all', ref: '' }] };
+  let made = (await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer('meeting'), body: meeting })).json.meeting;
+  must((await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer('meeting'), body: meeting })).json.meeting.id === made.id, 'a repeated create answers with the first meeting');
+  await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer(''), body: meeting, expect: 400 }); // no Idempotency-Key
+  made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-2'), body: { expectedUpdatedAt: made.updatedAt, title: 'Contract check meeting 2' } })).json.meeting;
+  await call('dobbyMeetingDelete', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-3'), query: { expectedUpdatedAt: made.updatedAt } });
+
+  const options = (await call('dobbyRequestOptions', { who: dobby, headers: forOfficer('') })).json;
+  const { functionalClass: _, ...bought } = fields;
+  const order = { ...bought, type: 'club_purchase', expenseAccountId: options.expenseAccounts[0].id, fundId: options.funds[0].id };
+  const mine = (await call('dobbyPurchaseCreate', { who: dobby, headers: forOfficer('buy'), body: order })).json.request;
+  await call('dobbyPurchaseAttach', { who: dobby, params: { id: mine.id }, headers: forOfficer('receipt'), form: upload() });
+  const sent = await call('dobbyPurchaseSubmit', { who: dobby, params: { id: mine.id }, headers: forOfficer('submit') });
+  must(sent.json.request.status === 'submitted' && sent.json.request.attachments === 1, 'Dobby submits the request with its receipt', sent.json);
+  await call('dobbyPurchase', { who: dobby, params: { id: mine.id }, headers: forOfficer('') });
+  await call('dobbyPurchase', { who: dobby, params: { id: mine.id }, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner's bot, still not theirs
+  await call('dobbyPurchases', { who: dobby, headers: forOfficer('') });
+  const poster = (await call('dobbyDesignRequestCreate', { who: dobby, headers: forOfficer('poster'), body: { title: 'Contract check poster', type: 'poster', brief: 'Exercise every endpoint', eventId } })).json.request;
+  await call('dobbyDesignRequest', { who: dobby, params: { id: poster.id }, headers: forOfficer('') });
+  await call('dobbyDesignRequests', { who: dobby, headers: forOfficer('') });
+
+  const changed = (await call('dobbyChanges', { who: dobby, query: { cursor: start.cursor } })).json;
+  for (const type of ['event', 'project', 'meeting', 'purchase_request', 'design_request']) must(changed.items.some((i) => i.type === type), `changes list the ${type}`, changed);
+  must(!(await call('dobbyChanges', { who: reader, query: { cursor: start.cursor } })).json.items.some((i) => i.type.endsWith('_request')), 'requests are named only to dobby:requests');
+}
+
 // Luma ingest + CSV import
 const ingest = await call('ingestLuma', { who: agent, body: { event: { lumaId: 'contract-check', name: 'Contract check mixer', startsAt: '2026-12-05T18:00:00-08:00', endsAt: '2026-12-05T20:00:00-08:00', location: 'Room 5', url: 'https://lu.ma/contract-check' }, guests: [{ email: 'Ann@Example.org', name: 'Ann', approvalStatus: 'approved', registeredAt: '2026-11-20T10:00:00Z', checkedInAt: '2026-12-05T18:05:00-08:00' }, { email: 'bo@example.org' }] } });
 must(ingest.json.created === 2 && ingest.json.metrics.checkedIn === 1, 'ingest creates two guests', ingest.json);

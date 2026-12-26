@@ -57,4 +57,4 @@ export function personHue(key: string): Hue {
 export const CONTACT_TYPE_HUE: Record<Contact['type'], Hue> = { speaker: 'blue', mentor: 'teal', both: 'violet' };
 
 /** Service-token scopes as small coloured dot-labels. */
-export const SCOPE_HUE: Record<string, Hue> = { 'ingest:buildspace': 'blue', 'ingest:luma': 'teal', 'agent:jobs': 'amber', 'calendar:read': 'violet', 'calendar:write': 'green' };
+export const SCOPE_HUE: Record<string, Hue> = { 'ingest:buildspace': 'blue', 'ingest:luma': 'teal', 'agent:jobs': 'amber', 'calendar:read': 'violet', 'calendar:write': 'green', 'dobby:read': 'violet', 'dobby:write': 'green', 'dobby:requests': 'amber' };

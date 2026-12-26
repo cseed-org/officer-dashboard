@@ -137,8 +137,9 @@ person's very next request.
   remounting and offers a reload, so no draft is lost.
 - **Service tokens** act as their creator. A token works only while its creator is active and holds **Audit
   log and tokens**, plus the permission its scope needs (`agent:jobs`: **Approve purchases**;
-  `ingest:buildspace`: **Manage Launchpad**). Losing one makes the token answer 401 or 403; deactivation
-  revokes it.
+  `ingest:buildspace`: **Manage Launchpad**; `dobby:write` and `dobby:requests`: **Admin**). Losing one makes
+  the token answer 401 or 403; deactivation revokes it. [Dobby](integrations.md#dobby)'s token names an officer
+  in each request, and gets only what that officer may do too.
 - **MCP agents** ([MCP agents](mcp.md)) act as the officer who connected them. Each tool requires the same
   permission as its route, read again on every call, so these rules apply to them unchanged; deactivation
   also disconnects every agent the person connected.

@@ -497,11 +497,11 @@ func (c *Ctx) createDesign(in designInput) error {
 	u := c.User
 	ctx := c.Context()
 	now := c.S.nowMs()
-	r := store.DesignRequest{ID: auth.UUID(), Urgency: "normal", Stage: "new", RequesterID: u.ID, CreatedAt: now, UpdatedAt: now}
+	r := store.DesignRequest{ID: c.newID(), Urgency: "normal", Stage: "new", RequesterID: u.ID, CreatedAt: now, UpdatedAt: now}
 	in.apply(&r)
 	var out DesignRequestDetail
 	var dc *designCtx
-	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.write(func(w *store.Queries) error {
 		var err error
 		if dc, err = c.designCtxNow(w); err != nil {
 			return err

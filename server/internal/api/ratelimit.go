@@ -229,6 +229,8 @@ func limitedRoute(r *http.Request) string {
 		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "requests" && seg[3] == "attachments":
 		return "upload"
+	case len(seg) == 6 && strings.HasPrefix(p, "/api/agent/dobby/purchase-requests/") && seg[5] == "attachments":
+		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "design-requests" && seg[3] == "files":
 		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "events" && seg[3] == "cover" && r.Method == http.MethodPut:

@@ -71,6 +71,8 @@ func serviceScopePermission(scope string) auth.Permission {
 		return auth.ApprovePurchases
 	case "ingest:buildspace":
 		return auth.ManageLaunchpad
+	case "dobby:write", "dobby:requests":
+		return auth.Admin // the token acts as any officer Dobby names
 	default:
 		return ""
 	}
