@@ -9,12 +9,17 @@ const CHUNK = 1_900_000;
 // with. 1 is every Worker deployed before this endpoint existed (GET /version is 404).
 const SINK_REVISION = 7;
 const REJECT_ALERT_INTERVAL = 5 * 60_000;
-// Ordinary pruning advances the hourly, daily and monthly retention windows. In one prune,
-// or for daily and weekly copies removed before their time in one UTC day, more is reported.
+// Ordinary pruning advances the hourly, daily and monthly retention windows. In one prune, more is reported.
 const NORMAL_PRUNE_COUNT = 3;
+// Copies removed for space. A full store of steady size loses as many as it gains, seven daily and one
+// weekly copy a week, but unevenly when the sizes differ: at most 12 in seven days, in two simulated
+// years of many sizes. And one monthly copy a month.
+const NORMAL_WEEK = 12, NORMAL_MONTH = 1;
 const BYTE_LIMIT = 450_000_000;
 // The reserve trigger stops at 100 rows; this leaves room for the next uploads.
 const MAX_COPIES = 95;
+// Room for recent hourly copies ahead of older daily ones: one upload of the largest size.
+const RECENT_COPIES = 4, RECENT_BYTES = 50_000_000;
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 let nextRejectCheck = 0;
 let rejected = 0;
@@ -138,9 +143,17 @@ export function removals(copies: Copy[], now: number, hourly: number, expireHour
  };
  const removed = rows.filter(r => !retained(r));
  if (reserve > 0) {
+  // A few hourly copies of the last day. Scheduled backups start on the hour, so one made later in
+  // it, by hand or before an update, comes first.
+  const extra = (r: typeof rows[number]) => Number(Number(r.created_at.slice(14, 16)) >= 5);
+  const recent = new Set<string>();
+  let room = RECENT_BYTES;
+  for (const r of rows.filter(r => r.kind === 'hourly' && r.rank > 1 && r.age < DAY).sort((a, b) => extra(b) - extra(a))) {
+   if (recent.size < RECENT_COPIES && r.allocation <= room) { recent.add(r.id); room -= r.allocation; }
+  }
   // The newest of each kind always stays, so the store is never left without one.
   const order = (r: typeof rows[number]) => r.rank === 1 ? 0 : r.kind === 'daily' && r.first > 0 && r.first <= 7 ? 1 : r.month ? 2
-   : r.first > 0 ? (r.kind === 'hourly' ? 4 : 3) : 5;
+   : recent.has(r.id) ? 3 : r.first > 0 ? (r.kind === 'hourly' ? 5 : 4) : 6;
   let used = 0, count = 0;
   for (const r of rows.filter(r => !removed.includes(r)).sort((a, b) => order(a) - order(b))) {
    if (r.rank === 1 || (used + r.allocation <= BYTE_LIMIT - reserve && count < MAX_COPIES)) { used += r.allocation; count++; }
@@ -157,19 +170,22 @@ export function removals(copies: Copy[], now: number, hourly: number, expireHour
 
 /** Reports a prune that removed more than ordinary retention does. */
 async function alertPruned(db: D1Database, webhook: string, removed: Removal[], where: string) {
- const early = removed.filter(r => r.early), history = early.filter(r => r.kind !== 'hourly').length;
- // Many small prunes add up, in a budgets row of its own that the daily budget never reads.
- let today = history;
- if (history) {
+ const history = removed.filter(r => r.early && r.kind !== 'hourly'), monthly = history.filter(r => r.monthly).length;
+ let unusual = false;
+ if (history.length) {
+  // Small prunes add up, in budgets rows of their own that the daily budget never reads:
+  // uploads counts the copies, writes the monthly ones among them.
   try {
-   const row = await db.prepare(`INSERT INTO budgets(day,uploads) VALUES('pruned-'||date('now'),?)
-    ON CONFLICT(day) DO UPDATE SET uploads=uploads+excluded.uploads RETURNING uploads`).bind(history).first<{uploads: number}>();
-   today = Number(row?.uploads);
-  } catch { today = Infinity; }
+   await db.prepare(`INSERT INTO budgets(day,uploads,writes) VALUES('pruned-'||date('now'),?,?)
+    ON CONFLICT(day) DO UPDATE SET uploads=uploads+excluded.uploads,writes=writes+excluded.writes`).bind(history.length, monthly).run();
+   const sum = await db.prepare(`SELECT sum(CASE WHEN day>'pruned-'||date('now','-7 days') THEN uploads END) AS week, sum(writes) AS month
+    FROM budgets WHERE day>'pruned-'||date('now','-27 days') AND day<='pruned-'||date('now')`).first<{week: number; month: number}>();
+   unusual = !sum || sum.week > NORMAL_WEEK || (monthly > 0 && sum.month > NORMAL_MONTH);
+  } catch { unusual = true; }
  }
- if (early.length > NORMAL_PRUNE_COUNT || (history && !(today <= NORMAL_PRUNE_COUNT)) || early.some(r => r.monthly)) {
+ if (unusual) {
   // Not a message that settings can turn off: whoever can prune can also send settings.
-  await discord(webhook, `Backup store removed ${early.length} ${early.length === 1 ? 'snapshot' : 'snapshots'} before their time to make space, ${history} of them daily or weekly, ${where}. `
+  await discord(webhook, `Backup store removed more daily, weekly or monthly snapshots before their time than usual, now ${history.length}, ${where}. `
    + "The database has grown, or someone is misusing the backup credentials. This alert can't be turned off.");
  } else if (removed.length > NORMAL_PRUNE_COUNT) {
   await discordFor(db, "host.worker.pruned", webhook, `Backup store pruned ${removed.length} snapshots ${where}.`);

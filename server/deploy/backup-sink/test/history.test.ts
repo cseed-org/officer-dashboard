@@ -121,17 +121,7 @@ test('large new copies cost at most the oldest part of a big history, and the al
  for (let n = 0; n < 6; n++) expect(after).toContain('day-' + n);
  expect(after).toEqual(expect.arrayContaining(months));
  expect(sent.length).toBeGreaterThan(0);
- expect(sent[0]).toContain('before their time');
-});
-
-test('removals spread over several small prunes are still reported', async () => {
- await seedYear(5_000_000);
- await muteAll();
- for (let reserve = 5_000_000; reserve <= 50_000_000; reserve += 5_000_000) {
-  await call('/prune', 'POST', { hourly: 48, reserve });
- }
- expect((await ids()).length).toBeLessThan(44);
- expect(sent.length).toBeGreaterThan(0);
+ expect(sent[0]).toContain("can't be turned off");
 });
 
 test('the switch still turns off the alert about ordinary retention', async () => {

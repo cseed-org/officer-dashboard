@@ -58,12 +58,18 @@ The first copy of each hour, day and week within these limits stays, however man
 Worker sets a snapshot's time, not the uploader.
 
 **When storage runs short, copies go early,** in this order: more than one of the same hour, day or week,
-hourly ones, daily ones older than a week and weekly exports, monthly ones, and last the daily ones of the
-newest seven days. Within each group the oldest goes first. The newest of each kind always stays. With
-snapshots over about 4 MB, `hourly` and `6h` therefore keep only one or two hourly copies, beside the daily
-and monthly ones.
+hourly ones, daily ones older than a week and weekly exports, up to four hourly ones of the last 24 hours,
+monthly ones, and last the daily ones of the newest seven days. Within a group the oldest goes first. The
+newest of each kind always stays.
 
-An upload that stopped half way is removed when the next backup starts.
+- With snapshots over about 4 MB, `hourly` and `6h` therefore keep only a few hourly copies, beside the daily
+  and monthly ones.
+- Of the last 24 hours, a copy made more than five minutes after the hour stays first: the updater's, or one
+  made by hand. **With snapshots over about 10 MB on `hourly` or `6h`, it can be gone after the next two
+  backups.** [Download it](#monthly-restore-drill) if you may need it.
+
+An upload that stopped half way is removed when the next backup starts. So **two hosts must not back up to one
+store:** each would stop the other's uploads.
 
 A change from `hourly` or `6h` to `daily` prunes many hourly snapshots over the next days, which
 sends the "pruned" alert below. If the change comes while a daily promotion waits to be tried again,
@@ -78,10 +84,11 @@ With its `DISCORD_WEBHOOK_URL` secret (`scripts/setup apply` sets it from
 - **requests with a missing or wrong bearer:** at most one alert in five minutes, with a count;
 - **a prune deletes more than three snapshots.** Ordinary pruning rarely does: it is usually a change of
   schedule, or storage pressure on `hourly` and `6h`;
-- **snapshots are removed before their time to make space:** more than three at once, more than three daily
-  or weekly copies in one UTC day, or a monthly copy. The database has grown, or someone is misusing the backup
-  credentials. **This alert can't be turned off.** If the database did not grow, replace the bearer and the
-  Access service token, and check the [snapshots in the store](#find-a-snapshots-id).
+- **more daily, weekly or monthly copies than usual are removed before their time to make space:** more than
+  twelve in seven days, or more than one monthly copy in four weeks. The database has grown, or someone is
+  misusing the backup credentials. **This alert can't be turned off.** If the database did not grow, replace the
+  bearer and the Access service token, and check the [snapshots in the store](#find-a-snapshots-id). Hourly
+  copies are not counted, and neither is a loss at the pace of ordinary retention.
 
 Each alert gives the time, country and network number, never an IP address, header or URL. A request
 without the Access service token never reaches the Worker: it shows only in Cloudflare's Access
@@ -95,8 +102,9 @@ Each other alert can be turned off in
 ## Redeploy the backup Worker
 
 **An update of the dashboard does not update the Worker,** and `scripts/setup apply` never uploads over an
-existing one. Do this when `scripts/setup verify` or Discord says that the Worker's revision is too old. Backups continue meanwhile. Revision 7 protects older
-snapshots from misuse of the upload credentials: until you deploy it, they can still be removed that way.
+existing one. Do this when `scripts/setup verify` or Discord says that the Worker's revision is too old.
+Backups continue meanwhile. Revision 7 protects older snapshots from misuse of the upload credentials: until
+you deploy it, they can still be removed that way.
 
 1. **Make a short-lived Cloudflare token** (**Manage account** → **Account API tokens** → **Create
    token** → **Create custom token**), limited to your account and expiring in a day, with

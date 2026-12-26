@@ -33,7 +33,7 @@ import (
 const Revision = 7
 
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
-const SourceDigest = "sha256:f6ab8c80e4bd1194c38ad91ae0281da3d4d11138d630d1a7d96d20949d2e187b"
+const SourceDigest = "sha256:643ad918498da4ddc8c72fc8eb8fd54be4921936219bb06f8e7517ee761f8f53"
 
 // MinRevision is the oldest Worker that keeps older snapshots safe from its own upload credentials.
 // The backup service alerts below it. Older Workers still accept snapshots during the rollout.
