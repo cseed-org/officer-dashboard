@@ -5,7 +5,7 @@
       "entry": ["scripts/{mcp-sdk-e2e,third-party-licenses.astro}.mjs", "src/core/dev-contracts.ts"]
     },
     "web": {
-      "entry": ["tests/{cloudflare,web-bugs}.fixture.tsx"]
+      "entry": ["tests/{cloudflare,web-bugs}.fixture.tsx", "tests/perf/*.mjs"]
     }
   }
 }
