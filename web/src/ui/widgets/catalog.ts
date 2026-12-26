@@ -10,9 +10,9 @@ export interface WidgetProps { id: string; size: BlockSize; me: CurrentUser; ove
 
 export type BlockSize = WidgetBlockSize;
 /** Component-free widget metadata, safe for onboarding, layout helpers and Node tests. */
-export interface WidgetCatalogItem {
+export interface WidgetCatalogItem<Id extends string = string> {
   /** Stable ID: part of the persisted contract (user_prefs). */
-  id: string;
+  id: Id;
   title: string;
   /** What it shows, in one line: the gallery and setup print it. */
   about: string;
@@ -34,8 +34,11 @@ export interface WidgetCatalogItem {
 const CLOUDFLARE = 'https://dash.cloudflare.com';
 const pending = () => href.requests({ scope: 'all', status: 'pending' });
 
+/** Keeps the IDs as literal types, for WidgetId. */
+const catalog = <Id extends string>(items: WidgetCatalogItem<Id>[]) => items;
+
 /** Every Home widget. A new one needs no server change if its sizes are in widgetSizes (server/internal/api/preferences.go). The first layout (defaultLayout.ts) must match the one there. */
-export const widgetCatalog: WidgetCatalogItem[] = [
+export const widgetCatalog = catalog([
   { id: 'calendar', title: 'Calendar', about: 'Club events, your meetings and deadlines', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.calendar() },
   { id: 'links', title: 'Links', about: 'The club’s links, as set in Settings', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (can(me, 'organization_settings') ? '/settings#club-links' : null) },
   { id: 'kpi-upcoming', title: 'Upcoming events', about: 'How many events are coming up, and the next one', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'clock', accent: 'blue', href: () => href.events({ when: 'upcoming' }) },
@@ -52,7 +55,8 @@ export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'performance', title: 'Performance', about: 'How fast pages load and respond in the last 24 hours, from Cloudflare', sizes: ['1x1', '2x2'], size: '1x1', icon: 'gauge', accent: 'teal', href: () => CLOUDFLARE, external: true },
   { id: 'workers-d1', title: 'Workers/D1 usage', about: 'Cloudflare Workers requests and D1 database reads and writes', sizes: ['1x1', '2x2'], size: '1x1', icon: 'database', accent: 'violet', href: () => CLOUDFLARE, external: true },
   { id: 'member-signups', title: 'Member signups', about: 'How many members there are, and how many joined lately', sizes: ['1x1', '2x2'], size: '1x1', icon: 'users', accent: 'violet', href: () => '/members' },
-];
+]);
+export type WidgetId = (typeof widgetCatalog)[number]['id'];
 
 /** One onboarding choice for every stat tile; also the ID of a widget that older layouts saved. */
 export const KPI_GROUP_ID = 'kpis';

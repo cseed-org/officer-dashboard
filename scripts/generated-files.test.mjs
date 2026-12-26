@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { CONTRACTS, endpointsModule, writeEndpoints } from '../web/integrations/endpoints.mjs';
+import { CONTRACTS, GENERATED, endpointsModule, writeEndpoints } from '../web/integrations/endpoints.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 test('M-013: MCP freshness accepts a CRLF copy of the generated output', () => {
@@ -25,6 +25,13 @@ test('M-013: endpoint generation leaves an equivalent CRLF file untouched', () =
     assert.equal(writeEndpoints(file), false);
     assert.equal(readFileSync(file, 'utf8'), crlf);
   } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+// Here, where nothing has built web/ yet: a build rewrites the file.
+test('the committed endpoints.generated.ts matches the contracts', () => {
+  const committed = readFileSync(GENERATED, 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(committed === endpointsModule(readFileSync(CONTRACTS, 'utf8')),
+    'web/src/lib/endpoints.generated.ts is stale: run `npm run build` in web/ and commit the file');
 });
 
 test('the older ESLint violations only get fewer', () => {
