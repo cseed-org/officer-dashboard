@@ -132,15 +132,6 @@ func saveRemoval(ctx context.Context, w *store.Queries, st store.MemberStatus) e
 	return w.SaveMemberStatus(ctx, st)
 }
 
-// putRemovalBack makes a member's removal what it was before a delete Cloudflare refused: before,
-// or none.
-func putRemovalBack(ctx context.Context, w *store.Queries, id string, before *store.MemberStatus) error {
-	if before == nil {
-		return w.DeleteMemberStatus(ctx, id)
-	}
-	return saveRemoval(ctx, w, *before)
-}
-
 func undoOf(st store.MemberStatus) (memberUndo, error) {
 	var undo memberUndo
 	if st.Undo == nil {

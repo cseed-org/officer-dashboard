@@ -830,17 +830,17 @@ duplicate record never locks anyone out. `accounts` names each account with one 
   form sent a moment earlier is kept too.
 - An action succeeds only once D1 confirmed it, or a read shows the rows are gone (Remove, Delete) or back
   (Undo). If D1 refuses, the error (502) carries Cloudflare's reason, and any row a half-run delete took is
-  put back. When D1's answer is lost (a timeout, a dropped connection, 408 or 5xx) the rows are read back,
-  but "still there" doesn't prove the delete won't run: the answer is a 502 that says Cloudflare did not
-  confirm it, and the removal is kept as `removing`.
+  put back. When D1's answer is lost (a timeout, a dropped connection, 408 or 5xx) the rows are read back.
+  Either way "still there" doesn't prove the delete won't run, so the answer to Remove and Delete is a 502
+  that says so, and the removal is kept as `removing`.
 - Closing the browser doesn't stop an action that has started.
 - A `removing` copy never expires. Removing them again or undoing it settles it. So does a sync at least 15
-  minutes later, if D1 then holds every saved row.
-- A delete D1 never answered can still run after an Undo. The Undo isn't held up for it: the member is back
+  minutes later, if D1 then holds every saved row: they are a member again. The dashboard runs one for this
+  15 to 20 minutes after the delete.
+- A delete D1 refused or never answered can still run after an Undo. The Undo isn't held up for it: the member is back
   at once, and the copy stays (`restored`) until a sync 15 minutes after that delete finds them in D1 with
   the same join date, every saved submission and every linked row. Details they edited since are accepted.
-  The dashboard runs one member sync for this 15 to 20 minutes after the delete; if that fails, the daily
-  sync does it. If the rows go missing before that, the sync puts the member on the removed list with
+  The same sync does this; if it fails, the daily one does. If the rows go missing before that, the sync puts the member on the removed list with
   `mismatch: "gone"`, and Undo works again.
 - An edit of a member whose copy is kept updates the copy too, but only when D1's row is the saved person in
   every column the edit didn't change. Otherwise the copy is another registration and stays as it is.

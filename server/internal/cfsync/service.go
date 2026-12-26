@@ -24,7 +24,7 @@ type Service struct {
 	// Now is the clock removals are stamped with; nil is time.Now.
 	Now func() time.Time
 	mu  sync.Mutex
-	// settleTried is when SettleRestored last pulled the members.
+	// settleTried is when SettleRemovals last pulled the members.
 	settleTried atomic.Int64
 	// settleTurn is the merge that settleMerges looked at last. The lock guards it.
 	settleTurn string
@@ -121,10 +121,11 @@ func (s *Service) syncMembers(ctx context.Context, actor *string, now time.Time)
 	return err
 }
 
-// SettleRestored syncs the members once when an Undo kept its copy and the 15 minutes are over, so
-// a delete that ran late is noticed the same day. Call it every few minutes: it does nothing while
-// there is nothing to settle, and after one try the daily sync takes over.
-func (s *Service) SettleRestored(ctx context.Context) error {
+// SettleRemovals syncs the members once when a delete that D1 refused or never answered can't run
+// any more: a removal that didn't happen is over then, and one that ran late after an Undo is noticed.
+// Call it every few minutes: it does nothing while there is nothing to settle, and after one try the
+// daily sync takes over.
+func (s *Service) SettleRemovals(ctx context.Context) error {
 	if !s.Client.D1Connected() {
 		return nil
 	}
@@ -138,7 +139,8 @@ func (s *Service) SettleRestored(ctx context.Context) error {
 	}
 	now := clock().UnixMilli()
 	if !slices.ContainsFunc(statuses, func(st store.MemberStatus) bool {
-		return st.State == store.MemberRestored && st.Mismatch == nil && st.RegisteredAgain == nil && st.UnansweredAt != nil &&
+		waits := st.State == store.MemberRemoving || st.State == store.MemberRestored && st.Mismatch == nil && st.RegisteredAgain == nil
+		return waits && st.UnansweredAt != nil &&
 			st.Settled(now) && *st.UnansweredAt+store.RemovalSettles.Milliseconds() > s.settleTried.Load()
 	}) {
 		return nil
@@ -226,7 +228,11 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 					return err
 				}
 			}
-			if err := q.DeleteMemberStatus(ctx, st.PersonID); err != nil {
+			end := q.DropRemoval
+			if restored {
+				end = q.DeleteMemberStatus
+			}
+			if err := end(ctx, st.PersonID); err != nil {
 				return err
 			}
 			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: action, EntityType: "member", EntityID: &st.PersonID, CreatedAt: store.Ms(clock().UnixMilli())})

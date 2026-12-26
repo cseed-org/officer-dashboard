@@ -134,7 +134,16 @@ func (q *Queries) RemovedMembers(ctx context.Context) ([]MemberStatus, error) {
 	return out, err
 }
 
-// DeleteMemberStatus forgets a removal (undone, refused by D1, or the member was deleted).
+// DropRemoval forgets a removal that never happened. When it took the place of an expired one, what
+// that knew of their attendance stays, as after ExpireRemovedMembers.
+func (q *Queries) DropRemoval(ctx context.Context, personID string) error {
+	if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(undo_json,'$.versions','$.builders'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=? AND json_array_length(undo_json,'$.attendance')>0`, MemberExpired, personID); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `DELETE FROM member_status WHERE person_id=? AND state<>?`, personID, MemberExpired)
+}
+
+// DeleteMemberStatus forgets a removal (undone, or the member was deleted).
 func (q *Queries) DeleteMemberStatus(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `DELETE FROM member_status WHERE person_id=?`, personID)
 }
