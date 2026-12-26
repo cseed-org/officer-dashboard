@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -28,6 +27,8 @@ type MergePlan struct {
 	Submissions []json.RawMessage `json:"submissions"`
 	// Own are the IDs of the kept member's own ones from before the merge.
 	Own []string `json:"own"`
+	// Rows are the extra member's rows in linked tables, as D1 had them. A plan of 1.4.0 has none.
+	Rows []LinkedRows `json:"rows,omitempty"`
 	// Linked and Self are where another row could name the extra member (see Structure).
 	Linked []LinkedTable `json:"linked,omitempty"`
 	Self   []string      `json:"self,omitempty"`
@@ -58,12 +59,18 @@ type MergeState struct {
 	Extra json.RawMessage `json:"extra,omitempty"`
 	// ExtraOwns are the IDs of the extra member's submissions; the others are the kept one's.
 	ExtraOwns []string `json:"extraOwns"`
+	// Gone are the IDs of the saved submissions that D1 doesn't have.
+	Gone []string `json:"gone,omitempty"`
+	// Moved are the tables whose saved rows are the kept member's.
+	Moved []string `json:"moved,omitempty"`
 }
 
 // MergeView is what D1 holds of the two members now.
 type MergeView struct {
 	Kept, Extra json.RawMessage // nil: no such record
 	Submissions []json.RawMessage
+	// Linked are the rows of both in the linked tables that were asked for.
+	Linked []LinkedRows
 	// Clock is D1's own, in seconds.
 	Clock int64
 	// Structure is structureText now.
@@ -74,20 +81,25 @@ type MergeView struct {
 func (p MergePlan) First() MergeState { return p.States[0] }
 func (p MergePlan) Last() MergeState  { return p.States[len(p.States)-1] }
 
-// ReadMerge reads both members, their submissions and D1's clock and structure. It fails with
-// ErrUnreadable when asking again won't help.
-func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string) (MergeView, error) {
+// ReadMerge reads both members, their submissions, their rows in these linked tables, and D1's clock
+// and structure. It fails with ErrUnreadable when asking again won't help.
+func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string, linked ...LinkedTable) (MergeView, error) {
 	var out MergeView
 	ids := []any{keptID, extraID}
-	res, err := c.Batch(ctx, []Statement{
+	statements := []Statement{
 		{SQL: "SELECT unixepoch('now') AS clock, " + structureText + " AS structure", Params: []any{}},
 		{SQL: "SELECT * FROM People WHERE person_id IN (?,?)", Params: ids},
 		{SQL: "SELECT * FROM Membership_submissions WHERE person_id IN (?,?) ORDER BY submission_id", Params: ids},
-	})
+	}
+	n := len(statements)
+	for _, t := range linked {
+		statements = append(statements, Statement{SQL: "SELECT * FROM " + quoteName(t.Table) + " WHERE " + quoteName(t.Column) + " IN (?,?)", Params: ids})
+	}
+	res, err := c.Batch(ctx, statements)
 	if err != nil {
 		return out, err
 	}
-	if len(res) != 3 || len(res[0].Results) != 1 {
+	if len(res) != len(statements) || len(res[0].Results) != 1 {
 		return out, ErrUnreadable
 	}
 	var now struct {
@@ -98,6 +110,11 @@ func (c *Client) ReadMerge(ctx context.Context, keptID, extraID string) (MergeVi
 		return out, ErrUnreadable
 	}
 	out.Clock, out.Structure, out.Submissions = now.Clock, now.Structure, res[2].Results
+	for i, t := range linked {
+		if rows := res[n+i].Results; len(rows) > 0 {
+			out.Linked = append(out.Linked, LinkedRows{t, rows})
+		}
+	}
 	for _, raw := range res[1].Results {
 		var p struct {
 			ID string `json:"person_id"`
@@ -142,8 +159,15 @@ func PlanMerge(keptID, extraID string, now MergeView, s Structure, changes map[s
 	}
 	state := MergeState{Kept: now.Kept, Extra: now.Extra, ExtraOwns: owned}
 	p.States = append(p.States, state)
+	if p.Rows, err = rowsOf(now.Linked, extraID); err != nil {
+		return p, err
+	}
 	if len(owned) > 0 {
-		state.ExtraOwns = []string{}
+		state.ExtraOwns, state.Gone = []string{}, formsDeleted(s, p.Own, owned)
+		p.States = append(p.States, state)
+	}
+	for _, l := range p.Rows {
+		state.Moved = append(slices.Clone(state.Moved), l.Table)
 		p.States = append(p.States, state)
 	}
 	// D1 enforces foreign keys, so the mark goes before the record it names.
@@ -202,6 +226,14 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 	if err := p.stillMerged(now); err != nil {
 		return undo, nil, err
 	}
+	if undo.Rows, err = p.rowsBack(s); err != nil {
+		return undo, nil, err
+	}
+	returning, err := p.formsBack(now)
+	if err != nil {
+		return undo, nil, err
+	}
+	undo.Submissions = slices.Concat(now.Submissions, returning)
 	extra, err := fitted(p.First().Extra, now.Kept)
 	if err != nil {
 		return undo, nil, err
@@ -245,7 +277,7 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 	if len(conflicts) > 0 {
 		return undo, conflicts, nil
 	}
-	state := MergeState{Kept: now.Kept, ExtraOwns: []string{}}
+	state := MergeState{Kept: now.Kept, ExtraOwns: []string{}, Gone: p.Last().Gone, Moved: p.Last().Moved}
 	undo.States = append(undo.States, state)
 	if err := undo.end(state, target); err != nil {
 		return undo, nil, err
@@ -262,15 +294,19 @@ func (p MergePlan) PlanUndo(now MergeView, s Structure) (undo MergePlan, conflic
 		}
 		state = undo.Last()
 	}
+	for i := len(undo.Rows) - 1; i >= 0; i-- {
+		state.Moved = slices.Clone(state.Moved[:i])
+		undo.States = append(undo.States, state)
+	}
 	if back := p.First().ExtraOwns; len(back) > 0 {
-		state.ExtraOwns = back
+		state.ExtraOwns, state.Gone = back, nil
 		undo.States = append(undo.States, state)
 	}
 	return undo, nil, nil
 }
 
-// stillMerged: the kept record is the registration that the merge left, and every form that has to
-// go back is the one that came. Else it is an ErrNotTheOriginal.
+// stillMerged: the kept record is the registration that the merge left, and every form and linked row
+// that has to go back is the one that came. Else it is an ErrNotTheOriginal.
 func (p MergePlan) stillMerged(now MergeView) error {
 	live, err := byKey(submissionsTable, now.Submissions)
 	if err != nil {
@@ -280,7 +316,9 @@ func (p MergePlan) stillMerged(now MergeView) error {
 	if err != nil {
 		return err
 	}
-	if !forms.returning {
+	if ok, err := p.rowsAt(now, p.Last()); err != nil {
+		return err
+	} else if !ok || !forms.returning {
 		return ErrNotTheOriginal
 	}
 	if ok, err := isKept(now.Kept, p.Last().Kept, forms.own); err != nil || ok {
@@ -371,7 +409,7 @@ func (p MergePlan) At(now MergeView) (int, error) {
 	}
 	for i, s := range p.States {
 		end := i == 0 || i == len(p.States)-1
-		if !end && len(live) != len(p.Submissions) {
+		if !end && len(live) != len(p.Submissions)-len(s.Gone) {
 			continue
 		}
 		if ok, err := p.holds(now, live, s, end, changed); err != nil || ok {
@@ -381,7 +419,8 @@ func (p MergePlan) At(now MergeView) (int, error) {
 	return -1, nil
 }
 
-// holds: D1 has every saved form with its owner in this state, and exactly the state's rows.
+// holds: D1 has every saved form and linked row with its owner in this state, and exactly the state's
+// two records.
 // While both records are there, an end is where their saved copy is dropped, so nothing less will
 // do. At the other end the copy stays, and the kept member's other details may be newer.
 func (p MergePlan) holds(now MergeView, live map[string]json.RawMessage, s MergeState, end bool, changed []string) (bool, error) {
@@ -390,6 +429,9 @@ func (p MergePlan) holds(now MergeView, live map[string]json.RawMessage, s Merge
 	}
 	forms, err := p.forms(live, s)
 	if err != nil || !forms.all {
+		return false, err
+	}
+	if ok, err := p.rowsAt(now, s); err != nil || !ok {
 		return false, err
 	}
 	if s.Extra != nil {
@@ -420,8 +462,8 @@ func isKept(row, saved json.RawMessage, own bool) (bool, error) {
 // whoColumns say who a record is about.
 var whoColumns = []string{"first_name", "last_name", "join_date"}
 
-// formCheck says which saved forms D1 has with the same contents and the owner they should have:
-// all of them, all that go back to the extra member, and any of the kept member's own.
+// formCheck says which saved forms D1 has with the same contents and the owner they should have, or
+// doesn't have when they should be gone: all of them, all that go back to the extra member, and any of the kept member's own.
 type formCheck struct{ all, returning, own bool }
 
 func (p MergePlan) forms(live map[string]json.RawMessage, s MergeState) (formCheck, error) {
@@ -439,8 +481,12 @@ func (p MergePlan) forms(live map[string]json.RawMessage, s MergeState) (formChe
 		if slices.Contains(s.ExtraOwns, was.ID) {
 			owner = p.ExtraID
 		}
-		same := false
-		if row, ok := live[key]; ok {
+		row, ok := live[key]
+		same, gone := false, slices.Contains(s.Gone, was.ID)
+		if gone && !ok {
+			continue
+		}
+		if ok && !gone {
 			if err := json.Unmarshal(row, &is); err != nil {
 				return out, err
 			}
@@ -543,6 +589,12 @@ func (p MergePlan) step(from, to MergeState, forward bool, expires int64) (State
 		return Statement{}, err
 	}
 	kept, extra := b.text(p.KeptID), b.text(p.ExtraID)
+	if len(from.Moved) != len(to.Moved) {
+		return p.moveRows(b, from, to, guard)
+	}
+	if len(from.Gone) != len(to.Gone) {
+		return p.dropForms(b, from, to, guard)
+	}
 	if len(from.ExtraOwns) != len(to.ExtraOwns) {
 		more, fewer, owner, previous := from.ExtraOwns, to.ExtraOwns, kept, extra
 		if len(to.ExtraOwns) > len(from.ExtraOwns) {
@@ -627,7 +679,7 @@ func (p MergePlan) guard(b *binder, s MergeState, addresses bool, expires int64)
 		}
 		out = append(out, is)
 	}
-	out = append(out, fmt.Sprintf("(SELECT count(*) FROM Membership_submissions WHERE person_id IN (%s,%s))=%d", kept, extra, len(p.Submissions)))
+	out = append(out, fmt.Sprintf("(SELECT count(*) FROM Membership_submissions WHERE person_id IN (%s,%s))=%d", kept, extra, len(p.Submissions)-len(s.Gone)))
 	if len(p.Submissions) > 0 {
 		names, err := columnNames(p.Submissions[0])
 		if err != nil {
@@ -647,8 +699,13 @@ func (p MergePlan) guard(b *binder, s MergeState, addresses bool, expires int64)
 				same = append(same, "s."+quoteName(name)+" IS "+field("j.value", name)+" COLLATE BINARY")
 			}
 		}
-		out = append(out, fmt.Sprintf("(SELECT count(*) FROM Membership_submissions s JOIN json_each(%s) j ON s.submission_id=json_extract(j.value,'$.submission_id') WHERE %s)=%d", rows, all(same), len(p.Submissions)))
+		out = append(out, fmt.Sprintf("(SELECT count(*) FROM Membership_submissions s JOIN json_each(%s) j ON s.submission_id=json_extract(j.value,'$.submission_id') WHERE %s)=%d", rows, all(same), len(p.Submissions)-len(s.Gone)))
 	}
+	linked, err := p.rowsGuard(b, s)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, linked...)
 	if !addresses {
 		return out, nil
 	}
@@ -672,123 +729,4 @@ func (p MergePlan) held() ([]HeldAddress, error) {
 		out = append(out, h)
 	}
 	return out, err
-}
-
-// rowIs: this member's row has every value of a saved one.
-func rowIs(b *binder, id string, row json.RawMessage) (string, error) {
-	names, err := columnNames(row)
-	if err != nil {
-		return "", err
-	}
-	saved, same := b.text(string(row)), []string{"p.person_id=" + id}
-	for _, name := range names {
-		same = append(same, "p."+quoteName(name)+" IS "+field(saved, name)+" COLLATE BINARY")
-	}
-	return "EXISTS (SELECT 1 FROM People p WHERE " + all(same) + ")", nil
-}
-
-// plainColumn: a name that needs no escaping in a JSON path inside an SQL text.
-var plainColumn = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_ -]*$`)
-
-// columnNames are a row's columns in order. It refuses a row that can't be compared or written back.
-func columnNames(row json.RawMessage) ([]string, error) {
-	columns, err := rawColumns(row)
-	if err != nil {
-		return nil, err
-	}
-	names := slices.Sorted(maps.Keys(columns))
-	if len(names) == 0 {
-		return nil, errors.New("empty D1 row")
-	}
-	for _, name := range names {
-		if !plainColumn.MatchString(name) {
-			return nil, fmt.Errorf("unexpected D1 column name %q", name)
-		}
-		if _, _, err := sqlValue(name, columns[name]); err != nil {
-			return nil, err
-		}
-	}
-	return names, nil
-}
-
-// field is a column of a row that is bound as JSON.
-func field(row, column string) string { return `json_extract(` + row + `,'$."` + column + `"')` }
-
-// all joins conditions with AND as a balanced tree: D1 allows an expression 100 levels, and a plain
-// chain has one for each condition.
-func all(conditions []string) string {
-	if len(conditions) == 1 {
-		return conditions[0]
-	}
-	half := len(conditions) / 2
-	return "(" + all(conditions[:half]) + " AND " + all(conditions[half:]) + ")"
-}
-
-// binder numbers a statement's parameters, each value once.
-type binder struct{ params []any }
-
-func (b *binder) text(value string) string {
-	i := slices.Index(b.params, any(value))
-	if i < 0 {
-		i, b.params = len(b.params), append(b.params, value)
-	}
-	return fmt.Sprintf("?%d", i+1)
-}
-
-func (b *binder) json(value any) (string, error) {
-	raw, err := json.Marshal(value)
-	return b.text(string(raw)), err
-}
-
-func (b *binder) statement(sql string) Statement { return Statement{SQL: sql, Params: b.params} }
-
-// What D1 takes: developers.cloudflare.com/d1/platform/limits. A request has no limit of its own
-// there; Cloudflare takes 100 MB in any.
-const (
-	mostSQL     = 100_000
-	mostValue   = 2_000_000
-	mostParams  = 100
-	mostRequest = 50_000_000
-)
-
-// fits: every statement of the plan can be written, there and back, and D1 would take it.
-func (p MergePlan) fits() bool {
-	end := len(p.States) - 1
-	for _, way := range [][2]int{{0, end}, {end, 0}} {
-		statements, err := p.Statements(way[0], way[1], 1<<40)
-		if err != nil {
-			return false
-		}
-		if !takes(statements) {
-			return false
-		}
-	}
-	return true
-}
-
-// takes: each statement is within D1's limits, and so is the request that Batch makes of them.
-func takes(statements []Statement) bool {
-	for _, s := range statements {
-		if len(s.SQL) > mostSQL || len(s.Params) > mostParams {
-			return false
-		}
-		if slices.ContainsFunc(s.Params, func(v any) bool { text, _ := v.(string); return len(text) > mostValue }) {
-			return false
-		}
-	}
-	raw, err := json.Marshal(batchBody(statements))
-	return err == nil && len(raw) <= mostRequest
-}
-
-// Feasible: "" when D1 would take every statement of the plan, there and back, and the extra member's
-// rows can be written back as they were. Else it says why not, without any of their data.
-func (c *Client) Feasible(ctx context.Context, p MergePlan) (string, error) {
-	if !p.fits() {
-		return "a statement would be larger than D1 takes", nil
-	}
-	extra := p.First().Extra
-	if extra == nil {
-		extra = p.Last().Extra
-	}
-	return c.UndoBlocker(ctx, MemberRecord{Person: extra, Submissions: p.Submissions})
 }

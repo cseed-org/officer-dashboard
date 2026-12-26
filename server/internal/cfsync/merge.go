@@ -56,6 +56,8 @@ var (
 	// ErrMergeRefusedByD1 is an ErrMergeUnconfirmed too: D1 refused and has what it had, but a refusal
 	// isn't final.
 	ErrMergeRefusedByD1 = errors.New("D1 refused the merge")
+	// ErrMergeCheckedByD1 is an ErrMergeRefusedByD1 because of a rule or a check in D1 itself.
+	ErrMergeCheckedByD1 = errors.New("a check in D1 refused the merge")
 	// ErrMergeStuck means D1 holds something no plan expects, so a person has to look.
 	ErrMergeStuck = errors.New("a member merge stopped half way")
 )
@@ -107,6 +109,8 @@ type UndoRequest struct {
 type UndoOutcome struct {
 	Kept, Extra cloudflare.Person
 	Back        store.MergeReturn
+	// Rows are the extra member's in linked tables.
+	Rows []cloudflare.LinkedRows
 	// Stays is what it can't put back as it was.
 	Stays []store.MergeStay
 }
@@ -275,7 +279,7 @@ func (s *Service) mergeable(ctx context.Context, q *store.Queries, except, keptI
 			continue
 		}
 		if m.Names(keptID) || m.Names(extraID) {
-			return refuse("One of these records is part of another merge that can still be undone or isn't finished.")
+			return refuse("One of these records is part of another merge that can still be undone or isn't finished. The next merge of the same member has to wait until those 30 days are over.")
 		}
 		copies = append(copies, cloudflare.MemberRecord{Person: m.Plan.First().Extra, Self: m.Plan.Self})
 	}
@@ -322,8 +326,8 @@ func (s *Service) mergeable(ctx context.Context, q *store.Queries, except, keptI
 
 const mergeUnread = "The membership database could not be read, so nothing was changed."
 
-// mergeStructure reads D1's structure, or refuses one that merging can't follow. What exactly is in
-// the way names only tables and triggers; the log has it.
+// mergeStructure reads D1's structure, or refuses one that merging can't follow. What is in the way
+// names only tables and triggers, so the officer reads it too.
 func (s *Service) mergeStructure(ctx context.Context) (cloudflare.Structure, error) {
 	structure, err := s.Client.MergeStructure(ctx)
 	if err != nil {
@@ -331,9 +335,19 @@ func (s *Service) mergeStructure(ctx context.Context) (cloudflare.Structure, err
 	}
 	if structure.Blocked != "" {
 		s.logger().Warn("the membership database's structure stands in the way of a merge", "why", structure.Blocked)
-		return structure, refuse("The membership database has a rule, a trigger or a linked table that merging can't follow safely. The dashboard's log says which. Whoever runs the membership site has to change that first.")
+		return structure, refuse("These two can't be merged or separated now, and nothing was changed. " + structure.Blocked)
 	}
 	return structure, nil
+}
+
+// movable refuses when the rows that a merge moves are in a table that doesn't let them.
+func movable(plan cloudflare.MergePlan, structure cloudflare.Structure) error {
+	for _, l := range plan.Rows {
+		if why := structure.Fixed[l.Table]; why != "" {
+			return refuse("The record that goes has rows in the table “" + l.Table + "” of the membership database, " + why + ". Nothing was changed. Whoever runs the membership site has to change that first.")
+		}
+	}
+	return nil
 }
 
 // unplanned says why there is no plan, without the error's own words.
@@ -345,7 +359,7 @@ func unplanned(err error) error {
 	case errors.Is(err, cloudflare.ErrStructureChanged):
 		return refuse("The membership database's structure has changed. Nothing was changed.")
 	case errors.Is(err, cloudflare.ErrNotTheOriginal):
-		return refuse("The kept record's name or join date was changed since the merge (without a sign-up form of its own, any other detail counts too), or a form that has to go back is gone, changed or used for somebody else. The dashboard can't be sure these are still the same, so it changes nothing.")
+		return refuse("The kept record's name or join date was changed since the merge (without a sign-up form of its own, any other detail counts too), or a form or a linked row that has to go back is gone, changed or used for somebody else. The dashboard can't be sure these are still the same, so it changes nothing.")
 	}
 	return refuse("These records hold something that merging can't write back.")
 }
@@ -357,19 +371,12 @@ func (s *Service) planMerge(ctx context.Context, r MergeRequest) (cloudflare.Mer
 	if err != nil {
 		return none, err
 	}
-	now, err := s.Client.ReadMerge(ctx, r.KeptID, r.ExtraID)
+	now, err := s.Client.ReadMerge(ctx, r.KeptID, r.ExtraID, structure.Linked...)
 	if err != nil {
 		return none, refuse(mergeUnread)
 	}
 	if now.Kept == nil || now.Extra == nil {
 		return none, refuse("The membership database no longer has one of these records. Run a sync.")
-	}
-	linked, err := s.Client.ReadLinked(ctx, r.ExtraID, structure.Linked)
-	if err != nil {
-		return none, refuse(mergeUnread)
-	}
-	if len(linked) > 0 {
-		return none, refuse("The record that would go has rows in another table of the membership database, which a merge can't move.")
 	}
 	for _, column := range structure.Self {
 		_, others, err := s.Client.PointingAt(ctx, r.ExtraID, []string{column})
@@ -379,12 +386,15 @@ func (s *Service) planMerge(ctx context.Context, r MergeRequest) (cloudflare.Mer
 		// The kept record may name the extra one: that is what the merge settles.
 		others = slices.DeleteFunc(others, func(p cloudflare.Person) bool { return p.ID == r.KeptID })
 		if len(others) > 0 {
-			return none, &MergeRefused{Reason: "Another record points at the one that would go. Merge or change that one first.", Columns: []string{column}, PersonID: others[0].ID}
+			return none, &MergeRefused{Reason: "Another record points at the one that would go. Merge or change that one first. After a merge, the next one of the same member has to wait until its 30 days are over.", Columns: []string{column}, PersonID: others[0].ID}
 		}
 	}
 	plan, err := cloudflare.PlanMerge(r.KeptID, r.ExtraID, now, structure, r.Changes)
 	if err != nil {
 		return none, unplanned(err)
+	}
+	if err := movable(plan, structure); err != nil {
+		return none, err
 	}
 	if plan.Held, err = s.held(ctx, plan); err != nil {
 		return none, err
@@ -402,7 +412,10 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 	if err != nil {
 		return none, err
 	}
-	now, err := s.Client.ReadMerge(ctx, m.KeptID, m.ExtraID)
+	if err := movable(m.Plan, structure); err != nil {
+		return none, err
+	}
+	now, err := s.Client.ReadMerge(ctx, m.KeptID, m.ExtraID, structure.Linked...)
 	if err != nil {
 		return none, refuse(mergeUnread)
 	}
@@ -423,6 +436,14 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 		return none, refuse("Someone has registered under the other record's ID since. Undo never overwrites that.")
 	}
 	undo, conflicts, err := m.Plan.PlanUndo(now, structure)
+	if err == nil {
+		used, unread := s.Client.FormIDsUsed(ctx, m.Plan)
+		if unread != nil {
+			return none, refuse(mergeUnread)
+		} else if used {
+			err = cloudflare.ErrNotTheOriginal
+		}
+	}
 	if err != nil {
 		err = unplanned(err)
 	} else if len(conflicts) > 0 {
@@ -512,10 +533,10 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 	if begin {
 		towards = []int{end, end, 0}
 	}
-	refused := false
+	refused, why := false, ErrMergeRefusedByD1
 	for try := 0; ; try++ {
 		unsent := m.ExpiresAt == nil
-		now, err := s.Client.ReadMerge(d1ctx, m.KeptID, m.ExtraID)
+		now, err := s.Client.ReadPlan(d1ctx, plan)
 		switch {
 		case err == nil:
 		case !errors.Is(err, cloudflare.ErrUnreadable):
@@ -536,7 +557,7 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		startable := begin && err == nil && at == 0 && now.Structure == plan.Structure
 		switch {
 		case !unsent && at == 0 && refused:
-			return errors.Join(ErrMergeRefusedByD1, s.unconfirmed(ctx, m, actor, begin))
+			return errors.Join(why, s.unconfirmed(ctx, m, actor, begin))
 		case unsent && !startable, !unsent && at == 0:
 			return s.settle(ctx, m, now, actor, false)
 		case at == end && refused && m.State == store.MergeMerging:
@@ -562,6 +583,9 @@ func (s *Service) drive(ctx, d1ctx context.Context, m store.MemberMerge, actor *
 		}
 		if _, err := s.Client.Batch(d1ctx, statements); errors.Is(err, cloudflare.ErrRejected) {
 			refused = true
+			if cloudflare.ByCheck(err) {
+				why = errors.Join(ErrMergeCheckedByD1, ErrMergeRefusedByD1)
+			}
 		} else if err != nil {
 			return s.unconfirmed(ctx, m, actor, begin)
 		}
@@ -596,7 +620,15 @@ func (s *Service) settle(ctx context.Context, m store.MemberMerge, now cloudflar
 	}
 	about := map[string]any{}
 	if done {
-		about["submissionsMoved"] = max(len(plan.First().ExtraOwns), len(plan.Last().ExtraOwns))
+		first, last := plan.First(), plan.Last()
+		gone := max(len(first.Gone), len(last.Gone)) // or came back
+		about["submissionsMoved"] = max(len(first.ExtraOwns), len(last.ExtraOwns)) - gone
+		if gone > 0 {
+			about[map[bool]string{false: "submissionsDeleted", true: "submissionsRestored"}[undo]] = gone
+		}
+		if n := plan.LinkedCount(); n > 0 {
+			about["linkedMoved"] = n
+		}
 	}
 	was := m
 	m.Undo, m.ExpiresAt, m.Tries, m.Problem = nil, nil, 0, nil

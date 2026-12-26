@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 
@@ -18,5 +18,10 @@ test('release-please runs from its lockfile, installed before the App token exis
     ['github-release', undefined],
   ], 'the gate decides only the pull request step');
   assert.match(JSON.parse(read('release-please/package.json')).dependencies['release-please'], /^\d+\.\d+\.\d+$/, 'an exact version');
+});
+
+// A release package leaves out this lockfile. In CI a missing checkout is a failure, never a quiet skip.
+const skipWithoutGit = !existsSync(new URL('../.git', import.meta.url)) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
+test('the release-please lockfile pins what it installs', { skip: skipWithoutGit }, () => {
   assert.ok(JSON.parse(read('release-please/package-lock.json')).packages['node_modules/release-please'].integrity);
 });

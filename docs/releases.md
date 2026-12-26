@@ -27,7 +27,7 @@ A rerun uses the workflow file of its release's tag. For `v1.1.1` and older, che
 | App image `ghcr.io/cseed-org/officer-dashboard:X.Y.Z` | GHCR | `release-publish.yml`, promoting the digest main CI built |
 | Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
 
-The package is the tagged source, without the screenshots and the benchmarks. It holds no binary and no image. What it
+The package is the tagged source, without the screenshots, the benchmarks and the release CLI's lockfile. It holds no binary and no image. What it
 leaves out are the `export-ignore` lines in `.gitattributes`, and nothing else. Packaging fails if
 another image is in it or it passes 15 MB: add an `export-ignore` line. Point people at the Downloads
 section, not at GitHub's own **Source code** links, whose docs can have dead links.
@@ -134,7 +134,7 @@ SELECT type, name, tbl_name, sql FROM sqlite_master;
 3. **Triggers on `People`, `Membership_submissions` and the tables in step 1.** The dashboard
    allows:
 
-   - one on `UPDATE`, because Remove, Undo and Delete never send one;
+   - one on `UPDATE`, because Remove, Undo and Delete never send one (merging does: step 6);
    - one on `INSERT` that only checks, such as a check of an email's domain;
    - one on `INSERT` or `DELETE` that only counts: nothing but `UPDATE other_table SET …` with that
      table's own columns, numbers and texts, no `WHEN`, and nothing from `OLD` or `NEW`. The other
@@ -166,6 +166,18 @@ SELECT type, name, tbl_name, sql FROM sqlite_master;
    no foreign key. Delete leaves their rows, so someone has to decide what happens to them.
 5. **Columns.** None of these tables has a generated column. The dashboard refuses Remove if the
    member has rows in one that does.
+6. **Merging** also changes rows. It refuses, and names the trigger or the table, when:
+
+   - a trigger on `UPDATE` of `People` or `Membership_submissions` does more than check or count. A check
+     writes nothing and can only `RAISE(ABORT, …)`; counting is as in step 3, and may name columns (`UPDATE OF`);
+   - a foreign key to one of the two has an `ON UPDATE` or `ON DELETE` action;
+   - `People` has another unique column than `person_id` and `uw_email`, or `Membership_submissions` another
+     unique rule about the member than one form each;
+   - the record that goes has rows in a linked table that has such a trigger, or where `person_id` is part of the
+     primary key or a unique rule.
+
+   The tests run on a copy of the site's migrations, `server/internal/api/testdata/membership-site/`. Copy a new
+   migration there and run `go test ./internal/api -run Merge` before the site gets it.
 
 The dashboard makes two reads before every removal. Run both against the real D1 API: if it refuses
 either, Remove refuses everyone.

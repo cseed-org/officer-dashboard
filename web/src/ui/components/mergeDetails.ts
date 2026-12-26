@@ -30,6 +30,8 @@ export const startsWith = (kept: Member, extra: Member, column: MergeColumn) => 
 export const isLost = (e: unknown) => e instanceof ApiCallError && e.status === 0;
 export const UNSURE = 'We couldn’t confirm it. It may still be running. Close this and look at the member in a few minutes.';
 
+const linkedRows = (m: MergeMoves) => m.linked.reduce((n, l) => n + l.rows, 0);
+
 /** "4 events, 1 sign-up form" */
 export function movedList(m: MergeMoves): string {
   const parts = [
@@ -39,6 +41,7 @@ export function movedList(m: MergeMoves): string {
     m.officerLinks && plural(m.officerLinks, 'officer link'),
     m.guests && plural(m.guests, 'guest visit'),
     m.questions && plural(m.questions, 'question about a guest', 'questions about guests'),
+    linkedRows(m) && `${plural(linkedRows(m), 'row')} in other tables of the member database`,
   ].filter(Boolean) as string[];
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
 }
@@ -53,6 +56,7 @@ export function moveLines(p: MemberMergePreview): string[] {
     m.officerLinks && `${plural(m.officerLinks, 'link')} to an officer account.`,
     m.guests && `${plural(m.guests, 'visit')} of a guest whose email was on both records, so ${m.guests === 1 ? 'it' : 'they'} counted for neither.`,
     m.questions && `${plural(m.questions, 'question')} under Needs review.`,
+    linkedRows(m) && `${plural(linkedRows(m), 'row')} in other tables of the member database: ${m.linked.map((l) => `${l.table} (${l.rows})`).join(', ')}.`,
     p.alum?.extra && `The potential alum mark.${p.alum.note ? ` Its note will be: “${p.alum.note}”` : ''}`,
   ].filter(Boolean) as string[];
 }
