@@ -35,6 +35,9 @@ type memberUndo struct {
 	Builders []string `json:"builders,omitempty"`
 	// Joined is their join date, once the removal expires and if a record had been merged into theirs.
 	Joined string `json:"joined,omitempty"`
+	// Expired is the expired removal whose place an unconfirmed one took, for store.DropRemoval. Its
+	// accounts aren't among Accounts, or Undo would turn them back on.
+	Expired *memberUndo `json:"expired,omitempty"`
 }
 
 // contactOf is the part of a person's record that finds their accounts and attendance.
