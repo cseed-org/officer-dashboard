@@ -107,11 +107,11 @@ const TOOLS = {
   contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.' },
 
   // ── members ──
-  membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed', 'rows'], description: 'Search club members (the D1 mirror).' },
-  memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
-  personProfile: { name: 'get_person', title: 'Get person', hint: 'read', description: "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails." },
-  memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
-  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members. Without limit it holds every match, and a long answer is cut: to page, send limit and raise offset by it until a page has fewer rows than limit.' },
+  membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed', 'rows'], description: 'Search club members (the D1 mirror). `major` can hold several majors separated by commas, as in "Art, Design"; never split on "/" or "and". When you count by major, count each of them, ignoring case, once for a member.' },
+  memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record. `major` can hold several majors separated by commas, as in "Art, Design"; never split on "/" or "and".' },
+  personProfile: { name: 'get_person', title: 'Get person', hint: 'read', description: "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails. A member's `major` can hold several, separated by commas." },
+  memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record. Separate several majors with commas; the server saves them as "Art, Design", without empty ones or repeats.' },
+  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members. Without limit it holds every match, and a long answer is cut: to page, send limit and raise offset by it until a page has fewer rows than limit. The Major column can hold several majors separated by commas; count each of them.' },
 
   // ── officers ──
   officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, teams (subteams), contact details.' },

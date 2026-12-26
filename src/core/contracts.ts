@@ -2090,6 +2090,7 @@ export interface EndpointSpec {
   response: z.ZodType | 'csv' | 'redirect' | 'binary';
 }
 
+/** `major` can hold several, separated by commas; docs/api.md#several-majors says how to read it. */
 export const Member = z.object({
   person_id: MemberId, first_name: z.string(), last_name: z.string(),
   preferred_name: z.string().nullable(), uw_email: z.string().nullable(), cs_email: z.string().nullable(), personal_email: z.string().nullable(),
