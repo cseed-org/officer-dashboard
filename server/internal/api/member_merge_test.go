@@ -35,6 +35,8 @@ type mergeKind struct {
 	marked bool
 	// atomic: a batch that fails half way is undone.
 	atomic bool
+	// site: it has the membership site's own tables, and the two signed up there; see siteLab.
+	site string
 }
 
 var mergeKinds = []mergeKind{
@@ -76,6 +78,9 @@ func (l *mergeLab) heard() {
 
 func newMergeLab(t *testing.T, kind mergeKind) *mergeLab {
 	t.Helper()
+	if kind.site != "" {
+		return newSiteLab(t, kind)
+	}
 	e, d1 := newEnv(t), newFakeD1(t)
 	d1.atomic, d1.clock = kind.atomic, func() time.Time { return e.clock }
 	d1.exec(`CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id))`)
@@ -126,6 +131,9 @@ func (l *mergeLab) locked(f func(s *cfsync.Service) error) error {
 }
 
 func (l *mergeLab) request() cfsync.MergeRequest {
+	if l.kind.site != "" {
+		return l.siteRequest()
+	}
 	return cfsync.MergeRequest{KeptID: keptID, ExtraID: extraID, By: "user-leadership", Changes: map[string]any{
 		"uw_email": "rvale@uw.example", "preferred_name": "Ro", "major": nil, "join_date": "2025-10-01",
 	}}
@@ -221,6 +229,10 @@ func refuseD1(w http.ResponseWriter) {
 func (l *mergeLab) kept(when string) {
 	l.t.Helper()
 	copies := fmt.Sprint(l.scalar(`SELECT coalesce(group_concat(plan_json),'') FROM member_merges`))
+	if l.kind.site != "" {
+		l.keptSiteRows(when, copies)
+		return
+	}
 	for _, id := range []string{"r1", "v1", "v2"} {
 		if l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id=?`, id) == 0 && !strings.Contains(copies, `"`+id+`"`) {
 			l.t.Fatalf("%s: lost the form %s", when, id)
@@ -262,7 +274,7 @@ func mergeEnds(t *testing.T, kind mergeKind) (before, after string, steps, undoS
 }
 
 func eachMergeKind(t *testing.T, f func(t *testing.T, kind mergeKind)) {
-	for _, kind := range mergeKinds {
+	for _, kind := range slices.Concat(mergeKinds, siteKinds) {
 		t.Run(kind.name, func(t *testing.T) { f(t, kind) })
 	}
 }
@@ -281,11 +293,16 @@ func TestMergeThereAndBack(t *testing.T) {
 		if err := l.merge(); err != nil {
 			t.Fatal(err)
 		}
-		if got := l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND uw_email='rvale@uw.example' AND preferred_name='Ro' AND major IS NULL AND grad_year='2027' AND join_date='2025-10-01'
- AND has_been_cseed_officer=1 AND demographics='kept private' AND site_only='kept “only” 7' AND personal_email='rowan@home.example' AND duplicate_person IS NULL`); got != 1 {
+		only, forms := `site_only='kept “only” 7' AND personal_email='rowan@home.example' AND duplicate_person IS NULL`, 3
+		if kind.site != "" {
+			only, forms = `duplicate_of IS NULL`, 1
+		}
+		r := l.request().Changes
+		if got := l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND uw_email=? AND preferred_name='Ro' AND major IS NULL AND grad_year='2027' AND join_date=?
+ AND has_been_cseed_officer=1 AND demographics='kept private' AND `+only, r["uw_email"], r["join_date"]); got != 1 {
 			t.Fatalf("the merged record is wrong:\n%s", l.d1.dump())
 		}
-		if l.d1.person(extraID) != 0 || l.d1.submissions(keptID) != 3 {
+		if l.d1.person(extraID) != 0 || l.d1.submissions(keptID) != forms {
 			t.Fatalf("the extra record is still there:\n%s", l.d1.dump())
 		}
 		if without(without(l.d1.dump(), keptID), extraID) != without(without(before, keptID), extraID) {
@@ -446,7 +463,7 @@ func (l *mergeLab) unsettled(undo bool) {
 func TestMergeTakenBackWhenAStepIsRefused(t *testing.T) {
 	t.Parallel()
 	eachMergeKind(t, func(t *testing.T, kind mergeKind) {
-		for _, refuse := range []string{"UPDATE Membership_submissions SET person_id=?", "DELETE FROM People", `UPDATE People SET "has_been_cseed_officer"`} {
+		for _, refuse := range append(kind.formStep(), "DELETE FROM People", `UPDATE People SET "has_been_cseed_officer"`) {
 			l := newMergeLab(t, kind)
 			before := l.d1.dump()
 			l.d1.refuse, l.d1.reason = refuse, "CHECK constraint failed"
@@ -993,12 +1010,12 @@ func TestMergeRefusedUndoneAndRunAgain(t *testing.T) {
 // the private copy, and once D1 answers again it holds one end or the other.
 func TestMergeRandomFailuresLoseNothing(t *testing.T) {
 	t.Parallel()
-	seeds := 60
+	seeds, kinds := 100, slices.Concat(mergeKinds, siteKinds)
 	if testing.Short() {
 		seeds = 10
 	}
 	for seed := range seeds {
-		kind := mergeKinds[seed%len(mergeKinds)]
+		kind := kinds[seed%len(kinds)]
 		t.Run(fmt.Sprintf("%d %s", seed, kind.name), func(t *testing.T) {
 			c := &mergeChaos{mergeLab: newMergeLab(t, kind), rng: rand.New(rand.NewSource(int64(seed)))}
 			c.before = c.d1.dump()
