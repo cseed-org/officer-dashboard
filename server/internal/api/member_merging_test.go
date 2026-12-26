@@ -99,6 +99,10 @@ func TestMergingIsSwitchedOff(t *testing.T) {
 	if l.d1.dump() != before || len(l.d1.seen) != 0 || l.state() != "" {
 		t.Fatalf("it went to Cloudflare: %q", l.d1.seen)
 	}
+	l.srv.cfg.DevMemberMerging = true
+	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.at("merging") != DevBuild {
+		t.Errorf("with the setting the profile has merging %v, in a dev build: %v", p.at("merging"), DevBuild)
+	}
 }
 
 func TestMergePreviewIsWhatHappens(t *testing.T) {
