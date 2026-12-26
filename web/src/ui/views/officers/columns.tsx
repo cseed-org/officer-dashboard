@@ -9,7 +9,7 @@ import { Dash, type Column } from '../../components/kit';
 import { teamNames } from '../../components/TeamPicker';
 
 export const statusOf = (o: Officer): [string, Hue | null] =>
-  !o.active ? ['Deactivated', null] : o.onboarding === 'pending' ? ['Setting up', 'amber'] : !o.profileComplete ? ['Profile incomplete', 'amber'] : ['Active', 'green'];
+  o.former ? ['Former officer', null] : !o.active ? ['Deactivated', null] : o.onboarding === 'pending' ? ['Setting up', 'amber'] : !o.profileComplete ? ['Profile incomplete', 'amber'] : ['Active', 'green'];
 
 const displayName = (o: Officer) => (o.preferredName && o.preferredName !== o.name.split(' ')[0] ? `${o.name} (${o.preferredName})` : o.name);
 
@@ -20,8 +20,9 @@ const termValue = (t: string | null) => {
   if (!m) return t ?? null;
   return Number(m[2]) + ({ winter: 0, spring: 0.25, summer: 0.5, fall: 0.75, autumn: 0.75 } as Record<string, number>)[m[1]!.toLowerCase()]!;
 };
+export const sinceOf = (o: Officer) => termValue(o.startTerm);
 export const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
-  sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
+  sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : sinceOf(o)));
 
 const officerEmail = (o: Officer) => o.schoolEmail || o.personalEmail;
 const markOf = (o: Officer, me: CurrentUser) => (o.isOwner ? 'Owner' : o.id === me.id ? 'You' : null);

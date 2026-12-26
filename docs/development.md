@@ -98,7 +98,7 @@ build at it with `CLOUDFLARE_API_URL`; release builds ignore that setting:
 ```sh
 docker compose -f compose.dev.yaml stop web
 docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app
-docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts tests/officer-link-d1.spec.ts tests/member-merge-d1.spec.ts --workers=1
+docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts tests/member-former-d1.spec.ts tests/officer-link-d1.spec.ts tests/member-merge-d1.spec.ts --workers=1
 ```
 
 Browser artifacts appear under `test-results/docker/`. Each run clears its output

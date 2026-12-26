@@ -26,8 +26,36 @@ import (
 //	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup list
 //	docker compose run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restore --latest --output /data/restore.db.gz.age
 //
-// It writes ciphertext only; decryption happens offline (backup.py restore --input).
+// It writes ciphertext only; decryption happens offline (backup.py restore --input). In the
+// database it saves only the Drive sign-in, when that is refreshed, refused or sealed again
+// under the token sealing key, and that key's check value.
 func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer) error {
+	return driveBackup(args, getenv, stdout, nil)
+}
+
+// driveBackup is driveBackupCmd; client is nil in production (default HTTP).
+func driveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
+	err := runDriveBackup(args, getenv, stdout, client)
+	if store.IsDatabaseError(err) {
+		return databaseUnusable(err)
+	}
+	for _, signIn := range []error{files.ErrReconnect, files.ErrNotConnected, calendar.ErrGoogleRevoked} {
+		if errors.Is(err, signIn) {
+			return fmt.Errorf("%w (if the dashboard is down, %s)", err, driveWebRestore)
+		}
+	}
+	return err
+}
+
+func databaseUnusable(err error) error {
+	return fmt.Errorf("the dashboard database could not be used, and was not migrated: %w. "+
+		"If another version made it, run the command with the image the dashboard last ran. Or %s", err, driveWebRestore)
+}
+
+// driveWebRestore is the way to a copy in Drive without the dashboard's database.
+const driveWebRestore = "download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>"
+
+func runDriveBackup(args []string, getenv func(string) string, stdout io.Writer, client *http.Client) error {
 	cmd := "restore"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
@@ -56,11 +84,11 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	// is missing, and creating an empty one would defeat the entrypoint's missing-DB boot
 	// guard. The total-loss path is the Drive web UI plus backup.py restore --input.
 	if _, err := os.Stat(s.DBPath); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>", s.DBPath)
+		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Instead, %s", s.DBPath, driveWebRestore)
 	} else if err != nil {
-		return err
+		return databaseUnusable(err)
 	}
-	db, err := openDB(s.DBPath)
+	db, err := store.OpenUnmigrated(s.DBPath)
 	if err != nil {
 		return err
 	}
@@ -77,7 +105,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 			*kind = string(backupcadence.DriveMonthly)
 		}
 	}
-	drive, err := connectDrive(ctx, s, db, nil)
+	drive, err := connectDrive(ctx, s, db, client)
 	if err != nil {
 		return err
 	}
@@ -140,7 +168,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 	var noRoot *api.APIError
 	switch {
 	case err != nil && fallbackErr != nil:
-		return nil, fallbackErr
+		return nil, errors.Join(fallbackErr, err)
 	case errors.As(err, &noRoot):
 		return nil, fmt.Errorf("%s Or set DRIVE_ROOT_FOLDER_ID", noRoot.Message)
 	case err != nil:
@@ -155,7 +183,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client *http.Cl
 		}
 		if !match {
 			return nil, errors.New("drive-backup stopped and wrote nothing: the token sealing key on this host does not match the one the stored Google tokens were sealed with. " +
-				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
+				"Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key. Without that key, " + driveWebRestore)
 		}
 	}
 	return drive, nil
