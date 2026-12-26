@@ -1,3 +1,5 @@
+import { memo } from 'preact/compat';
+import { useCallback, useMemo, useRef } from 'preact/hooks';
 import type { EventsListItem } from '../../../lib/contracts';
 import { effectiveTimezone, zoneName } from '../../../lib/timezone';
 import { NotReadyBox, WrapUpBox } from './EventSideBoxes';
@@ -8,8 +10,35 @@ import './event-list.css';
 import { GROUP_HEADING } from './useEventChanges';
 import type { useOpenGroups } from './useOpenGroups';
 
-/** The events in their groups (groups.ts). */
-export function EventList({ groups, now, folds, searching, saving, onNoGuestList }: { groups: EventGroups; now: number; folds: ReturnType<typeof useOpenGroups>; searching: boolean; saving: string[]; onNoGuestList: (e: EventsListItem) => void }) {
+interface ListProps {
+  groups: EventGroups;
+  now: number;
+  folds: ReturnType<typeof useOpenGroups>;
+  searching: boolean;
+  saving: string[];
+  onNoGuestList: (e: EventsListItem) => void;
+}
+
+/**
+ * The events in their groups (groups.ts). The page renders at each letter typed in the search and each
+ * panel opened; years of rows are only gone through when something they show has changed.
+ */
+export function EventList(props: ListProps) {
+  const { folds, onNoGuestList, ...shown } = props;
+  // Both are new at each render of the page, so the rows get ones that stay and call the latest.
+  const latest = useRef({ folds, onNoGuestList });
+  latest.current = { folds, onNoGuestList };
+  const completed = folds.isOpen('completed');
+  const cancelled = folds.isOpen('cancelled');
+  const steady = useMemo<ListProps['folds']>(
+    () => ({ isOpen: (group) => (group === 'completed' ? completed : cancelled), toggle: (group) => latest.current.folds.toggle(group) }),
+    [completed, cancelled],
+  );
+  const noGuestList = useCallback((e: EventsListItem) => latest.current.onNoGuestList(e), []);
+  return <Groups {...shown} folds={steady} onNoGuestList={noGuestList} />;
+}
+
+const Groups = memo(function Groups({ groups, now, folds, searching, saving, onNoGuestList }: ListProps) {
   const { upcoming, wrapUp } = groups;
   const unready = upcoming.filter(notReady);
   return (
@@ -34,4 +63,4 @@ export function EventList({ groups, now, folds, searching, saving, onNoGuestList
       <p class="list-foot ev-foot">Times in {zoneName(effectiveTimezone())}</p>
     </div>
   );
-}
+});
