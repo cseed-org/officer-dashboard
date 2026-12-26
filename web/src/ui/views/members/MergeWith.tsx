@@ -1,7 +1,7 @@
 /** "Merge with…" on a member's profile: choosing the other record, then the same dialog as Needs review. */
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { api } from '../../../lib/api/client';
+import { api, ApiCallError } from '../../../lib/api/client';
 import type { Member, PersonProfile } from '../../../lib/contracts';
 import { fmtDate } from '../../../lib/format';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -106,9 +106,12 @@ export function MergedRecord({ merge: m, onUndo }: { merge: NonNullable<PersonPr
   );
 }
 
-/** Until when a merge can be undone that editing this member's potential alum mark would end, or "". */
+/** Until when a merge can be undone that editing this member's potential alum mark would end, or "". Throws when that can't be read: then the mark waits. */
 export async function undoOfMark(id: string): Promise<string> {
-  const p = await api('personProfile', { params: { id } }).catch(() => null);
+  const p = await api('personProfile', { params: { id } }).catch((e) => {
+    if (e instanceof ApiCallError && e.status === 404) return null;
+    throw e;
+  });
   return p?.merge?.alumMark ? p.merge.undoUntil : '';
 }
 

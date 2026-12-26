@@ -24,6 +24,8 @@ test.afterEach(async ({ page }) => {
   d1.state.silent = d1.state.refuse = '';
   if (made.length) await devLoginOwner(page);
   for (const id of made) {
+    const { link } = await (await page.request.get(`/api/people/officer-links/current?userId=${id}`)).json();
+    if (link) expect((await page.request.post('/api/people/officer-links/unlink', { data: { userId: id, revision: link.revision } })).ok()).toBe(true);
     const r = await page.request.patch(`/api/admin/users/${id}`, { data: { active: false, name: 'Gone', schoolEmail: `gone-${id}@uw.example`, personalEmail: null } });
     expect(r.ok(), await r.text()).toBe(true);
   }
@@ -55,6 +57,13 @@ async function rowan(page: Page, info: TestInfo) {
   d1.form(newer, `f-new-${s}`);
   await sync(page);
   return { s, older, newer };
+}
+async function officer(page: Page, name: string, schoolEmail: string, personalEmail: string | null = null) {
+  const r = await page.request.post('/api/admin/users', { data: { discordId: discordId(), name, title: 'VP Events', subteamIds: ['team-events'], schoolEmail, personalEmail } });
+  expect(r.ok(), await r.text()).toBe(true);
+  const id = (await r.json()).user.id as string;
+  made.push(id);
+  return id;
 }
 const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name });
 async function compare(page: Page) {
@@ -201,6 +210,14 @@ test('editing the potential alum mark of a merged member asks first', async ({ p
     await page.getByRole('button', { name: 'Actions for Rowan Sampleton' }).click();
     await page.getByRole('menuitem', { name: 'Clear potential alum' }).click();
   };
+  await expect(page.locator('[data-profile-chips]')).toContainText('Potential alum');
+  // When that can't be looked up, the mark stays.
+  await page.route(`**/api/people/${older}`, (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something went wrong' } } }));
+  await clear();
+  await expect(page.locator('.members-outcome')).toContainText('Something went wrong');
+  await page.unroute(`**/api/people/${older}`);
+  await page.reload();
+  await expect(page.locator('[data-profile-chips]')).toContainText('Potential alum');
   await clear();
   const ask = dialogOf(page, 'Change the potential alum mark?');
   await expect(ask).toContainText('the merge can never be undone');
@@ -309,10 +326,7 @@ test('a merge that Cloudflare never confirms', async ({ page }, info) => {
 test('an officer’s account and an owner’s, and people without the right', async ({ page }, info) => {
   await devLoginOwner(page);
   const { s, newer } = await rowan(page, info);
-  const r = await page.request.post('/api/admin/users', { data: { discordId: discordId(), name: 'Rowan Sampleton', title: 'VP Events', subteamIds: ['team-events'], schoolEmail: `sampleton-${s}@uw.example` } });
-  expect(r.ok(), await r.text()).toBe(true);
-  const account = (await r.json()).user.id as string;
-  made.push(account);
+  const account = await officer(page, 'Rowan Sampleton', `sampleton-${s}@uw.example`);
   await makeEvent(page, { name: `agent-e2e merge ${s}`, hostUserId: account, hostOfficerIds: [account], status: 'published' });
   const dialog = await compare(page);
   await expect(dialog.locator('.choice').filter({ hasText: newer })).toContainText('1 event · officer account');
@@ -344,4 +358,60 @@ test('an officer’s account and an owner’s, and people without the right', as
   const refused = await page.request.post(`/api/members/${newer}/merge/preview`, { data: { extraId: 'x', take: [] } });
   expect(refused.status()).toBe(403);
   await openFold(page.locator('.profile'), /^About/);
+});
+
+test('several officer accounts, a paused link and answers about a third record go along and come back', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { s, older, newer } = await rowan(page, info);
+  // One account has an email of each record, so until the merge it is nobody's.
+  const both = await officer(page, 'Rowan Sampleton', `rowan-${s}@uw.example`, `sampleton-${s}@uw.example`);
+  const link = async (userId: string) => {
+    const seen = await (await page.request.get(`/api/people/officer-links/preview?userId=${userId}&memberId=${newer}`)).json();
+    const r = await page.request.post('/api/people/officer-links', { data: { userId, memberId: newer, fingerprint: seen.fingerprint } });
+    expect(r.ok(), await r.text()).toBe(true);
+  };
+  const linkOf = async (userId: string) => (await (await page.request.get(`/api/people/officer-links/current?userId=${userId}`)).json()).link;
+  const stale = await officer(page, 'Devon Mockley', `devon-${s}@uw.example`);
+  await link(stale);
+  // The record registered again, so that link waits. The next one is made after it.
+  d1.save(newer, { join_date: '2026-10-01' });
+  // Both answers are about the same third record, so after the merge they are one.
+  const third = `rowan-third-${s}`;
+  d1.save(third, { first_name: 'Rowan', last_name: 'Sampleton', join_date: '2026-11-20', uw_email: `third-${s}@uw.example` });
+  await sync(page);
+  const linked = await officer(page, 'Casey Placeholder', `casey-${s}@uw.example`);
+  await link(linked);
+  const pairs = async () => (await (await page.request.get('/api/people/duplicates')).json()).items as { fingerprint: string; people: { id: string }[] }[];
+  for (const pair of (await pairs()).filter((p) => p.people.some((x) => x.id === third))) {
+    const r = await page.request.post('/api/people/duplicates/dismiss', { data: { personIds: pair.people.map((x) => x.id), fingerprint: pair.fingerprint } });
+    expect(r.ok(), await r.text()).toBe(true);
+  }
+  expect(await pairs()).toHaveLength(1);
+  const links = async () => (await Promise.all([stale, linked].map(linkOf))).map((l) => [l.memberId, l.paused]);
+  expect(await links()).toEqual([[newer, 'registered_again'], [newer, null]]);
+
+  await compare(page);
+  const review = await reviewIt(page);
+  await expect(review).toContainText('2 links to an officer account.');
+  await expect(review).toContainText('The officer account of Rowan Sampleton');
+  await review.getByRole('button', { name: 'Merge members' }).click();
+  await expect(toast(page)).toContainText('are one member now');
+  expect(await links()).toEqual([[older, 'registered_again'], [older, null]]);
+  expect(await pairs()).toHaveLength(0);
+  const officers = async (id: string) => (await (await page.request.get(`/api/people/${id}`)).json()).officers.map((o: { id: string }) => o.id).sort();
+  expect(await officers(older)).toEqual([both, linked].sort());
+
+  await page.goto(`/members/${older}`);
+  await expect(page.locator('[data-profile-chips]')).toBeVisible();
+  await openFold(page.locator('.profile'), /^About/);
+  await page.locator(`[data-merged-record="${newer}"]`).getByRole('button').click();
+  const undo = dialogOf(page, 'Undo this merge?');
+  await expect(undo).toContainText('1 sign-up form and 2 officer links.');
+  await expect(undo).not.toContainText('What can’t go back as it was');
+  await undo.getByRole('button', { name: 'Undo the merge' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'are separate again' })).toBeVisible();
+  expect(await links()).toEqual([[newer, 'registered_again'], [newer, null]]);
+  expect([await officers(older), await officers(newer)]).toEqual([[], [linked]]);
+  // Both answers about the third record hold again, so only the two are a question.
+  expect((await pairs()).map((p) => p.people.map((x) => x.id).sort())).toEqual([[newer, older].sort()]);
 });
