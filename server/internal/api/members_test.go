@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"officerdashboard/internal/accounting"
@@ -66,6 +69,64 @@ func TestMembersRolesValidationAndAudit(t *testing.T) {
 		t.Errorf("sent to D1: %q", got)
 	}
 }
+
+// Only an edit of the major tidies it, and only that member's: anything else keeps what D1 has.
+func TestMemberWithSeveralMajors(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := newFakeD1(t)
+	const stored = "Mathematics ,Art,, art"
+	d1.exec(`UPDATE People SET major='` + stored + `'`)
+	connectD1(t, e, d1)
+	director := e.director()
+	expect := func(what, id, want string) {
+		t.Helper()
+		if d1.count(`SELECT count(*) FROM People WHERE person_id=? AND major IS ?`, id, orNull(want)) != 1 {
+			t.Errorf("%s: D1 doesn't have %q", what, want)
+		}
+		if got := e.mustOK(e.get("/api/members/"+id, director)).str("member", "major"); got != want {
+			t.Errorf("%s: the directory has %q, want %q", what, got, want)
+		}
+	}
+	edit := func(fields map[string]any) reply {
+		fields["auditNote"] = "asked"
+		return e.do("PATCH", "/api/members/m-priya", fields, director)
+	}
+	expect("synced", "m-priya", stored)
+	e.mustOK(edit(map[string]any{"grad_year": "2028"}))
+	expect("another field edited", "m-priya", stored)
+	e.mustOK(edit(map[string]any{"major": stored, "campus": "Bothell"}))
+	expect("sent back as it was", "m-priya", stored)
+
+	e.mustOK(edit(map[string]any{"major": "HCDE / Design ,Informatics,, hcde / design"}))
+	expect("edited", "m-priya", "HCDE / Design, Informatics")
+	expect("nobody else", "m-plain", stored)
+	syncMembers(t, e)
+	expect("synced again", "m-priya", "HCDE / Design, Informatics")
+	expect("nobody else, synced again", "m-plain", stored)
+
+	r := e.mustOK(e.get("/api/members/export", director))
+	rows, err := csv.NewReader(bytes.NewReader(r.Raw)).ReadAll()
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("export: %v %q", err, rows)
+	}
+	column := slices.Index(rows[0], "Major")
+	got := map[string]string{rows[1][0]: rows[1][column], rows[2][0]: rows[2][column]}
+	if want := map[string]string{"m-priya": "HCDE / Design, Informatics", "m-plain": stored}; !maps.Equal(got, want) {
+		t.Errorf("the CSV's Major column: %q", got)
+	}
+
+	// 251 characters as typed, 313 with the spaces.
+	long := make([]string, 63)
+	for i := range long {
+		long[i] = fmt.Sprintf("m%02d", i)
+	}
+	expectStatus(t, "too long once tidied", edit(map[string]any{"major": strings.Join(long, ",")}), 400)
+	expect("refused", "m-priya", "HCDE / Design, Informatics")
+	e.mustOK(edit(map[string]any{"major": " , "}))
+	expect("emptied", "m-priya", "")
+}
+
 func TestMembersNotConnectedAndCSV(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

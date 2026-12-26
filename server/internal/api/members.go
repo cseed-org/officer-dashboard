@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/accounting"
 	"officerdashboard/internal/auth"
@@ -302,6 +303,19 @@ func (c *Ctx) cloudflareSync() error {
 	writeJSON(c.W, 200, map[string]any{"ok": true, "connected": c.S.cfg.Cloudflare.Client.D1Connected()})
 	return nil
 }
+
+// editedMajor is what an edit of the major saves. The stored text sent back as it was is no edit.
+func editedMajor(r *validate.Reader, typed string, stored *string) string {
+	if typed == strings.TrimSpace(deref(stored)) {
+		return typed
+	}
+	tidy := strings.Join(cloudflare.Majors(typed), ", ")
+	if utf8.RuneCountInString(tidy) > 254 {
+		r.Issues.Add("major", "Too long: at most 254 characters, with a comma and a space between majors")
+	}
+	return tidy
+}
+
 func (c *Ctx) memberUpdate() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
@@ -338,6 +352,9 @@ func (c *Ctx) memberUpdate() error {
 			if required && (f.Null || f.V == "") {
 				r.Issues.Add(key, "Name is required")
 				continue
+			}
+			if key == "major" {
+				f.V = editedMajor(r, f.V, before.Major)
 			}
 			var value any = f.V
 			if !required && (f.Null || f.V == "") {

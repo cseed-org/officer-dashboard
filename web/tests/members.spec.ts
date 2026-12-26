@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { devLogin, devLoginSkipTour, openFilters, useTheme, overflow, THEMES } from "./helpers";
-import { directory } from "./person-fixture";
+import { devLogin, devLoginSkipTour, isPhone, openFilters, useTheme, overflow, THEMES } from "./helpers";
+import { directory, person } from "./person-fixture";
 import { defaultWidgetLayout } from "../src/ui/widgets/catalog";
 
 const makeMember = (n: number) => ({
@@ -399,4 +399,49 @@ test("Members: losing the only row of the last page goes to the page before it",
   people = [];
   await page.getByRole("button", { name: "Sync now" }).click();
   await expect(page.getByText("No members yet")).toBeVisible();
+});
+
+for (const theme of THEMES) {
+  test(`Members: several long majors keep the rows even, and all of them can be read · ${theme}`, async ({ page }) => {
+    const majors = "Aeronautics & Astronautics, HCDE / Design, Health Informatics and Health Information Management";
+    await useTheme(page, theme);
+    await devLoginSkipTour(page, "officer");
+    await directory(page, [person("m-one", "Quinn"), person("m-many", "Marlo", { major: majors })]);
+    await page.goto("/members");
+    const rows = page.locator("[data-person-row]");
+    await expect(rows).toHaveCount(2);
+    const [one, many] = await rows.evaluateAll((all) => all.map((r) => Math.round(r.getBoundingClientRect().height)));
+    expect(many).toBe(one);
+    expect(await overflow(page)).toEqual([]);
+    if (!isPhone(page)) await expect(rows.nth(1).getByTitle(majors, { exact: true })).toBeVisible();
+    else await expect(rows.nth(1).getByText(", 2027")).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Marlo Seed", exact: true }).click();
+    const text = page.locator("#member-detail[open] .person-sub");
+    await expect(text).toHaveText(majors);
+    expect(await text.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(true);
+    expect(await overflow(page)).toEqual([]);
+  });
+}
+
+test("Members: several majors are typed with commas, and the form shows them as the server saved them", async ({ page }) => {
+  const before = person("m-one", "Quinn");
+  await devLoginSkipTour(page, "coordinator");
+  await directory(page, [before]);
+  let sent: unknown;
+  await page.route("**/api/members/m-one", (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { member: { ...before, major: "HCDE / Design, Informatics" }, eventsMoved: 0, eventsKept: 0, emailsShared: [] } });
+  });
+  await page.goto("/members?person=m-one");
+  const drawer = page.locator("#member-detail[open]");
+  await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
+  const major = drawer.getByLabel("Major", { exact: true });
+  await expect(major).toHaveAccessibleDescription("Separate several majors with commas.");
+  await major.fill("HCDE / Design ,Informatics,");
+  await drawer.getByLabel("Audit note").fill("Asked for it");
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  await page.getByRole("button", { name: "Confirm and write to D1" }).click();
+  await expect(major).toHaveValue("HCDE / Design, Informatics");
+  expect(sent).toMatchObject({ major: "HCDE / Design ,Informatics," });
 });

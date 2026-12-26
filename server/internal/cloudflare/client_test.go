@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,21 @@ func TestMemberRecordCompareAndWith(t *testing.T) {
 	saved.Linked[0].Rows = raw(`{"year":2026,"no":null,"owner":"p"}`)
 	if _, err := saved.Compare(nil); err == nil {
 		t.Error("a row without a key can't be told apart")
+	}
+}
+
+func TestMajors(t *testing.T) {
+	for text, want := range map[string][]string{
+		"":            nil,
+		" , ,":        nil,
+		"Informatics": {"Informatics"},
+		"a ,b,, a":    {"a", "b"},
+		"Mathematics, Art, mathematics,ART ,Design":                           {"Mathematics", "Art", "Design"},
+		"HCDE / Design, Health Informatics and Health Information Management": {"HCDE / Design", "Health Informatics and Health Information Management"},
+	} {
+		if got := Majors(text); !slices.Equal(got, want) {
+			t.Errorf("Majors(%q) = %q, want %q", text, got, want)
+		}
 	}
 }
 

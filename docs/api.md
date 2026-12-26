@@ -801,6 +801,18 @@ membership consent are read-only, and UW and CS emails must be on their domains.
 its intent, then success or an unconfirmed outcome. A failed answer can mean D1 committed: sync before
 retrying. Writes and sync share one lock (409 on overlap).
 
+#### Several majors
+
+`major` is one text that can hold several majors, such as `Informatics, Mathematics`. To read it, split it at the
+commas and at nothing else: `HCDE / Design` is one major. Spaces around a major and empty ones are ignored, the order
+is kept, and a repeat counts once, whatever its case. Anybody who counts by major counts each of them.
+`cloudflare.Majors` does this on the server.
+
+An edit of the major is saved in that form, with `, ` between them: `a ,b,, a` becomes `a, b`, at most 254 characters.
+Nothing else rewrites the text: the sync, a merge and its undo, and an edit of other fields keep it as D1 has it. The
+CSV has one Major column with the same text. Not solved: a major whose own name has a comma reads as two, and different
+spellings, such as `CS` and `Computer Science`, are different majors.
+
 The sync runs at startup and every 24 hours, for at most four minutes (45 seconds for **Sync now**). Only a
 complete pull replaces the mirror. Each analytics widget fails by itself and keeps its last good data with
 an error and a timestamp. Web Analytics covers seven days, D1 usage the previous UTC date, and the other
