@@ -64,7 +64,6 @@ type eventSnapshot struct {
 	CoverID    string
 }
 
-// Run snapshots text and metadata before network work. Changed covers use their
 // designsByEvent lists each event's design requests in the order given.
 func designsByEvent(designs []store.DesignRequest) map[string][]designRecord {
 	out := map[string][]designRecord{}
@@ -76,6 +75,7 @@ func designsByEvent(designs []store.DesignRequest) map[string][]designRecord {
 	return out
 }
 
+// Run snapshots text and metadata before network work. Changed covers use their
 // own version-checked read transaction. Each successful upload is saved separately.
 func (s *Service) Run(ctx context.Context) (err error) {
 	if !s.mu.TryLock() {
