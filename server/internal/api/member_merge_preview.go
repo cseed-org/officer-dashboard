@@ -22,8 +22,10 @@ type mergePreviewDTO struct {
 	Result cloudflare.Person `json:"result"`
 	Moves  mergeMovesDTO     `json:"moves"`
 	// Addresses are those that will be confirmed for the kept member and weren't.
-	Addresses []string          `json:"addresses"`
-	Accounts  []mergeAccountDTO `json:"accounts"`
+	Addresses []string `json:"addresses"`
+	// Shared are emails of the merged record that somebody else's record has too.
+	Shared   []store.SharedEmail `json:"shared"`
+	Accounts []mergeAccountDTO   `json:"accounts"`
 	// Invites is null for somebody who may not see invites.
 	Invites []mergeAccountDTO `json:"invites"`
 	Needs   *string           `json:"needs"`
@@ -96,6 +98,9 @@ func (c *Ctx) memberMergePreview() error {
 	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
 		accounts, err := c.mergeAccounts(ctx, q, ask.kept.ID, nil, ask.kept, ask.extra)
 		if err != nil {
+			return err
+		}
+		if out.Shared, err = q.EmailsOfOthers(ctx, []string{ask.kept.ID, ask.extra.ID}, personEmails(out.Result)); err != nil {
 			return err
 		}
 		out.Accounts, out.Needs = mergeAccountDTOs(accounts), c.mergeNeeds(accounts)
@@ -402,4 +407,42 @@ func asBefore(live, was, merged cloudflare.Person) (out cloudflare.Person, err e
 		return out, err
 	}
 	return out, json.Unmarshal(raw, &out)
+}
+
+// memberMergeDTO is a merge on a member's profile.
+type memberMergeDTO struct {
+	State string `json:"state"` // merging | merged | undoing
+	// Stuck: it waits for a person, not for Cloudflare.
+	Stuck     bool    `json:"stuck"`
+	OtherID   string  `json:"otherId"`
+	OtherName string  `json:"otherName"`
+	By        *string `json:"by"`
+	At        string  `json:"at"`
+	UndoUntil string  `json:"undoUntil"`
+}
+
+// memberMergeState is the merge that this member is in now. A member is in one at a time.
+func (c *Ctx) memberMergeState(ctx context.Context, q *store.Queries, id string) (*memberMergeDTO, error) {
+	all, err := q.MemberMerges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(all, func(m store.MemberMerge) bool {
+		return m.KeptID == id || m.ExtraID == id && m.State != store.MergeMerged
+	})
+	if i < 0 {
+		return nil, nil
+	}
+	m := all[i]
+	other, raw := m.ExtraID, m.Plan.First().Extra
+	if id == m.ExtraID {
+		other, raw = m.KeptID, m.Plan.First().Kept
+	}
+	record, err := cloudflare.MemberRecord{Person: raw}.Member()
+	if err != nil {
+		return nil, err
+	}
+	out := &memberMergeDTO{State: m.State, Stuck: m.Problem != nil, OtherID: other, OtherName: memberName(record), At: isoMs(m.StartedAt), UndoUntil: isoMs(m.UndoUntil)}
+	out.By, err = userName(ctx, q, m.StartedBy)
+	return out, err
 }

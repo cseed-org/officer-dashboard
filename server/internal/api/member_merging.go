@@ -26,12 +26,21 @@ import (
 // feature. Only tests get past it, with the field mergesInTests of Server.
 const mergingMembers = false
 
+// mergingOn: a release build has nothing but the constant. A dev build can switch it on for the
+// browser tests, with DEV_MEMBER_MERGING.
+func (s *Server) mergingOn() bool {
+	return mergingMembers || s.mergesInTests || DevBuild && s.cfg.DevMemberMerging
+}
+
+// mayMerge says to a page whether to offer merging.
+func (c *Ctx) mayMerge() bool { return c.S.mergingOn() && c.canChangeMembers() == nil }
+
 // mergingAllowed is asked first by every merge route.
 func (c *Ctx) mergingAllowed() error {
 	if err := c.canChangeMembers(); err != nil {
 		return err
 	}
-	if !mergingMembers && !c.S.mergesInTests {
+	if !c.S.mergingOn() {
 		return conflict("Merging members isn't switched on yet.")
 	}
 	return nil

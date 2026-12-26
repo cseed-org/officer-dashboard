@@ -1,0 +1,56 @@
+/** The details of two member records, side by side: what differs, and what a choice makes of them. */
+import type { Member, MemberMergePreview, MergeMoves } from '../../lib/contracts';
+import type { BodyOf } from '../../lib/api/client';
+import { fmtDate, plural } from '../../lib/format';
+
+export type MergeColumn = BodyOf<'memberMergePreview'>['take'][number];
+
+export const DETAILS: [MergeColumn, string][] = [
+  ['first_name', 'First name'], ['last_name', 'Last name'], ['preferred_name', 'Preferred name'],
+  ['uw_email', 'UW email'], ['cs_email', 'CS email'], ['personal_email', 'Personal email'],
+  ['major', 'Major'], ['grad_year', 'Graduation year'], ['campus', 'Campus'], ['pronouns', 'Pronouns'], ['join_date', 'Join date'],
+];
+
+export const recordName = (m: Member) => `${m.first_name} ${m.last_name}`.trim();
+export const joined = (m: Member) => fmtDate(m.join_date.slice(0, 10));
+export const valueOf = (m: Member, column: MergeColumn) => (column === 'join_date' ? joined(m) : (m[column] ?? '').trim());
+/** As they are stored: two join dates on one day are two values. */
+export const differs = (a: Member, b: Member, column: MergeColumn) => (a[column] ?? '').trim() !== (b[column] ?? '').trim();
+export const emailsOf = (m: Member) => [m.uw_email, m.cs_email, m.personal_email].flatMap((e) => e?.trim() || []);
+
+/** Whose value it is to start with: the record that stays, or the other one's where it has none. */
+export const startsWith = (kept: Member, extra: Member, column: MergeColumn) => ((kept[column] ?? '').trim() ? kept : extra).person_id;
+
+/** "4 events, 1 sign-up form" */
+export function movedList(m: MergeMoves): string {
+  const parts = [
+    m.events && plural(m.events, 'event'),
+    m.forms && plural(m.forms, 'sign-up form'),
+    m.builders && plural(m.builders, 'Launchpad link'),
+    m.officerLinks && plural(m.officerLinks, 'officer link'),
+    m.guests && plural(m.guests, 'guest'),
+    m.questions && plural(m.questions, 'question about a guest', 'questions about guests'),
+  ].filter(Boolean) as string[];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+}
+
+/** What the member gets from the record that goes, a line for each. */
+export function moveLines(p: MemberMergePreview): string[] {
+  const m = p.moves;
+  return [
+    m.events && `${plural(m.events, 'event')}.${m.eventsJoined ? ` Both records were at ${m.eventsJoined === 1 ? 'one' : m.eventsJoined} of them, which ${m.eventsJoined === 1 ? 'becomes one visit' : 'become one visit each'}.` : ''}`,
+    m.forms && `${plural(m.forms, 'sign-up form')}.`,
+    m.builders && `${plural(m.builders, 'Launchpad builder link')}.`,
+    m.officerLinks && `${plural(m.officerLinks, 'link')} to an officer account.`,
+    m.guests && `${plural(m.guests, 'guest')} whose email was on both records, so ${m.guests === 1 ? 'it' : 'they'} counted for neither.`,
+    m.questions && `${plural(m.questions, 'question')} under Needs review.`,
+    p.alum?.extra && (p.alum.kept ? 'The potential alum mark. Both have one, and they become one with both notes.' : 'The potential alum mark.'),
+  ].filter(Boolean) as string[];
+}
+
+const ENDS = { name: 'the name', join_date: 'the join date', chosen: 'a detail that this merge changed', alum_mark: 'the potential alum mark' };
+/** "the name, the join date or a detail that this merge changed" */
+export const undoEnds = (p: MemberMergePreview) => {
+  const what = p.undoEndsWith.map((k) => ENDS[k]);
+  return `${what.slice(0, -1).join(', ')} or ${what.at(-1)}`;
+};

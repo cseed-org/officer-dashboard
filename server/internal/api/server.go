@@ -31,6 +31,9 @@ import (
 
 // Config wires the server to its collaborators.
 type Config struct {
+	// DevMemberMerging switches merging members on in a dev build (DEV_MEMBER_MERGING). A release
+	// build ignores it.
+	DevMemberMerging bool
 	// Setup holds presence flags, captured after host secret files are resolved, and the
 	// documentation URL.
 	Setup SetupConfig

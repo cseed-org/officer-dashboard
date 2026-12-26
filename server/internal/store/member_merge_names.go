@@ -33,3 +33,23 @@ func (q *Queries) MergeStayName(ctx context.Context, section, key string) (name,
 	}
 	return deref(n), deref(e), err
 }
+
+// SharedEmail is an email that another member's record has.
+type SharedEmail struct {
+	Email  string `json:"email"`
+	Member string `json:"member"`
+}
+
+// EmailsOfOthers finds which of these emails are on the record of a member other than ids.
+func (q *Queries) EmailsOfOthers(ctx context.Context, ids, emails []string) ([]SharedEmail, error) {
+	out := []SharedEmail{}
+	err := iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name||' '||m.last_name FROM json_each(?2) e JOIN members_mirror m
+	 ON lower(e.value) IN (lower(trim(m.uw_email)), lower(trim(json_extract(m.record_json,'$.cs_email'))), lower(trim(json_extract(m.record_json,'$.personal_email'))))
+	 WHERE m.person_id NOT IN (SELECT value FROM json_each(?1)) ORDER BY e.value, m.person_id`, jsonList(ids), jsonList(emails))).each(func(rows *sql.Rows) error {
+		var s SharedEmail
+		err := rows.Scan(&s.Email, &s.Member)
+		out = append(out, s)
+		return err
+	})
+	return out, err
+}

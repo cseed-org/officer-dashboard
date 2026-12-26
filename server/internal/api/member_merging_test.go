@@ -68,15 +68,23 @@ func TestMergingIsSwitchedOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		uses += strings.Count(string(raw), "mergesInTests bool") + strings.Count(string(raw), "!c.S.mergesInTests")
-		if n := strings.Count(string(raw), ".mergesInTests"); n != strings.Count(string(raw), "!c.S.mergesInTests") || strings.Contains(string(raw), "mergesInTests:") {
+		uses += strings.Count(string(raw), "mergesInTests bool") + strings.Count(string(raw), "|| s.mergesInTests ||")
+		if n := strings.Count(string(raw), ".mergesInTests"); n != strings.Count(string(raw), "|| s.mergesInTests ||") || strings.Contains(string(raw), "mergesInTests:") {
 			t.Errorf("%s sets mergesInTests", name)
 		}
 	}
 	if uses != 2 {
-		t.Errorf("mergesInTests is in %d places, want its declaration and mergingAllowed", uses)
+		t.Errorf("mergesInTests is in %d places, want its declaration and mergingOn", uses)
 	}
 	l := newMergeLab(t, mergeKinds[0])
+	// The setting for the browser tests does nothing in a release build.
+	l.srv.cfg.DevMemberMerging = !DevBuild
+	if p := l.mustOK(l.get("/api/people/"+keptID, l.owner())); p.at("merging") != false || p.at("merge") != nil {
+		t.Errorf("the profile offers merging: %v %v", p.at("merging"), p.at("merge"))
+	}
+	if d := l.mustOK(l.get("/api/people/duplicates", l.owner())); d.at("merging") != false {
+		t.Error("the duplicates offer merging")
+	}
 	before := l.d1.dump()
 	l.d1.seen = nil
 	for name, ask := range map[string]func(who actor) reply{
@@ -287,6 +295,37 @@ func TestMergeKeepsAlumMarksToAdmin(t *testing.T) {
 		}
 	}
 	wantRefusal(t, "an admin", l.get(mergePath+"/undo", l.owner()), 409, "alum mark")
+}
+
+// What a page reads to offer merging, and to show one that isn't over.
+func TestMergeOnTheProfile(t *testing.T) {
+	t.Parallel()
+	l := openMergeLab(t)
+	editor, plain := grant(t, l.testEnv, auth.EditOfficers), l.officer()
+	profile := func(id string, who actor) reply { l.t.Helper(); return l.mustOK(l.get("/api/people/"+id, who)) }
+	if p := profile(keptID, editor); p.at("merging") != true || p.at("merge") != nil {
+		t.Errorf("before: %v %v", p.at("merging"), p.at("merge"))
+	}
+	if l.mustOK(l.get("/api/people/duplicates", editor)).at("merging") != true || l.mustOK(l.get("/api/people/duplicates", plain)).at("merging") != false {
+		t.Error("the duplicates offer merging to the wrong people")
+	}
+	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement,personal_email) VALUES('m-third','third@uw.example','Vera','Lane','2026-12-01',1,'Rowan@home.example')`)
+	syncMembers(t, l.testEnv)
+	seen := l.look(editor)
+	if len(seen.list("shared")) != 1 || seen.str("shared", 0, "email") != "rowan@home.example" || seen.str("shared", 0, "member") != "Vera Lane" {
+		t.Errorf("shared %v", seen.at("shared"))
+	}
+	l.once(dropD1)
+	expectStatus(t, "no answer", l.confirm(seen, editor), 502)
+	l.heard()
+	for id, other := range map[string]string{keptID: extraID, extraID: keptID} {
+		if p := profile(id, editor); p.str("merge", "state") != store.MergeMerging || p.str("merge", "otherId") != other || p.str("merge", "otherName") != "Rowan Vale" || p.at("merge", "stuck") != false {
+			t.Errorf("%s: %v", id, p.at("merge"))
+		}
+		if p := profile(id, plain); p.at("merging") != false || p.at("merge") != nil {
+			t.Errorf("a plain officer sees %v", p.at("merge"))
+		}
+	}
 }
 
 func TestMergeRequestsItRefuses(t *testing.T) {
