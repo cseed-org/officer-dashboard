@@ -216,7 +216,7 @@ func TestMergeKeptIDRegisteredAgain(t *testing.T) {
 	l.d1.exec(`UPDATE People SET join_date='2026-12-05' WHERE person_id='m-rowan'`)
 	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "Run a sync")
 	syncMembers(t, l.testEnv)
-	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "had this ID before")
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "join date changed after a merge, or another")
 	l.exec(`DELETE FROM member_emails`) // so only the old record knows the address of u-vale
 	l.later(30)
 	if got := l.scalar(`SELECT trace_json FROM merged_members`); got != any("{}") {
@@ -236,6 +236,45 @@ func TestMergeKeptIDRegisteredAgain(t *testing.T) {
 	if l.scalar(`SELECT active FROM users WHERE id='u-vale'`) != int64(1) {
 		t.Error("an account was found by an address of the old record")
 	}
+}
+
+// D1 never confirmed the kept member's removal, and they registered again since: a sync can't help.
+func TestMergeKeptRemovalUnheard(t *testing.T) {
+	t.Parallel()
+	l := lateLab(t)
+	l.later(30)
+	l.p.loseDelete()
+	expectStatus(t, "unheard", l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()), 502)
+	l.p.on(nil)
+	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-rowan','rowan.new@uw.example','Rowan','Vale','2027-01-05',1)`)
+	both := map[string]any{"confirmName": "Rowan Vale", "registeredAgain": true}
+	for range 2 {
+		l.refusedWith(l.post("/api/members/"+keptID+"/remove", both, l.owner()), "Undo the removal first")
+		l.refusedWith(l.deleteMember(keptID, both, l.owner()), "Undo the removal first")
+		syncMembers(t, l.testEnv)
+	}
+	l.mustOK(l.post("/api/members/"+keptID+"/restore", map[string]any{"registeredAgain": true}, l.owner()))
+	if got := l.d1.rows(`SELECT join_date FROM People WHERE person_id='m-rowan'`); fmt.Sprint(got) != "[[2027-01-05]]" {
+		t.Fatalf("the newer registration is gone: %v", got)
+	}
+	l.mustOK(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()))
+	l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
+}
+
+// Whoever had the merged record's ID was removed, and their 30 days are over: deleting what is left
+// of them is what clears the way.
+func TestMergedIDOfAnExpiredRemoval(t *testing.T) {
+	t.Parallel()
+	l := lateLab(t)
+	l.later(30)
+	l.d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-vale','wren@uw.example','Wren','Else','2026-12-01',1)`)
+	syncMembers(t, l.testEnv)
+	l.mustOK(l.post("/api/members/"+extraID+"/remove", map[string]any{}, l.owner()))
+	l.later(30)
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "or was and is only removed")
+	l.refusedWith(l.deleteMember(keptID, rowanVale, l.owner()), "once nothing is kept about them")
+	l.mustOK(l.deleteMember(extraID, map[string]any{"confirmName": extraID}, l.owner()))
+	l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
 }
 
 // The kept member left the membership database: nobody can press Delete for them.
