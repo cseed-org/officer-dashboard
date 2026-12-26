@@ -9,7 +9,7 @@ export const SETUPS: Record<string, string[]> = {
   /** Dev sign-in with a key. */
   keyed: ['devmode.spec.ts'],
   /** A stand-in for Cloudflare D1. */
-  d1: ['member-delete-d1.spec.ts', 'member-duplicates-d1.spec.ts', 'member-profile-d1.spec.ts'],
+  d1: ['member-delete-d1.spec.ts', 'member-duplicates-d1.spec.ts', 'member-profile-d1.spec.ts', 'member-former-d1.spec.ts', 'officer-link-d1.spec.ts', 'member-merge-d1.spec.ts'],
 };
 
 /** These take pictures and run only when SHOTS is set, so the nightly run skips every test in them. */

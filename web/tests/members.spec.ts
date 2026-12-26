@@ -54,6 +54,7 @@ for (const theme of THEMES) {
           connected: true,
           lastSync: Date.now(),
           syncError: "",
+          stuckMerges: [],
           facets: {
             campus: ["Bothell", "Seattle"],
             grad_year: ["2028", "2029"],
@@ -194,6 +195,7 @@ for (const theme of THEMES) {
           connected: true,
           lastSync: Date.now(),
           syncError: "",
+          stuckMerges: [],
           facets: { campus: ["Seattle"], grad_year: ["2028"] },
         },
       });
@@ -382,7 +384,7 @@ test("Members: losing the only row of the last page goes to the page before it",
   let people = members.slice(0, 26);
   await page.route("**/api/members?*", (route) => {
     const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
-    return route.fulfill({ json: { officers: [], officerRows: [], items: people.slice(offset, offset + 25), total: people.length, limit: 25, offset, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } });
+    return route.fulfill({ json: { officers: [], officerRows: [], items: people.slice(offset, offset + 25), total: people.length, limit: 25, offset, connected: true, lastSync: Date.now(), syncError: "", stuckMerges: [], facets: { campus: [], grad_year: [] } } });
   });
   await page.route("**/api/cloudflare/sync", (route) => route.fulfill({ json: { ok: true, connected: true } }));
   await page.goto("/members");

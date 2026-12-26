@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { z } from 'zod';
-import { MemberMergePreview, MemberMergeUndoPreview, MemberMergedResponse, MemberMergeUndoneResponse } from '../src/lib/contracts';
+import { MemberMergeFound, MemberMergePreview, MemberMergeUndoPreview, MemberMergedResponse, MemberMergeUndoneResponse } from '../src/lib/contracts';
 import { devLogin, devLoginOwner, discordId, isPhone, makeEvent, openFold, overflow, THEMES } from './helpers';
 import type { fakeD1 } from './fake-d1';
 
@@ -127,7 +127,7 @@ test('a pair is compared, reviewed, merged, and undone', async ({ page }, info) 
   await expect(review.locator('.merge-final')).toContainText('Oct 3, 2025');
   await expect(review).toContainText(`sampleton-${s}@uw.example still counts as theirs at later check-ins.`);
   await expect(review).toContainText('1 sign-up form.');
-  await expect(review).toContainText('unless somebody edits the name, the join date or a detail that this merge changed');
+  await expect(review).toContainText('unless somebody edits the name, the join date or a detail that this merge changed, or their sign-up forms together grow past 2 MB. Putting');
   await expect(review).not.toContainText('former officer');
   const confirm = review.getByRole('button', { name: 'Merge members' });
   if (isPhone(page)) {
@@ -352,6 +352,87 @@ test('a merge that Cloudflare never confirms', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Reload' }).click();
   await expect(page.locator('[data-merge-unsettled]')).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/members/${older}$`));
+});
+
+test('a merge that stopped half way: what was found, what is in the way, and looking again', async ({ page }, info) => {
+  await devLoginOwner(page);
+  const { s, older, newer } = await rowan(page, info);
+  let dialog = await compare(page);
+  await pick(dialog, 'Major', 'Design').press('Space');
+  const review = await reviewIt(page);
+  d1.state.silent = 'json_extract(';
+  await review.getByRole('button', { name: 'Merge members' }).click();
+  await expect(review.getByRole('alert')).toContainText('It may be done, partly done or not done');
+  // Before anybody looks, the record is edited in Cloudflare and a form comes in.
+  Object.assign(d1.state, { silent: '', ahead: 3600 });
+  d1.save(older, { first_name: 'Rowan', last_name: 'Sampleton', join_date: '2025-10-03', major: 'Economics', demographics: 'nobody sees this' });
+  d1.form(older, `f-late-${s}`);
+  await sync(page);
+  await page.goto('/members');
+  const list = page.locator('[data-stuck-merges]');
+  await expect(list).toContainText('can’t finish without a person');
+  await shot(list, info, 'stuck-list');
+  await list.getByRole('link', { name: 'Rowan Sampleton' }).click();
+  await expect(page).toHaveURL(new RegExp(`/members/${older}$`));
+  await expect(page.locator('[data-merge-unsettled]')).toContainText('stopped half way');
+  await shot(page.locator('[data-merge-unsettled]'), info, 'stuck-profile');
+
+  const open = page.getByRole('button', { name: 'See what was found' });
+  const seen = answerTo(page, /\/merge\/found$/, 'GET');
+  await open.press('Enter');
+  const found = MemberMergeFound.parse(await (await seen).json());
+  dialog = dialogOf(page, 'What was found of the merge');
+  await expect(dialog).toContainText('isn’t from before, during or after it');
+  await expect(dialog.getByRole('link', { name: 'Steps for someone with access' })).toBeVisible();
+  await expect(dialog).not.toContainText('Economics');
+  await expect(dialog).not.toContainText('nobody sees this');
+  for (const theme of THEMES) {
+    await inTheme(page, theme);
+    await shot(dialog.locator('.dialog-inner'), info, `stuck-found-${theme}`);
+  }
+  expect(await overflow(page)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Look again' }).press('Enter');
+  await expect(dialog.getByRole('alert')).toBeFocused();
+  await expect(dialog.getByRole('alert')).toContainText('it still can’t be settled');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // What is in the way, as the server says it when D1 is done and the dashboard can't follow.
+  const vera = { id: 'vera', name: 'Vera Lane' };
+  await page.route('**/merge/found', (r) => r.fulfill({ json: MemberMergeFound.parse({
+    ...found, stands: 'end',
+    inTheWay: [{ kind: 'address', name: `sampleton-${s}@uw.example`, person: vera }, { kind: 'officer', name: 'Ro Sample', person: vera }, { kind: 'visit', name: `sampleton-${s}@uw.example`, person: vera }],
+  }) }));
+  await open.click();
+  await expect(dialog).toContainText('Settle what is in the way, then look again');
+  await expect(dialog.getByRole('listitem').first()).toContainText('Take it off Vera Lane’s record, not off these two.');
+  for (const theme of THEMES) {
+    await inTheme(page, theme);
+    await shot(dialog.locator('.dialog-inner'), info, `stuck-way-${theme}`);
+  }
+  expect(await overflow(page)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.unroute('**/merge/found');
+
+  // The structure changed when Cloudflare was half way, and changed back. The reason is worded as cfsync/merge.go saves it.
+  await page.route('**/merge/found', async (r) => {
+    const real = MemberMergeFound.parse(await (await r.fetch()).json());
+    await r.fulfill({ json: { ...real, stands: 'step', inTheWay: [{ kind: 'other', name: 'the structure of the membership database was changed', person: null }] } });
+  });
+  await open.click();
+  await expect(dialog).toContainText('Nothing is in the way that the dashboard can name. Look again. If it stays, the last look said: the structure of the membership database was changed.');
+  await expect(dialog.getByRole('listitem')).toHaveCount(0);
+  await shot(dialog.locator('.dialog-inner'), info, 'stuck-other');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.unroute('**/merge/found');
+
+  // Put right in Cloudflare, it finishes.
+  d1.save(older, { first_name: 'Rowan', last_name: 'Sampleton', join_date: '2025-10-03', major: 'Design', demographics: null });
+  await open.click();
+  await expect(dialog).toContainText('Cloudflare has finished the merge. Look again to finish it here too.');
+  await dialog.getByRole('button', { name: 'Look again' }).click();
+  await expect(page.getByText('The merge is finished: the two records are one member now.')).toBeVisible();
+  await expect(page.locator('[data-merge-unsettled]')).toHaveCount(0);
+  await expect(page.locator(`[data-merged-record="${newer}"]`)).toHaveCount(1); // in a closed list
 });
 
 test('an officer’s account and an owner’s, and people without the right', async ({ page }, info) => {
