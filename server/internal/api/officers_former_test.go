@@ -461,7 +461,7 @@ func TestFormerStatusElsewhereNeedsEditOfficers(t *testing.T) {
 	inviter := grant(t, e, auth.InviteOfficers)
 	off := invite(inviter)
 	e.mustOK(e.post(priyaToFormer, sawTeams(false, "team-events"), owner))
-	if r := invite(inviter); r.Status != 409 || string(r.Raw) != string(off.Raw) || !strings.Contains(r.str("error", "message"), "Edit officers") {
+	if r := invite(inviter); r.Status != 409 || string(r.Raw) != string(off.Raw) || !strings.Contains(r.str("error", "message"), "Edit officers and Deactivate accounts") {
 		t.Errorf("an invite tells a former officer (%s) from an account that is off (%s)", r.Raw, off.Raw)
 	}
 	e.exec(`DELETE FROM team_permissions WHERE subteam_id='team-operations'`)

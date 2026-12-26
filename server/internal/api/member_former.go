@@ -123,17 +123,25 @@ func (c *Ctx) markableMember(ctx context.Context, q *store.Queries, id string, w
 	return t.person, nil
 }
 
-// currentOfficerMembers are the members with an officer account that is on. An account that names
-// several members, by its addresses or its link, is no member's in the directory. Here it counts for
-// each of them: whoever it is, they are an officer now.
+// currentOfficerMembers are the members with an officer account that is on. The directory gives an
+// account to one member or none. Here it counts for everyone it could be: each member with one of its
+// addresses, on their record or confirmed, and the one it is linked to.
 func (c *Ctx) currentOfficerMembers(ctx context.Context, q *store.Queries, users []store.User, matches map[string]store.OfficerMatch) (map[string]bool, error) {
-	out, unclear, emails := map[string]bool{}, []store.User{}, []string{}
+	unclear, emails := []store.User{}, []string{}
+	for _, u := range users {
+		if u.Active {
+			emails = append(emails, store.OfficerEmails(u)...)
+		}
+	}
+	out, err := q.MembersWithEmails(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range users {
 		switch m := matches[u.ID]; {
 		case !u.Active:
 		case m.Conflict:
 			unclear = append(unclear, u)
-			emails = append(emails, store.OfficerEmails(u)...)
 		case m.MemberID != "":
 			out[m.MemberID] = true
 		}

@@ -203,16 +203,24 @@ func TestFormerPeopleAreForEditOfficers(t *testing.T) {
 }
 
 // An account whose addresses, or an address and the link, name two members is nobody's in the
-// directory. While it is on, neither of the two is a former officer.
+// directory; an address that both have can leave it to one or to none. While it is on, neither of
+// the two is a former officer.
 func TestMarkMemberFormerWithAnAccountOfTwoMembers(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]matchCase{
-		"two emails, two members": {one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}},
-		"an email and the link":   {one: [3]string{matchSchool}, two: [3]string{"second@uw.example"}, accounts: []matchAccount{{school: matchSchool}}, link: "m-2"},
+	const unplaced = "account_off Officer 1 [u-1]; marked First Sample [] m-1; marked Second Sample [] m-2"
+	for name, c := range map[string]struct {
+		matchCase
+		off string // the list once the account is off
+	}{
+		"one personal email on both": {matchCase{one: [3]string{matchSchool, "", matchHome}, two: [3]string{"second@uw.example", "", " " + strings.ToUpper(matchHome)}, accounts: []matchAccount{{personal: matchHome}}}, unplaced},
+		"one's UW email, the other's personal": {matchCase{one: [3]string{matchSchool}, two: [3]string{"", "", matchSchool}, accounts: []matchAccount{{school: matchSchool}}},
+			"account_off Officer 1 [u-1] m-1; marked Second Sample [] m-2"},
+		"two emails, two members": {matchCase{one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}}, unplaced},
+		"an email and the link":   {matchCase{one: [3]string{matchSchool}, two: [3]string{"second@uw.example"}, accounts: []matchAccount{{school: matchSchool}}, link: "m-2"}, unplaced},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e, who := matchEnv(t, c)
+			e, who := matchEnv(t, c.matchCase)
 			for _, id := range []string{"m-1", "m-2"} {
 				wantRefusal(t, id, e.do("PUT", "/api/members/"+id+"/former-officer", nil, who), 409, "current officer")
 			}
@@ -222,8 +230,8 @@ func TestMarkMemberFormerWithAnAccountOfTwoMembers(t *testing.T) {
 				t.Errorf("a current officer is listed: %s", got)
 			}
 			e.exec(`UPDATE users SET active=0 WHERE id='u-1'`)
-			if got := e.formerLines(who); got != "account_off Officer 1 [u-1]; marked First Sample [] m-1; marked Second Sample [] m-2" {
-				t.Errorf("off: %s", got)
+			if got := e.formerLines(who); got != c.off {
+				t.Errorf("off: %s, want %s", got, c.off)
 			}
 		})
 	}

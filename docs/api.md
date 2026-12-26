@@ -644,8 +644,9 @@ off, and turning an account off doesn't set it.
 every account that is off, and every marked member. Accounts and members are put together by the
 [rule for which member an officer is](#officers-and-their-member-records), and an account it can't place keeps its own line. Someone with an account
 that is on is a current officer and isn't listed; neither is a removed member. `reason` says why the line is
-there: `former`, `account_off` or `marked`. An account that names several members, by its addresses or its
-link, is no member's; while it is on, each of them counts as a current officer, here and for the mark.
+there: `former`, `account_off` or `marked`. While an account is on, every member it
+names counts as a current officer, here and for the mark: by its link, or by an address in any field of their
+record, also when several records have that address and the rule gives the account to one of them or to none.
 
 ### Sign-in emails
 
