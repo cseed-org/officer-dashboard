@@ -209,7 +209,7 @@ func (c *Ctx) dobbyPurchaseAttach() error {
 	if err := c.R.ParseMultipartForm(files.MaxBytes + 2<<20); err != nil {
 		return badRequest("Expected multipart/form-data with a file")
 	}
-	defer c.R.MultipartForm.RemoveAll()
+	defer func() { _ = c.R.MultipartForm.RemoveAll() }()
 	name, mime, body, err := c.uploadedFile()
 	if err != nil {
 		return err

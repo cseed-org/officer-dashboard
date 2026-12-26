@@ -78,94 +78,105 @@ func (c *Ctx) orgOccurrences(from, to string, keys map[string]bool) ([]store.Org
 		}
 		// Every occurrence below is a copy of e, so all carry the master's times.
 		e = withSeries(e)
-		if e.SourceKind == "program" && e.SourceID != nil {
-			if programs == nil {
-				if programs, err = c.S.db.Read().Programs(c.Context()); err != nil {
-					return nil, err
-				}
-			}
-			i := slices.IndexFunc(programs, func(p store.Program) bool { return p.ID == *e.SourceID })
-			if i < 0 {
-				return nil, store.ErrNotFound
-			}
-			p := programs[i]
-			for _, v := range expandOrgEvent(e, from, to) {
-				date := (*v.StartsAt)[:10]
-				skip := false
-				for _, ex := range p.Exceptions {
-					if ex.OnDate == date {
-						skip = true
-						break
-					}
-				}
-				if !skip {
-					out = append(out, v)
-				}
-			}
-			for _, ex := range p.Exceptions {
-				if ex.Kind != "move" {
-					continue
-				}
-				v := e
-				v.RRule = nil
-				v.StartsAt = ex.NewStartsAt
-				v.EndsAt = ex.NewEndsAt
-				if ex.NewLocation != nil {
-					v.Location = *ex.NewLocation
-				}
-				out = append(out, expandOrgEvent(v, from, to)...)
-			}
-		} else {
-			items := expandOrgEvent(e, from, to)
-			master := e.GoogleEventID
-			if e.Origin == "inbound" {
-				master = e.InboundGoogleID // overrides from the org account's own calendar
-			}
-			// A series an older version stored without a start lists as its date range only.
-			if master != nil && orgRepeats(e) {
-				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
-				if err != nil {
-					return nil, err
-				}
-				for _, o := range overrides {
-					var g orgcal.Event
-					if err = json.Unmarshal([]byte(o.Payload), &g); err != nil {
-						return nil, err
-					}
-					keep := items[:0]
-					for _, v := range items {
-						matches := *v.StartsAt == o.OriginalStart
-						if !matches && !e.AllDay {
-							a, ea := time.Parse(time.RFC3339Nano, *v.StartsAt)
-							b, eb := time.Parse(time.RFC3339Nano, o.OriginalStart)
-							matches = ea == nil && eb == nil && a.Equal(b)
-						}
-						if !matches {
-							keep = append(keep, v)
-						}
-					}
-					items = keep
-					if g.Status != "cancelled" {
-						v := e
-						v.RRule, v.Recurrence = nil, nil
-						v.Title = g.Summary
-						v.Location = g.Location
-						v.Description = g.Description
-						if g.Start.Date != "" {
-							v.AllDay = true
-							v.StartsAt = &g.Start.Date
-							v.EndsAt = &g.End.Date
-						} else {
-							v.AllDay = false
-							v.StartsAt = &g.Start.DateTime
-							v.EndsAt = &g.End.DateTime
-						}
-						items = append(items, expandOrgEvent(v, from, to)...)
-					}
-				}
+		if e.SourceKind != "program" || e.SourceID == nil {
+			items, err := c.seriesOccurrences(e, from, to)
+			if err != nil {
+				return nil, err
 			}
 			out = append(out, items...)
+			continue
 		}
+		if programs == nil {
+			if programs, err = c.S.db.Read().Programs(c.Context()); err != nil {
+				return nil, err
+			}
+		}
+		i := slices.IndexFunc(programs, func(p store.Program) bool { return p.ID == *e.SourceID })
+		if i < 0 {
+			return nil, store.ErrNotFound
+		}
+		out = append(out, programOccurrences(e, programs[i], from, to)...)
 	}
 	return out, nil
+}
+
+// programOccurrences lists a weekly program's dates, with its skipped and moved ones applied.
+func programOccurrences(e store.OrgEvent, p store.Program, from, to string) []store.OrgEvent {
+	out := []store.OrgEvent{}
+	for _, v := range expandOrgEvent(e, from, to) {
+		date := (*v.StartsAt)[:10]
+		if !slices.ContainsFunc(p.Exceptions, func(ex store.ProgramException) bool { return ex.OnDate == date }) {
+			out = append(out, v)
+		}
+	}
+	for _, ex := range p.Exceptions {
+		if ex.Kind != "move" {
+			continue
+		}
+		v := e
+		v.RRule = nil
+		v.StartsAt = ex.NewStartsAt
+		v.EndsAt = ex.NewEndsAt
+		if ex.NewLocation != nil {
+			v.Location = *ex.NewLocation
+		}
+		out = append(out, expandOrgEvent(v, from, to)...)
+	}
+	return out
+}
+
+// seriesOccurrences lists an item's dates, with the ones changed in Google Calendar applied.
+func (c *Ctx) seriesOccurrences(e store.OrgEvent, from, to string) ([]store.OrgEvent, error) {
+	items := expandOrgEvent(e, from, to)
+	master := e.GoogleEventID
+	if e.Origin == "inbound" {
+		master = e.InboundGoogleID // overrides from the org account's own calendar
+	}
+	// A series an older version stored without a start lists as its date range only.
+	if master == nil || !orgRepeats(e) {
+		return items, nil
+	}
+	overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range overrides {
+		var g orgcal.Event
+		if err := json.Unmarshal([]byte(o.Payload), &g); err != nil {
+			return nil, err
+		}
+		items = slices.DeleteFunc(items, func(v store.OrgEvent) bool { return startsAtOriginal(v, o.OriginalStart, e.AllDay) })
+		if g.Status == "cancelled" {
+			continue
+		}
+		v := e
+		v.RRule, v.Recurrence = nil, nil
+		v.Title = g.Summary
+		v.Location = g.Location
+		v.Description = g.Description
+		if g.Start.Date != "" {
+			v.AllDay = true
+			v.StartsAt = &g.Start.Date
+			v.EndsAt = &g.End.Date
+		} else {
+			v.AllDay = false
+			v.StartsAt = &g.Start.DateTime
+			v.EndsAt = &g.End.DateTime
+		}
+		items = append(items, expandOrgEvent(v, from, to)...)
+	}
+	return items, nil
+}
+
+// startsAtOriginal tells whether v is the date that an override replaces.
+func startsAtOriginal(v store.OrgEvent, original string, allDay bool) bool {
+	if *v.StartsAt == original {
+		return true
+	}
+	if allDay {
+		return false
+	}
+	a, ea := time.Parse(time.RFC3339Nano, *v.StartsAt)
+	b, eb := time.Parse(time.RFC3339Nano, original)
+	return ea == nil && eb == nil && a.Equal(b)
 }
