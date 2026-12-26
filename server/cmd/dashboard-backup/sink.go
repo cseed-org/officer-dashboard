@@ -63,11 +63,12 @@ func (s *sink) request(path, method string, body any, result any) error {
 	return s.requestContext(operationContext, path, method, body, result)
 }
 
+// requestContext sends body as JSON, or a part of a file as it is, without holding it in memory.
+// An io.Writer as result gets the bytes of one chunk; anything else is decoded from JSON.
 func (s *sink) requestContext(ctx context.Context, path, method string, body any, result any) error {
 	var data []byte
-	if b, ok := body.([]byte); ok {
-		data = b
-	} else if body != nil {
+	part, isPart := body.(*io.SectionReader)
+	if !isPart && body != nil {
 		var err error
 		data, err = json.Marshal(body)
 		if err != nil {
@@ -77,6 +78,16 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 	req, err := http.NewRequestWithContext(ctx, method, s.origin+path, bytes.NewReader(data))
 	if err != nil {
 		return err
+	}
+	if isPart {
+		// As NewRequest does for bytes: the length is declared, and a connection that the other
+		// side had closed is tried again from the start of the part.
+		req.ContentLength = part.Size()
+		req.GetBody = func() (io.ReadCloser, error) {
+			file, offset, size := part.Outer()
+			return io.NopCloser(io.NewSectionReader(file, offset, size)), nil
+		}
+		req.Body, _ = req.GetBody()
 	}
 	req.Header.Set("Authorization", "Bearer "+setting("BACKUP_BEARER_SECRET"))
 	req.Header.Set("CF-Access-Client-Id", setting("BACKUP_ACCESS_CLIENT_ID"))
@@ -93,9 +104,9 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return statusError(resp.StatusCode)
 	}
-	if target, ok := result.(*[]byte); ok {
-		*target, err = io.ReadAll(io.LimitReader(resp.Body, chunkSize+1))
-		if len(*target) > chunkSize {
+	if target, ok := result.(io.Writer); ok {
+		size, err := io.Copy(target, io.LimitReader(resp.Body, chunkSize+1))
+		if size > chunkSize {
 			return diagnostic("oversize downloaded chunk")
 		}
 		return err
@@ -144,19 +155,13 @@ func (s *sink) download(m snapshot, path string) error {
 	temporary := f.Name()
 	defer os.Remove(temporary)
 	hash := sha256.New()
+	received := io.MultiWriter(f, hash)
+	for n := 0; n < m.Chunks && err == nil; n++ {
+		err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "GET", nil, received)
+	}
 	var total int64
-	for n := 0; n < m.Chunks; n++ {
-		var body []byte
-		err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "GET", nil, &body)
-		if err != nil {
-			break
-		}
-		var size int
-		size, err = io.MultiWriter(f, hash).Write(body)
-		total += int64(size)
-		if err != nil {
-			break
-		}
+	if err == nil {
+		total, err = f.Seek(0, io.SeekCurrent)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -227,11 +232,9 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	}
 	defer f.Close()
 	for n := 0; n < chunks; n++ {
-		data, readErr := io.ReadAll(io.LimitReader(f, chunkSize))
-		if readErr != nil {
-			return m, readErr
-		}
-		if err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "PUT", data, nil); err != nil {
+		offset := int64(n) * chunkSize
+		part := io.NewSectionReader(f, offset, min(chunkSize, size-offset))
+		if err = s.request(fmt.Sprintf("/snapshots/%s/chunks/%d", m.ID, n), "PUT", part, nil); err != nil {
 			return m, err
 		}
 	}
