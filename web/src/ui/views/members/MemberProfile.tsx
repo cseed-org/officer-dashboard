@@ -65,6 +65,10 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
       setUndone(done);
       state.reload();
     },
+    onSettled: (text) => {
+      setUndone({ text });
+      state.reload();
+    },
     onStale: state.reload,
   });
 
@@ -118,7 +122,7 @@ export function MemberProfile({ me, id, onEdit, linked }: { me: CurrentUser; id:
           {undone.text} {undone.personId && <a href={href.person(undone.personId)}>Open {undone.name}’s profile</a>}
         </Said>
       )}
-      {merging.unsettled && <MergeUnsettled merge={merging.unsettled} onReload={state.reload} />}
+      {merging.unsettled && <MergeUnsettled merge={merging.unsettled} onReload={state.reload} onFound={can(me, 'admin') ? merging.found : undefined} />}
       {profile ? (
         <Profile
           me={me}

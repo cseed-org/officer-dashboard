@@ -12,6 +12,7 @@ import { errorMessage, ErrorState, Loading } from "../../components/states";
 import { StatRow } from "../../components/StatRow";
 import { PastRemovals, useMemberAdmin } from "./MemberAdmin";
 import { listHref, termLabel, termOf } from "../analytics/lists";
+import { StuckMerges } from "./MergeWith";
 import { OfficerSummaryDrawer } from "./OfficerSummary";
 import { NeedsReview } from "../../components/PeopleReviews";
 import { fullName, type Row, memberColumns } from "./columns";
@@ -224,6 +225,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
           )}
         </div>
       )}
+      {!!data?.stuckMerges.length && <StuckMerges members={data.stuckMerges} />}
       <NeedsReview version={tick} onLinks={retry} />
       {data && !data.connected && (
         <p class="notice members-notice" data-sync-notice>

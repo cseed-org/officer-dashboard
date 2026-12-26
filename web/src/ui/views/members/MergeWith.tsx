@@ -4,15 +4,17 @@ import { useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../../lib/api/client';
 import type { Member, PersonProfile } from '../../../lib/contracts';
 import { fmtDate } from '../../../lib/format';
+import { href } from '../../../lib/routes';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DrawerBody, DrawerFoot } from '../../components/Drawer';
 import { MemberPicker } from '../../components/MemberPicker';
+import { MergeFound } from '../../components/MergeFound';
 import { MergeMembers, type Merged } from '../../components/MergeMembers';
 import type { MenuItem } from '../../components/people';
 import { UndoMergeMembers, type Undone } from '../../components/UndoMergeMembers';
 
-export function useMergeWith(p: PersonProfile | null, on: { onDone: (m: Merged) => void; onUndone: (u: Undone) => void; onStale: () => void }) {
-  const [step, setStep] = useState<'' | 'choose' | 'merge' | 'undo'>('');
+export function useMergeWith(p: PersonProfile | null, on: { onDone: (m: Merged) => void; onUndone: (u: Undone) => void; onSettled: (text: string) => void; onStale: () => void }) {
+  const [step, setStep] = useState<'' | 'choose' | 'merge' | 'undo' | 'found'>('');
   const [other, setOther] = useState<Member | null>(null);
   const close = () => {
     setStep('');
@@ -66,26 +68,53 @@ export function useMergeWith(p: PersonProfile | null, on: { onDone: (m: Merged) 
         }}
       />
     );
-  return { items, dialog, undo: () => setStep('undo'), unsettled: p?.merge && p.merge.state !== 'merged' ? p.merge : null };
+  else if (p && step === 'found')
+    dialog = (
+      <MergeFound
+        id={p.id}
+        onClose={() => {
+          close();
+          on.onStale();
+        }}
+        onSettled={(text) => {
+          close();
+          on.onSettled(text);
+        }}
+      />
+    );
+  return { items, dialog, undo: () => setStep('undo'), found: () => setStep('found'), unsettled: p?.merge && p.merge.state !== 'merged' ? p.merge : null };
 }
 
 /** Nothing about this member can be changed until it is known what became of the merge or its undo. */
-export function MergeUnsettled({ merge: m, onReload }: { merge: NonNullable<PersonProfile['merge']>; onReload: () => void }) {
+export function MergeUnsettled({ merge: m, onReload, onFound }: { merge: NonNullable<PersonProfile['merge']>; onReload: () => void; onFound?: () => void }) {
   const what = `${m.state === 'undoing' ? 'the undo of the merge' : 'the merge'} with the record of ${m.otherName} (ID ${m.otherId})`;
   return (
     <div class="notice notice--attention members-outcome" role="status" data-merge-unsettled>
       <span>
         {m.stuck ? (
-          <><strong>{what[0]!.toUpperCase() + what.slice(1)} stopped half way</strong>, because Cloudflare had something unexpected. Someone who looks after the dashboard has to settle it.</>
+          <><strong>{what[0]!.toUpperCase() + what.slice(1)} stopped half way</strong>, because Cloudflare had something unexpected. {onFound ? 'See what was found to settle it.' : 'An admin has to settle it.'}</>
         ) : (
           <><strong>Cloudflare hasn’t confirmed {what} yet.</strong> It may be done, partly done or not done. The dashboard checks again by itself, at the latest before the next sync.</>
         )}{' '}
         Both original records are saved, so nothing is lost. Until it’s settled, neither record can be edited, merged, removed or deleted.
       </span>
+      {onFound && <button type="button" class="btn btn--small" onClick={onFound}>See what was found</button>}
       <button type="button" class="btn btn--small" onClick={onReload}>Reload</button>
     </div>
   );
 }
+
+/** On Members, for the people who can settle them: the Discord message names nobody. */
+export const StuckMerges = ({ members }: { members: { id: string; name: string }[] }) => (
+  <div class="notice notice--attention members-notice" data-stuck-merges>
+    <span>
+      {members.length === 1 ? 'A merge of two member records, or its undo, isn’t finished' : `${members.length} merges of member records, or their undos, aren’t finished`} and can’t finish without a person. See what was found on the page of{' '}
+      {members.map((m, i) => (
+        <span key={m.id}>{i > 0 && ', '}<a href={href.person(m.id)}>{m.name}</a></span>
+      ))}.
+    </span>
+  </div>
+);
 
 /** In About, while the merge can be undone. */
 export function MergedRecord({ merge: m, onUndo }: { merge: NonNullable<PersonProfile['merge']>; onUndo: () => void }) {

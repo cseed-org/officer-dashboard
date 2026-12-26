@@ -220,7 +220,7 @@ export function MergeMembers({ ids, onBack, onClose, onDone, onStale }: { ids: [
             ) : (
               !over && (
                 <p class="notice notice--attention">
-                  The extra record (ID {preview.extra.person_id}, joined {joined(preview.extra)}) is <strong>deleted from the member database now</strong>. A private copy is kept for 30 days, and you can undo the merge until then, unless somebody edits {undoEnds(preview)}. Until then this member can’t be removed unless you undo the merge first.
+                  The extra record (ID {preview.extra.person_id}, joined {joined(preview.extra)}) is <strong>deleted from the member database now</strong>. A private copy is kept for 30 days, and you can undo the merge until then, unless somebody edits {undoEnds(preview)}, or their sign-up forms together grow past 2 MB. Putting a name or another detail back as the merge left it makes the undo possible again. Until then this member can’t be removed unless you undo the merge first.
                 </p>
               )
             )}
