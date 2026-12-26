@@ -111,10 +111,15 @@ func (q *Queries) mergeOwners(ctx context.Context, both string) (o mergeOwned, e
 	return o, err
 }
 
+// recordEmails are the addresses on every member's record, as the member_email view writes them.
+const recordEmails = `SELECT m.person_id, lower(trim(e.value, char(9,10,13,32))) AS email FROM members_mirror m,
+ json_each(json_array(m.uw_email, json_extract(m.record_json, '$.cs_email'), json_extract(m.record_json, '$.personal_email'))) e WHERE e.value IS NOT NULL`
+
 // dropDecided takes out of both what D1's records decide by themselves, once D1 has the merge or its
 // undo: an address on a third member's record that is another member's now, or nobody's because two
-// have it, and the officer accounts and visits under it. The next sync would do the same. An address
-// that somebody has only because it is confirmed for them isn't decided there.
+// have it, with the visits under it, and an officer account that has such an address, or another of a
+// third member. The next sync would do the same. An address that somebody has only because it is
+// confirmed for them isn't decided there, and neither is an account that changes by one.
 func (q *Queries) dropDecided(ctx context.Context, both string, was, is mergeOwned) error {
 	changed := []string{}
 	for _, o := range []mergeOwned{was, is} {
@@ -124,13 +129,14 @@ func (q *Queries) dropDecided(ctx context.Context, both string, was, is mergeOwn
 			}
 		}
 	}
-	decided, err := q.texts(ctx, `SELECT DISTINCT value FROM json_each(?1) WHERE value NOT IN (SELECT email FROM member_email WHERE via = 'alias') AND value IN (
-	 SELECT lower(trim(e.value, char(9,10,13,32))) FROM members_mirror m, json_each(json_array(m.uw_email, json_extract(m.record_json, '$.cs_email'), json_extract(m.record_json, '$.personal_email'))) e
-	 WHERE e.value IS NOT NULL AND m.person_id NOT IN (SELECT value FROM json_each(?2)))`, jsonList(changed), both)
+	decided, err := q.texts(ctx, `SELECT DISTINCT value FROM json_each(?1) WHERE value NOT IN (SELECT email FROM member_email WHERE via = 'alias') 
+	 AND value IN (SELECT email FROM (`+recordEmails+`) WHERE person_id NOT IN (SELECT value FROM json_each(?2)))`, jsonList(changed), both)
 	if err != nil {
 		return err
 	}
-	accounts, err := q.texts(ctx, `SELECT user_id FROM officer_address WHERE email IN (SELECT value FROM json_each(?))`, jsonList(decided))
+	accounts, err := q.texts(ctx, `SELECT a.user_id FROM officer_address a LEFT JOIN member_email m ON m.email = a.email GROUP BY a.user_id
+	 HAVING max(a.email IN (SELECT value FROM json_each(?1)) OR coalesce(m.person_id NOT IN (SELECT value FROM json_each(?2)), 0))
+	  AND NOT max(coalesce(m.via, '') = 'alias' AND a.email IN (SELECT value FROM json_each(?3)))`, jsonList(decided), both, jsonList(changed))
 	if err != nil {
 		return err
 	}
@@ -179,12 +185,12 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 		return ErrMergeAffects
 	}
 	if len(gained) > 0 {
-		// Also a claim that was too weak to count, and that of a member who was removed.
+		// Also a claim that was too weak to count, and that of a member who was removed: before D1 has it.
 		others, err := q.OtherEmailHolders(ctx, *gains)
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(others, func(h EmailHolder) bool { return slices.Contains(gained, emailKey(h.Email)) }) {
+		if slices.ContainsFunc(others, func(h EmailHolder) bool { return (!made || !h.Removed) && slices.Contains(gained, emailKey(h.Email)) }) {
 			return ErrMergeAffects
 		}
 	}
