@@ -205,6 +205,17 @@ $dc run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restor
   --latest --output /data/drive-restore.db.gz.age
 ```
 
+Neither migrates the database, but it must be writable: the command may save the Drive sign-in, when
+that is refreshed, refused or sealed again under the token sealing key, and that key's check value.
+When a command stops, it says why:
+
+- **The database is another version's:** run the command with the image the dashboard last ran.
+- **The database is read-only or damaged, or the first remedy doesn't help:** download the copy in a
+  browser, as below.
+- **The Drive sign-in is missing or refused, or the token sealing key doesn't match:** connect Google
+  Drive again in Settings, or put the original key back. If the dashboard is down or the key is lost,
+  download the copy in a browser.
+
 Both look in the folder of the saved schedule (`monthly` when it is `off`). `--kind weekly`,
 `monthly` or `daily` looks elsewhere, `--kind all` lists every folder, and `--name <file>` restores
 one file. The restore checks the SHA-256, writes the still encrypted file and never overwrites one. The
