@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -410,7 +411,8 @@ func TestScaleLatency(t *testing.T) {
 }
 
 // TestScaleLoad has PERF_LOAD people reload the main pages over HTTP for PERF_SECONDS, and prints
-// how many answers they got and how many were errors.
+// how many answers they got and how many were errors. With PERF_CHANGE a member changes every so many
+// milliseconds.
 func TestScaleLoad(t *testing.T) {
 	people, _ := strconv.Atoi(os.Getenv("PERF_LOAD"))
 	if people == 0 {
@@ -464,6 +466,12 @@ func TestScaleLoad(t *testing.T) {
 			}
 		})
 	}
+	if every, _ := strconv.Atoi(os.Getenv("PERF_CHANGE")); every > 0 {
+		for time.Now().Before(stop) {
+			scaleChange(t, e)
+			time.Sleep(time.Duration(every) * time.Millisecond)
+		}
+	}
 	wg.Wait()
 	total := time.Since(start).Seconds()
 	slices.Sort(took)
@@ -471,4 +479,54 @@ func TestScaleLoad(t *testing.T) {
 		return float64(took[int(float64(len(took)-1)*q)].Microseconds()) / 1000
 	}
 	fmt.Printf("load size=%s people=%d answers=%d per_second=%.1f errors=%d p50=%.1fms p95=%.1fms p99=%.1fms %v\n", size.name, people, len(took), float64(len(took))/total, errs, at(.5), at(.95), at(.99), bad)
+}
+
+func scaleChange(t testing.TB, e *testEnv) {
+	t.Helper()
+	if _, err := e.db.W.Exec(`UPDATE members_mirror SET major='Changed' WHERE person_id='m-00001'`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestScaleCrowd has 1, 5, 10 and 20 people open one page at the same moment, right after a member
+// changed, and prints how long it took until all of them had it, as benchstat reads it.
+// PERF_CROWD=<page> PERF_SIZE=high go test -run ScaleCrowd -v ./internal/api
+func TestScaleCrowd(t *testing.T) {
+	page := slices.IndexFunc(scalePaths, func(p struct{ name, path string }) bool { return p.name == os.Getenv("PERF_CROWD") })
+	if page < 0 {
+		t.Skip("set PERF_CROWD to a page")
+	}
+	size := scaleSizes[slices.IndexFunc(scaleSizes, func(s scaleSize) bool { return s.name == cmp.Or(os.Getenv("PERF_SIZE"), "low") })]
+	e := scaleEnv(t, size)
+	ck, patience := e.login("user-leadership"), 40*time.Second
+	for _, people := range []int{1, 5, 10, 20} {
+		for spent, rounds := time.Duration(0), 0; rounds < 2 || spent < 1500*time.Millisecond && rounds < 60; rounds++ {
+			scaleChange(t, e)
+			ctx, cancel := context.WithTimeout(context.Background(), patience)
+			var failed atomic.Int32
+			var wg sync.WaitGroup
+			start := time.Now()
+			for range people {
+				wg.Go(func() {
+					w := &discard{h: http.Header{}}
+					e.h.ServeHTTP(w, scaleRequest(scalePaths[page].path, ck).WithContext(ctx))
+					if w.status != 200 {
+						failed.Add(1)
+					}
+				})
+			}
+			wg.Wait()
+			took, late := time.Since(start), ctx.Err() != nil
+			cancel()
+			if n := failed.Load(); n > 0 {
+				fmt.Printf("crowd %s/%s people=%d: %d of them had no answer after %.0f s (gave up: %v)\n", size.name, scalePaths[page].name, people, n, took.Seconds(), late)
+				break
+			}
+			fmt.Printf("BenchmarkCrowd/%s/%s/people=%d 1 %d ns/op\n", size.name, scalePaths[page].name, people, took.Nanoseconds())
+			spent += took
+			if took > 8*time.Second {
+				break // far too slow for a second look
+			}
+		}
+	}
 }
