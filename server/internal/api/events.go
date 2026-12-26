@@ -534,7 +534,7 @@ func (c *Ctx) eventDetail() error {
 	if err != nil {
 		return err
 	}
-	profiles, err := hostProfiles(ctx, q, cat, e)
+	profiles, err := c.S.hostProfiles(ctx, q, cat, e)
 	if err != nil {
 		return err
 	}

@@ -209,7 +209,11 @@ func TestPersonEventsAreOnePersonsTimeline(t *testing.T) {
 	accounts := []string{}
 	read := func(emails ...string) (out []PersonEvent) {
 		t.Helper()
-		out, err := e.db.Read().PersonEvents(e.ctx, "member", "m-jo", emails, accounts)
+		onRecord, err := e.db.Read().MemberIDsByEmail(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err = e.db.Read().PersonEvents(e.ctx, "member", "m-jo", emails, accounts, onRecord)
 		if err != nil {
 			t.Fatal(err)
 		}

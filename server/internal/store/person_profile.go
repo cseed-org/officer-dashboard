@@ -50,27 +50,113 @@ type PersonEvent struct {
 }
 
 // PersonEvents is one person's history, newest first, without drafts and events that have no date
-// yet. person_events finds a host by the member list, so for a removed member give the emails of
-// their kept record; an address that is another member's now is left out. accounts are the
-// officer accounts that are a removed member's.
-func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails, accounts []string) ([]PersonEvent, error) {
+// yet. A host is found by the member list, so for a removed member give the emails of their kept
+// record; an address that is another member's now is left out. accounts are the officer accounts that
+// are a removed member's. This is what the person_events view says of one person, without working it out for
+// everybody (TestAddressLookupsFollowTheView). onRecord is MemberIDsByEmail.
+func (q *Queries) PersonEvents(ctx context.Context, kind, id string, emails, accounts []string, onRecord map[string]string) ([]PersonEvent, error) {
+	hosts, addresses, err := q.hostsAs(ctx, kind, id, emails, onRecord)
+	if err != nil {
+		return nil, err
+	}
+	column := "member_id IS NULL AND attendee_id"
+	if kind == "member" {
+		column = "member_id"
+	}
 	out := []PersonEvent{}
-	err := iter(q.q.QueryContext(ctx, `WITH kept AS (SELECT value AS email FROM json_each(?3) WHERE value NOT IN (SELECT email FROM member_email WHERE person_id <> ?2)),
-		mine AS (
-		 SELECT event_id, rsvp, attended, hosted FROM person_events WHERE person_kind = ?1 AND person_id = ?2
-		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_luma_hosts WHERE email IN (SELECT email FROM kept)
-		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_host_officers
-		  WHERE user_id IN (SELECT value FROM json_each(?4)))
+	err = iter(q.q.QueryContext(ctx, `WITH mine AS (
+		 SELECT event_id, rsvp, attended, 0 AS hosted FROM guest_rsvp WHERE `+column+` = ?1
+		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_luma_hosts WHERE email IN (SELECT value FROM json_each(?2))
+		 UNION ALL SELECT event_id, 0, 0, 1 FROM event_host_officers WHERE user_id IN (SELECT value FROM json_each(?3)))
 		SELECT e.id, e.name, e.starts_at, e.status, e.ends_at, e.location, max(m.rsvp), max(m.attended), max(m.hosted),
 		 EXISTS (SELECT 1 FROM event_guests g WHERE g.event_id = e.id AND g.checked_in_at IS NOT NULL)
 		FROM mine m JOIN events e ON e.id = m.event_id WHERE e.starts_at IS NOT NULL AND e.status <> 'draft'
-		GROUP BY e.id HAVING max(m.rsvp) + max(m.attended) + max(m.hosted) > 0 ORDER BY instant_ms(e.starts_at) DESC, e.id`, kind, id, jsonList(emails), jsonList(accounts))).each(func(rows *sql.Rows) error {
+		GROUP BY e.id HAVING max(m.rsvp) + max(m.attended) + max(m.hosted) > 0 ORDER BY instant_ms(e.starts_at) DESC, e.id`, id, jsonList(addresses), jsonList(append(hosts, accounts...)))).each(func(rows *sql.Rows) error {
 		var e PersonEvent
 		err := rows.Scan(&e.ID, &e.Name, &e.StartsAt, &e.Status, &e.EndsAt, &e.Location, &e.RSVP, &e.Attended, &e.Hosted, &e.CheckIns)
 		out = append(out, e)
 		return err
 	})
 	return out, err
+}
+
+// hostsAs finds what makes somebody a host: the officer accounts that are theirs, and the addresses
+// that are, as a Luma host has them. onRecord is MemberIDsByEmail.
+func (q *Queries) hostsAs(ctx context.Context, kind, id string, kept []string, onRecord map[string]string) (accounts, addresses []string, err error) {
+	member := kind == "member"
+	source := `SELECT email FROM attendees WHERE id = ?1`
+	if member {
+		source = `SELECT email FROM (SELECT ` + memberUWKey + ` AS email FROM members_mirror WHERE person_id = ?1 UNION SELECT ` + memberCSKey + ` FROM members_mirror WHERE person_id = ?1
+			UNION SELECT ` + memberPersonalKey + ` FROM members_mirror WHERE person_id = ?1 UNION SELECT email FROM member_emails WHERE person_id = ?1) WHERE email IS NOT NULL`
+	}
+	own, err := q.texts(ctx, source, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	luma, err := q.texts(ctx, `SELECT DISTINCT email FROM event_luma_hosts WHERE email IN (SELECT value FROM json_each(?))`, jsonList(own))
+	if err != nil {
+		return nil, nil, err
+	}
+	confirmed := map[string]string{}
+	if addresses = append(luma, kept...); len(addresses) > 0 {
+		if confirmed, err = q.ConfirmedMembers(ctx, addresses); err != nil {
+			return nil, nil, err
+		}
+	}
+	owner := MemberOf(onRecord, confirmed)
+	addresses = slices.DeleteFunc(addresses, func(e string) bool {
+		who := owner(e)
+		return who != id && (who != "" || member && !slices.Contains(kept, e))
+	})
+	accounts, err = q.accountsOf(ctx, member, id, own, onRecord)
+	return accounts, addresses, err
+}
+
+// accountsOf finds the officer accounts of a member, or of an attendee: those that are no member's
+// and whose first address that an attendee has is this one's.
+func (q *Queries) accountsOf(ctx context.Context, member bool, id string, own []string, onRecord map[string]string) ([]string, error) {
+	may, err := q.textSet(ctx, `SELECT user_id FROM officer_address WHERE email IN (SELECT value FROM json_each(?1)) UNION SELECT user_id FROM officer_link_claim WHERE person_id = ?2`, jsonList(own), id)
+	if err != nil || len(may) == 0 {
+		return nil, err
+	}
+	users, err := q.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	emails := []string{}
+	for _, u := range users {
+		if may[u.ID] {
+			emails = append(emails, OfficerEmails(u)...)
+		}
+	}
+	confirmed, err := q.ConfirmedMembers(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+	attendees, err := q.AttendeesWithEmail(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+	links, err := q.LinkClaims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, u := range users {
+		if !may[u.ID] {
+			continue
+		}
+		m := MatchOfficer(u, MemberOf(onRecord, confirmed), links[u.ID])
+		theirs := m.MemberID == id
+		if !member {
+			at := slices.IndexFunc(OfficerEmails(u), func(e string) bool { return attendees[e] != "" })
+			theirs = m.None() && at >= 0 && attendees[OfficerEmails(u)[at]] == id
+		}
+		if theirs {
+			out = append(out, u.ID)
+		}
+	}
+	return out, nil
 }
 
 // PersonEmail is an address of a member that isn't on their record: one an officer confirmed, or

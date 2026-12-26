@@ -71,7 +71,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 
 	if err := iter(q.q.QueryContext(ctx, `SELECT id, name, coalesce(starts_at, ''), coalesce(location, ''),
 		CASE WHEN starts_at IS NULL THEN coalesce(tentative_from || '|' || tentative_to, '') ELSE '' END FROM events
-		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(location, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(luma_id, '')) LIKE ?1 ESCAPE '\'
+		WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("coalesce(location, '')")+` LIKE ?1 ESCAPE '\' OR `+folded("coalesce(luma_id, '')")+` LIKE ?1 ESCAPE '\'
 		ORDER BY `+rankSQL("name")+`, starts_at_ms DESC, id LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C); err != nil {
@@ -85,7 +85,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 	}
 
 	if err := iter(q.q.QueryContext(ctx, `SELECT id, title, number, vendor, status, created_at FROM purchase_requests
-		WHERE (fold(number) LIKE ?1 ESCAPE '\' OR fold(title) LIKE ?1 ESCAPE '\' OR fold(vendor) LIKE ?1 ESCAPE '\')
+		WHERE (`+folded("number")+` LIKE ?1 ESCAPE '\' OR `+folded("title")+` LIKE ?1 ESCAPE '\' OR `+folded("vendor")+` LIKE ?1 ESCAPE '\')
 		AND (?4 = '' OR status <> 'draft' OR requester_id = ?4)
 		ORDER BY `+rankSQL("number", "title")+`, created_at DESC, id DESC LIMIT ?2`, contains, limit, prefix, draftsOf)).each(func(rows *sql.Rows) error {
 		var h SearchHit
@@ -104,7 +104,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 		return nil, err
 	}
 
-	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,updated_at FROM contacts WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(org) LIKE ?1 ESCAPE '\' OR fold(role) LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE fold(value) LIKE ?1 ESCAPE '\') OR fold(email) LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,updated_at FROM contacts WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("org")+` LIKE ?1 ESCAPE '\' OR `+folded("role")+` LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE `+folded("value")+` LIKE ?1 ESCAPE '\') OR `+folded("email")+` LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C, &h.Sort); err != nil {
 			return err
@@ -119,7 +119,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 
 	if scope.People {
 		if err := iter(q.q.QueryContext(ctx, `SELECT id, name, coalesce(title, ''), coalesce(email, '') FROM users
-			WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(email, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(title, '')) LIKE ?1 ESCAPE '\'
+			WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("coalesce(email, '')")+` LIKE ?1 ESCAPE '\' OR `+folded("coalesce(title, '')")+` LIKE ?1 ESCAPE '\'
 			ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 			var h SearchHit
 			if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.C); err != nil {
@@ -137,7 +137,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 		return out, nil
 	}
 	err := iter(q.q.QueryContext(ctx, `SELECT id, name, code, type FROM accounts
-		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(code) LIKE ?1 ESCAPE '\'
+		WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("code")+` LIKE ?1 ESCAPE '\'
 		ORDER BY `+rankSQL("code", "name")+`, code LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B); err != nil {
@@ -162,7 +162,7 @@ func rankSQL(cols ...string) string {
 	var b strings.Builder
 	b.WriteString("CASE")
 	for _, c := range cols {
-		f := "fold(coalesce(" + c + ", ''))"
+		f := folded("coalesce(" + c + ", '')")
 		b.WriteString(" WHEN " + f + ` LIKE ?3 ESCAPE '\' THEN 0 WHEN ` + f + ` LIKE ?1 ESCAPE '\' THEN 1`)
 	}
 	b.WriteString(" ELSE 2 END")

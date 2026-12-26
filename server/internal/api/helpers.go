@@ -38,7 +38,7 @@ type catalog struct {
 
 // loadFormer finds the hosts an event must not name (store.FormerOfficers). Call it before
 // eventItem or hostProfiles.
-func (c *catalog) loadFormer(ctx context.Context, q *store.Queries) error {
+func (c *catalog) loadFormer(ctx context.Context, s *Server, q *store.Queries) error {
 	if c.former != nil {
 		return nil
 	}
@@ -47,7 +47,7 @@ func (c *catalog) loadFormer(ctx context.Context, q *store.Queries) error {
 		users = append(users, *u)
 	}
 	var err error
-	c.former, err = q.FormerOfficers(ctx, users)
+	c.former, err = s.formerOfficers(ctx, q, users)
 	return err
 }
 
@@ -208,7 +208,7 @@ func (s *Server) eventItems(ctx context.Context, q *store.Queries, cat *catalog,
 	if err != nil {
 		return nil, err
 	}
-	if err := cat.loadFormer(ctx, q); err != nil {
+	if err := cat.loadFormer(ctx, s, q); err != nil {
 		return nil, err
 	}
 	out := make([]EventListItem, 0, len(events))
