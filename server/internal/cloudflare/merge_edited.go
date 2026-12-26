@@ -41,7 +41,7 @@ func (p MergePlan) notTheOriginal(now MergeView, own bool) error {
 	}
 	if own { // then other details may differ, but not one that the merge changed: see PlanUndo
 		columns = slices.DeleteFunc(columns, func(name string) bool {
-			return !slices.Contains(whoColumns, name) && !(slices.Contains(changed, name) && slices.Contains(edited, name))
+			return !slices.Contains(whoColumns, name) && (!slices.Contains(changed, name) || !slices.Contains(edited, name))
 		})
 	}
 	// Another join date can be another person who has the ID now.
