@@ -1,7 +1,10 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/cfsync"
+	"officerdashboard/internal/store"
 )
 
 // The merge tests on the membership site's own tables (testdata/membership-site), with rows written
@@ -54,7 +58,7 @@ func newSiteD1(t *testing.T, early func(d1 *fakeD1)) *fakeD1 {
 			t.Fatal(err)
 		}
 		d1.exec(string(text))
-		d1.exec(`INSERT INTO d1_migrations(name) VALUES(?)`, filepath.Base(file))
+		d1.exec(`INSERT INTO d1_migrations(name,applied_at) VALUES(?,'2026-10-01 10:00:00')`, filepath.Base(file))
 	}
 	return d1
 }
@@ -202,21 +206,364 @@ func (l *mergeLab) siteRequest() cfsync.MergeRequest {
 // keptSiteRows is mergeLab.kept for these tables.
 func (l *mergeLab) keptSiteRows(when, copies string) {
 	l.t.Helper()
-	rows := map[string]string{"People WHERE demographics='%s'": "kept private|extra private", "Membership_submissions WHERE payload_json LIKE '%%form of %s%%'": "extra private"}
+	// By what is in the copy, and the row in D1.
+	rows := map[string]string{
+		"kept private": "People WHERE demographics='kept private'", "extra private": "People WHERE demographics='extra private'",
+		"form of extra private": "Membership_submissions WHERE submission_id='m-vale'", "rowan@uw.edu": "Member_identities WHERE email='rowan@uw.edu'",
+	}
 	if l.kind.site != "form" {
-		rows["Membership_submissions WHERE payload_json LIKE '%%form of %s%%'"] += "|kept private"
+		rows["form of kept private"] = "Membership_submissions WHERE submission_id='m-rowan'"
 	}
 	if _, extra := siteRows(l.kind.site); extra.cs != "" {
-		rows["Member_identities WHERE email='%s'"] = "rowan@uw.edu|rvale@uw.edu|vale@cs.washington.edu"
-		rows["Graduation_email_submissions WHERE personal_email='%s'"] = "vale@home.example|vale2@home.example|rowan@home.example"
-	} else {
-		rows["Member_identities WHERE email='%s'"] = "rowan@uw.edu"
+		for _, email := range extra.emails() {
+			rows[email] = "Member_identities WHERE email='" + email + "'"
+		}
+		rows["vale@home.example"], rows["vale2@home.example"] = "Graduation_email_submissions WHERE submission_id='g1'", "Graduation_email_submissions WHERE submission_id='g2'"
+		rows["rowan@home.example"] = "Graduation_email_submissions WHERE submission_id='g3'"
 	}
-	for from, values := range rows {
-		for value := range strings.SplitSeq(values, "|") {
-			if l.d1.count(`SELECT count(*) FROM `+fmt.Sprintf(from, value)) == 0 && !strings.Contains(copies, value) {
-				l.t.Fatalf("%s: lost %s of "+from, when, value)
+	for value, from := range rows {
+		if l.d1.count(`SELECT count(*) FROM `+from) == 0 && !strings.Contains(copies, value) {
+			l.t.Fatalf("%s: lost %s", when, value)
+		}
+	}
+}
+
+// arrivalsOf is mergeArrivals for a kind of database. The fifth and sixth name the extra member.
+func arrivalsOf(kind mergeKind) []mergeArrival {
+	if kind.site == "" {
+		return mergeArrivals
+	}
+	kept, extra := siteRows(kind.site)
+	back := func(s signup) string { return strings.ReplaceAll(s.payload(), "'", "''") }
+	out := []mergeArrival{
+		{"a form of the kept member", `INSERT INTO Membership_submissions VALUES('n1','m-rowan','{"new":1}','2026-12-01')`, `Membership_submissions WHERE submission_id='n1' AND person_id='m-rowan'`, `DELETE FROM Membership_submissions WHERE submission_id='n1'`},
+		{"a form of the extra member", `INSERT INTO Membership_submissions VALUES('n1','m-vale','{"new":1}','2026-12-01')`, `Membership_submissions WHERE submission_id='n1' AND person_id='m-vale'`, `DELETE FROM Membership_submissions WHERE submission_id='n1'`},
+		{"an edit of the kept member", `UPDATE People SET pronouns='edited' WHERE person_id='m-rowan'`, `People WHERE person_id='m-rowan' AND pronouns='edited'`, `UPDATE People SET pronouns=NULL WHERE person_id='m-rowan'`},
+		{"an edit of the extra member", `UPDATE People SET pronouns='edited' WHERE person_id='m-vale'`, `People WHERE person_id='m-vale' AND pronouns='edited'`, `UPDATE People SET pronouns=NULL WHERE person_id='m-vale'`},
+		{"a row linked to the extra member", `INSERT INTO Graduation_email_submissions VALUES('n1','m-vale','new@mail.example','2026-12-01')`, `Graduation_email_submissions WHERE submission_id='n1' AND person_id='m-vale'`, `DELETE FROM Graduation_email_submissions WHERE submission_id='n1'`},
+		{"a record that points at the extra member", `UPDATE People SET duplicate_of='m-vale' WHERE person_id='m-plain'`, `People WHERE person_id='m-plain' AND duplicate_of='m-vale'`, `UPDATE People SET duplicate_of=NULL WHERE person_id='m-plain'`},
+		{"a new registration with the address", `INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-new','` + extra.uw + `','Rowan','Vale','2026-12-01',1)`, `People WHERE person_id='m-new'`, `DELETE FROM People WHERE person_id='m-new'`},
+		{"an edit of the extra form", `UPDATE Membership_submissions SET payload_json='{"edited":1}' WHERE submission_id='m-vale'`, `Membership_submissions WHERE submission_id='m-vale' AND payload_json='{"edited":1}'`, `UPDATE Membership_submissions SET payload_json='` + back(extra) + `' WHERE submission_id='m-vale'`},
+		{"an edit of the kept form", `UPDATE Membership_submissions SET payload_json='{"edited":1}' WHERE submission_id='m-rowan'`, `Membership_submissions WHERE submission_id='m-rowan' AND payload_json='{"edited":1}'`, `UPDATE Membership_submissions SET payload_json='` + back(kept) + `' WHERE submission_id='m-rowan'`},
+	}
+	if kind.site == "later" {
+		return out
+	}
+	return append(out,
+		mergeArrival{"an edit of a linked row", `UPDATE Graduation_email_submissions SET personal_email='edited' WHERE submission_id='g1'`, `Graduation_email_submissions WHERE submission_id='g1' AND personal_email='edited'`, `UPDATE Graduation_email_submissions SET personal_email='vale@home.example' WHERE submission_id='g1'`},
+		mergeArrival{"a linked row given to somebody else", `UPDATE Member_identities SET person_id='m-plain' WHERE email='rvale@uw.edu'`, `Member_identities WHERE email='rvale@uw.edu' AND person_id='m-plain'`, ``},
+	)
+}
+
+// The officer keeps the later duplicate: the site's mark on it names the record that goes, and the
+// address and the form are the older one's.
+func TestMergeKeepsTheLaterDuplicate(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, siteKinds[1])
+	before := l.d1.dump()
+	owner := l.owner()
+	ask := map[string]any{"extraId": extraID, "take": []string{"join_date"}}
+	seen := l.mustOK(l.post(mergePath+"/preview", ask, owner))
+	if seen.num("moves", "forms") != 0 || seen.num("moves", "formsDeleted") != 1 || fmt.Sprint(seen.at("moves", "linked")) != "[map[rows:1 table:Member_identities]]" {
+		t.Errorf("moves %v", seen.at("moves"))
+	}
+	if l.d1.dump() != before {
+		t.Fatal("looking changed something")
+	}
+	l.mustOK(l.post(mergePath, with(ask, "fingerprint", seen.str("fingerprint")), owner))
+	if l.d1.count(`SELECT count(*) FROM People WHERE person_id='m-rowan' AND duplicate_of IS NULL AND uw_email='rowan@uw.edu' AND join_date LIKE '2025%'`) != 1 ||
+		l.d1.count(`SELECT count(*) FROM Member_identities WHERE email='rowan@uw.edu' AND person_id='m-rowan'`) != 1 ||
+		l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE person_id='m-rowan' AND submission_id='m-rowan'`) != 1 ||
+		l.d1.count(`SELECT count(*) FROM Membership_submissions WHERE submission_id='m-vale'`)+l.d1.person(extraID) != 0 {
+		t.Fatalf("merged, D1 has\n%s", l.d1.dump())
+	}
+	if n := l.count(`members_submissions_mirror WHERE person_id='m-rowan'`); n != 1 {
+		t.Errorf("the dashboard has %d forms", n)
+	}
+	undo := l.mustOK(l.get(mergePath+"/undo", owner))
+	if undo.num("back", "forms") != 1 || undo.num("back", "formsDeleted") != 0 || fmt.Sprint(undo.at("back", "linked")) != "[map[rows:1 table:Member_identities]]" {
+		t.Errorf("back %v", undo.at("back"))
+	}
+	l.mustOK(l.confirmUndo(undo, owner))
+	if l.d1.dump() != before || l.state() != "" {
+		t.Fatalf("undone, D1 has\n%s\nwant\n%s", l.d1.dump(), before)
+	}
+	if n := l.count(`members_submissions_mirror WHERE submission_id=person_id AND person_id IN ('m-rowan','m-vale')`); n != 2 {
+		t.Errorf("the dashboard has %d forms", n)
+	}
+}
+
+// addressesOwned: every school address of a member is somebody's, and no owner is gone.
+func (l *mergeLab) addressesOwned(when string) {
+	l.t.Helper()
+	for _, row := range l.d1.rows(`SELECT uw_email FROM People WHERE uw_email IS NOT NULL UNION SELECT cs_email FROM People WHERE cs_email IS NOT NULL`) {
+		if email := canonical(fmt.Sprint(row[0])); l.d1.count(`SELECT count(*) FROM Member_identities i JOIN People p ON p.person_id=i.person_id WHERE i.email=?`, email) != 1 {
+			l.t.Errorf("%s: %s is nobody's", when, email)
+		}
+	}
+}
+
+// Whoever signs up again with an address of the two doesn't become a second member, after the merge and
+// after its undo, on either of the site's ways to sign up.
+func TestSignUpAfterAMerge(t *testing.T) {
+	t.Parallel()
+	for _, kind := range siteKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			l := newMergeLab(t, kind)
+			kept, extra := siteRows(kind.site)
+			again := func(when string) {
+				t.Helper()
+				l.addressesOwned(when)
+				before := l.d1.dump()
+				for i, email := range append(append(kept.emails(), extra.emails()...), kept.uw, extra.uw, "rowan+new@uw.edu") {
+					if strings.HasSuffix(email, "@uw.edu") {
+						l.d1.join(signup{id: fmt.Sprintf("again-%d", i), uw: email, at: "2026-12-01T00:00:00.000Z"}, true)
+						l.d1.confirmJoin(signup{id: fmt.Sprintf("mailed-%d", i), uw: email})
+					}
+				}
+				// The browser sends the form of the record that went once more.
+				l.d1.join(extra, true)
+				if got := l.d1.dump(); got != before {
+					t.Fatalf("%s: signing up again left\n%s\nwant\n%s", when, got, before)
+				}
 			}
+			if err := l.merge(); err != nil {
+				t.Fatal(err)
+			}
+			again("merged")
+			if err := l.undo(); err != nil {
+				t.Fatal(err)
+			}
+			again("undone")
+			// The same statements do make a member of somebody new.
+			l.d1.join(signup{id: "new-1", uw: "new1@uw.edu", at: "2026-12-01T00:00:00.000Z"}, true)
+			l.d1.confirmJoin(signup{id: "new-2", uw: "new2@uw.edu"})
+			if l.d1.person("new-1") != 1 || l.d1.person("new-2") != 1 {
+				t.Fatal("nobody can sign up here, so this test shows nothing")
+			}
+		})
+	}
+}
+
+// Remove, its Undo and Delete take the rows along that the merge moved.
+func TestMergedOnTheSiteThenRemovedAndDeleted(t *testing.T) {
+	t.Parallel()
+	for _, kind := range siteKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			t.Parallel()
+			l := newMergeLab(t, kind)
+			if err := l.merge(); err != nil {
+				t.Fatal(err)
+			}
+			merged := l.d1.dump()
+			l.refusedWith(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()), "Undo the merge first")
+			l.later(30)
+			if l.state() != "" || strings.Contains(fmt.Sprint(l.scalar(`SELECT group_concat(plan_json) FROM member_merges`)), "private") {
+				t.Fatal("the copy is still here after 30 days")
+			}
+			gone := func(when string) {
+				t.Helper()
+				for _, table := range []string{"People", "Membership_submissions", "Member_identities", "Graduation_email_submissions"} {
+					if n := l.d1.count(`SELECT count(*) FROM ` + table + ` WHERE person_id IN ('m-rowan','m-vale')`); n != 0 {
+						t.Errorf("%s: %d rows in %s", when, n, table)
+					}
+				}
+			}
+			l.mustOK(l.post("/api/members/"+keptID+"/remove", map[string]any{}, l.owner()))
+			gone("removed")
+			l.mustOK(l.post("/api/members/"+keptID+"/restore", map[string]any{}, l.owner()))
+			if got := l.d1.dump(); got != merged {
+				t.Fatalf("put back, D1 has\n%s\nwant\n%s", got, merged)
+			}
+			l.addressesOwned("put back")
+			l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
+			gone("deleted")
+			syncMembers(t, l.testEnv)
+			if l.member(keptID)+l.member(extraID) != 0 {
+				t.Error("a sync brought one back")
+			}
+		})
+	}
+	t.Run("deleted while it can be undone", func(t *testing.T) {
+		t.Parallel()
+		l := newMergeLab(t, siteKinds[2])
+		if err := l.merge(); err != nil {
+			t.Fatal(err)
+		}
+		l.mustOK(l.deleteMember(keptID, rowanVale, l.owner()))
+		if n := l.count(`member_merges`) + l.count(`merged_members`); n != 0 || l.d1.count(`SELECT count(*) FROM Member_identities WHERE email LIKE 'r%'`) != 0 {
+			t.Errorf("%d copies are left, D1 has\n%s", n, l.d1.dump())
+		}
+	})
+}
+
+// Undo gives back exactly the rows that came, or nothing.
+func TestMergeUndoOnTheSite(t *testing.T) {
+	t.Parallel()
+	merged := func(t *testing.T) *mergeLab {
+		t.Parallel()
+		l := newMergeLab(t, siteKinds[2])
+		if err := l.merge(); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	t.Run("what came since stays", func(t *testing.T) {
+		l := merged(t)
+		l.d1.exec(`INSERT INTO Member_identities VALUES('third@uw.edu','m-rowan')`)
+		l.d1.exec(`INSERT INTO Graduation_email_submissions VALUES('g9','m-rowan','later@home.example','2026-12-01')`)
+		if err := l.undo(); err != nil {
+			t.Fatal(err)
+		}
+		if l.d1.count(`SELECT count(*) FROM Member_identities WHERE person_id='m-rowan' AND email IN ('rowan@uw.edu','third@uw.edu')`) != 2 || l.d1.count(`SELECT count(*) FROM Member_identities WHERE person_id='m-vale'`) != 2 ||
+			l.d1.count(`SELECT count(*) FROM Graduation_email_submissions WHERE person_id='m-rowan' AND submission_id IN ('g3','g9')`) != 2 || l.d1.count(`SELECT count(*) FROM Graduation_email_submissions WHERE person_id='m-vale'`) != 2 {
+			t.Fatalf("D1 has\n%s", l.d1.dump())
+		}
+	})
+	for name, change := range map[string]string{
+		"a linked row is gone":                 `DELETE FROM Member_identities WHERE email='rvale@uw.edu'`,
+		"a linked row was changed":             `UPDATE Graduation_email_submissions SET personal_email='x@y.example' WHERE submission_id='g2'`,
+		"a linked row is somebody else's":      `UPDATE Member_identities SET person_id='m-plain' WHERE email='rvale@uw.edu'`,
+		"somebody has a form under the old ID": `DELETE FROM Membership_submissions WHERE person_id='m-plain'; INSERT INTO Membership_submissions VALUES('m-vale','m-plain','{}','2026-12-01')`,
+		"a new rule on a linked table":         `CREATE UNIQUE INDEX one_address ON Member_identities(person_id,email)`,
+		"a linked table is gone":               `DROP TABLE Graduation_email_submissions`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := merged(t)
+			l.d1.exec(change)
+			before := l.d1.dump()
+			var refused *cfsync.MergeRefused
+			if err := l.undo(); !errors.As(err, &refused) || l.d1.dump() != before || l.state() != store.MergeMerged {
+				t.Fatalf("%v; D1 has\n%s", err, l.d1.dump())
+			}
+		})
+	}
+	// Somebody takes the form's ID between the look and the undo.
+	t.Run("a form under the old ID at the last moment", func(t *testing.T) {
+		l := merged(t)
+		merged := l.d1.dump()
+		l.once(func(w http.ResponseWriter, body string) {
+			l.d1.exec(`DELETE FROM Membership_submissions WHERE person_id='m-plain'`)
+			l.d1.exec(`INSERT INTO Membership_submissions VALUES('m-vale','m-plain','{}','2026-12-01')`)
+			merged = l.d1.dump()
+			l.d1.later(body)
+			panic(http.ErrAbortHandler)
+		})
+		if err := l.undo(); !errors.Is(err, cfsync.ErrMergeUnconfirmed) {
+			t.Fatal(err)
+		}
+		l.settle()
+		if l.d1.dump() != merged || l.state() != store.MergeMerged {
+			t.Fatalf("state %q, D1 has\n%s", l.state(), l.d1.dump())
+		}
+	})
+}
+
+// A linked table disappears while a merge is half way: a person is asked at once.
+func TestMergeHalfWayWithoutItsTable(t *testing.T) {
+	t.Parallel()
+	l := mergeStep{kind: siteKinds[2], k: 2}.lost(t)
+	l.d1.exec(`DROP TABLE Graduation_email_submissions`)
+	l.settle()
+	if m := l.merges()[0]; m.Problem == nil || m.State != store.MergeMerging {
+		t.Fatalf("%q %v", m.State, m.Problem)
+	}
+}
+
+// A check of the database's own stops a merge or its undo: all of it is taken back, and the officer
+// reads that nothing was changed.
+func TestMergeStoppedByACheck(t *testing.T) {
+	t.Parallel()
+	for _, atomic := range []bool{true, false} {
+		for _, undo := range []bool{false, true} {
+			t.Run(fmt.Sprintf("atomic=%v undo=%v", atomic, undo), func(t *testing.T) {
+				t.Parallel()
+				kind := siteKinds[2]
+				kind.atomic = atomic
+				l := newMergeLab(t, kind)
+				owner := l.owner()
+				major := map[bool]string{false: "Physics", true: "Math"}[undo]
+				l.d1.exec(`CREATE TRIGGER majors BEFORE UPDATE OF major ON People WHEN NEW.major='` + major + `' BEGIN SELECT RAISE(ABORT,'No such major'); END`)
+				ask := map[string]any{"extraId": extraID, "take": []string{"major"}}
+				merge := func() reply {
+					seen := l.mustOK(l.post(mergePath+"/preview", ask, owner))
+					return l.post(mergePath, with(ask, "fingerprint", seen.str("fingerprint")), owner)
+				}
+				state := ""
+				if undo {
+					l.mustOK(merge())
+					state = store.MergeMerged
+				}
+				before := l.d1.dump()
+				var r reply
+				if undo {
+					r = l.confirmUndo(l.mustOK(l.get(mergePath+"/undo", owner)), owner)
+				} else {
+					r = merge()
+				}
+				wantRefusal(t, "a check", r, 502, "Nothing was changed: a check in the membership database refused this")
+				if l.d1.dump() != before {
+					t.Fatalf("D1 has\n%s\nwant\n%s", l.d1.dump(), before)
+				}
+				l.unsettled(undo)
+				l.settle()
+				if l.d1.dump() != before || l.state() != state {
+					t.Fatalf("state %q, D1 has\n%s", l.state(), l.d1.dump())
+				}
+			})
+		}
+	}
+}
+
+// The page says what is in the way, by the name of the trigger or the table and nothing else.
+func TestMergeNamesWhatIsInTheWay(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		do   []string
+		want []string
+	}{
+		"a trigger":      {[]string{`CREATE TABLE Copies(x TEXT)`, `CREATE TRIGGER copy_names AFTER UPDATE ON People BEGIN INSERT INTO Copies VALUES(NEW.first_name); END`}, []string{"“copy_names”", "“People”"}},
+		"a linked table": {[]string{`CREATE UNIQUE INDEX one ON Member_identities(person_id,email)`}, []string{"“Member_identities”", "unique values"}},
+		"a cascade":      {[]string{`CREATE TABLE Badges(id TEXT PRIMARY KEY, person_id TEXT REFERENCES People(person_id) ON DELETE CASCADE)`}, []string{"“Badges”"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newMergeLab(t, siteKinds[2])
+			for _, q := range c.do {
+				l.d1.exec(q)
+			}
+			r := l.post(mergePath+"/preview", map[string]any{"extraId": extraID, "take": []string{}}, l.owner())
+			for _, want := range append(c.want, "othing was changed") {
+				wantRefusal(t, name, r, 409, want)
+			}
+			for _, private := range []string{"uw.edu", "Vale", "log"} {
+				if strings.Contains(string(r.Raw), private) {
+					t.Errorf("it says %q: %s", private, r.Raw)
+				}
+			}
+		})
+	}
+}
+
+// A merge without linked rows or a deleted form is saved as 1.4.0 did, so what 1.4.0 saved is read as
+// what it was.
+func TestMergePlansReadAsBefore(t *testing.T) {
+	t.Parallel()
+	l := newMergeLab(t, mergeKinds[1])
+	if err := l.merge(); err != nil {
+		t.Fatal(err)
+	}
+	var plan map[string]any
+	if err := json.Unmarshal([]byte(fmt.Sprint(l.scalar(`SELECT plan_json FROM member_merges`))), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan["rows"] != nil {
+		t.Error("the plan has rows")
+	}
+	for _, s := range plan["states"].([]any) {
+		if s := s.(map[string]any); s["gone"] != nil || s["moved"] != nil {
+			t.Errorf("a state has %v", s)
 		}
 	}
 }

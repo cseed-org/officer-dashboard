@@ -20,9 +20,14 @@ type Structure struct {
 	// Blocked says what stands in the way of every removal and what to do about it, for the
 	// officer who asked; "" when nothing does.
 	Blocked string
-	// Text is structureText for the same rows of sqlite_master that the rest was read from; only
-	// MergeStructure fills it.
+	// The rest is only for merging, and only MergeStructure fills it.
+
+	// Text is structureText for the same rows of sqlite_master that the rest was read from.
 	Text string
+	// OneForm: a member can have only one submission.
+	OneForm bool
+	// Fixed says for a linked table why its rows can't be given to another member, if they can't.
+	Fixed map[string]string
 }
 
 // foreignKey is one row of PRAGMA foreign_key_list, with the table that has it.
@@ -116,12 +121,7 @@ func (c *Client) Structure(ctx context.Context) (Structure, error) {
 
 func (c *Client) structureOf(ctx context.Context, s schema) (Structure, error) {
 	var out Structure
-	tables, triggers, keys := map[string]bool{}, s.triggers, s.keys
-	for _, o := range s.tables {
-		// Only an ordinary table: a virtual one runs code of its own.
-		tables[strings.ToLower(o.Name)] = o.SQL != nil && ordinaryTable.MatchString(*o.SQL)
-	}
-	is := strings.EqualFold
+	triggers, keys, is := s.triggers, s.keys, strings.EqualFold
 	for _, k := range keys {
 		// Submissions go by person_id, whatever that key's action: their rows are deleted first.
 		if !is(k.Parent, people) || is(k.child, submissions) && is(k.From, "person_id") {
@@ -163,29 +163,40 @@ func (c *Client) structureOf(ctx context.Context, s schema) (Structure, error) {
 		}
 		out.Linked = append(out.Linked, t)
 	}
-	// touched: Remove deletes rows of this table, and Undo writes them.
-	touched := func(table string) bool {
-		return is(table, people) || is(table, submissions) || slices.ContainsFunc(out.Linked, func(t LinkedTable) bool { return is(t.Table, table) })
-	}
 	for _, k := range keys {
-		if touched(k.Parent) && !is(k.Parent, people) {
+		if out.touched(k.Parent) && !is(k.Parent, people) {
 			out.Blocked = "The table “" + k.child + "” refers to rows in “" + k.Parent + "”, which have to be deleted with the member." + siteOwner
 			return out, nil
 		}
 	}
-	// aside: an UPDATE of this table changes nothing else and no member's rows.
-	aside := func(table string) bool {
-		return tables[strings.ToLower(table)] && !touched(table) &&
-			!slices.ContainsFunc(triggers, func(t schemaObject) bool { return is(t.On, table) }) &&
-			!slices.ContainsFunc(keys, func(k foreignKey) bool { return is(k.Parent, table) && acts(k.OnUpdate) })
-	}
+	aside := s.aside(out)
 	for _, t := range triggers {
-		if touched(t.On) && (t.SQL == nil || !harmlessTrigger(*t.SQL, aside)) {
+		if out.touched(t.On) && (t.SQL == nil || !harmlessTrigger(*t.SQL, aside)) {
 			out.Blocked = "The membership database runs the trigger “" + t.Name + "” on “" + t.On + "” by itself, and the dashboard can't be sure that Undo could reverse what it does. Whoever runs the membership site has to look at it first: one that only checks a new record, or only counts up in a table of its own, is fine."
 			return out, nil
 		}
 	}
 	return out, nil
+}
+
+// touched: Remove deletes rows of this table, and Undo writes them. A merge changes some.
+func (s Structure) touched(table string) bool {
+	return strings.EqualFold(table, people) || strings.EqualFold(table, submissions) ||
+		slices.ContainsFunc(s.Linked, func(t LinkedTable) bool { return strings.EqualFold(t.Table, table) })
+}
+
+// aside says of a table that an UPDATE of it changes nothing else and no member's rows.
+func (s schema) aside(of Structure) func(table string) bool {
+	is := strings.EqualFold
+	return func(table string) bool {
+		// Only an ordinary table: a virtual one runs code of its own.
+		ordinary := slices.ContainsFunc(s.tables, func(o schemaObject) bool {
+			return is(o.Name, table) && o.SQL != nil && ordinaryTable.MatchString(*o.SQL)
+		})
+		return ordinary && !of.touched(table) &&
+			!slices.ContainsFunc(s.triggers, func(t schemaObject) bool { return is(t.On, table) }) &&
+			!slices.ContainsFunc(s.keys, func(k foreignKey) bool { return is(k.Parent, table) && acts(k.OnUpdate) })
+	}
 }
 
 // The start of a trigger as sqlite_master stores it: one name, an optional BEFORE or AFTER, and
@@ -199,7 +210,7 @@ var (
 // harmlessTrigger: what it does when Remove, Undo and Delete send their DELETE and INSERT needs no
 // undoing and keeps nothing of the member. One on UPDATE never runs for those. One on INSERT may
 // only check: if it refuses an Undo the copy stays, and a row it skips is noticed. One on INSERT or
-// DELETE may also only count, in tables that are aside. Anything else, or text that can't be read
+// DELETE may also only count, in tables that are aside. MergeStructure looks at those on UPDATE. Anything else, or text that can't be read
 // for certain, isn't harmless.
 func harmlessTrigger(sql string, aside func(table string) bool) bool {
 	m := triggerHead.FindStringSubmatch(sql)
@@ -279,6 +290,13 @@ func countsOnly(text string) (targets []string, ok bool) {
 			}
 			if !slices.ContainsFunc(signs, word) {
 				return true
+			}
+		}
+	}
+	if word("OF") { // the columns of an UPDATE
+		for more := true; more; more = word(",") {
+			if _, ok := name(); !ok {
+				return nil, false
 			}
 		}
 	}

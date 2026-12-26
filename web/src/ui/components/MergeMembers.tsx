@@ -292,7 +292,11 @@ function Review({ p }: { p: MemberMergePreview }) {
         {p.result.has_been_cseed_officer !== p.kept.has_been_cseed_officer && <p class="small">They count as a former officer, as on the extra record.</p>}
       </section>
       {emails.length > 0 && list('merge-emails', 'Emails', emails)}
-      {list('merge-moves', 'What moves to this member', moves.length ? moves : ['Nothing: the extra record has no events, forms or links.'])}
+      {list('merge-moves', 'What moves to this member', moves.length ? moves : [p.moves.formsDeleted ? 'Nothing: the extra record has no events or links.' : 'Nothing: the extra record has no events, forms or links.'])}
+      {p.moves.formsDeleted > 0 && list('merge-form', 'The sign-up form', [
+        'Both records have a sign-up form, and a member can have only one. The form of the record that stays is kept.',
+        'The extra record’s form is deleted from the member database. Undoing the merge puts it back. After 30 days it is gone for good.',
+      ])}
       {list('merge-same-as-now', 'What stays as it is', [
         ...p.accounts.map((a) => `The officer account of ${a.name} (${a.email}) stays on, with the same login and access.`),
         ...(p.invites ?? []).map((i) => `The open invite for ${i.name} (${i.email}) stays open.`),

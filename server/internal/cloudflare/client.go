@@ -38,6 +38,12 @@ type RejectedError struct {
 func (e *RejectedError) Error() string { return ErrRejected.Error() + ": " + e.what }
 func (e *RejectedError) Unwrap() error { return ErrRejected }
 
+// ByCheck: D1 ran a statement and a rule or a trigger of the database itself stopped it.
+func ByCheck(err error) bool {
+	e, ok := errors.AsType[*RejectedError](err)
+	return ok && strings.Contains(e.Detail, "SQLITE_CONSTRAINT")
+}
+
 // apiErrors is the errors list of a Cloudflare API answer.
 type apiErrors []struct {
 	Message string `json:"message"`

@@ -39,15 +39,32 @@ type mergePreviewDTO struct {
 	Fingerprint  string   `json:"fingerprint"`
 }
 
-// mergeMovesDTO counts what moves. Guests are visits of guests with an email of theirs.
+// mergeMovesDTO counts what moves. Guests are visits of guests with an email of theirs. FormsDeleted
+// are the forms that a merge deletes, because a member can have only one.
 type mergeMovesDTO struct {
 	Forms        int `json:"forms"`
-	Events       int `json:"events"`
-	EventsJoined int `json:"eventsJoined"`
-	Guests       int `json:"guests"`
-	Builders     int `json:"builders"`
-	OfficerLinks int `json:"officerLinks"`
-	Questions    int `json:"questions"`
+	FormsDeleted int `json:"formsDeleted"`
+	// Linked are the rows in other tables of the membership database.
+	Linked       []mergeLinkedDTO `json:"linked"`
+	Events       int              `json:"events"`
+	EventsJoined int              `json:"eventsJoined"`
+	Guests       int              `json:"guests"`
+	Builders     int              `json:"builders"`
+	OfficerLinks int              `json:"officerLinks"`
+	Questions    int              `json:"questions"`
+}
+
+type mergeLinkedDTO struct {
+	Table string `json:"table"`
+	Rows  int    `json:"rows"`
+}
+
+func mergeLinked(rows []cloudflare.LinkedRows) []mergeLinkedDTO {
+	out := []mergeLinkedDTO{}
+	for _, l := range rows {
+		out = append(out, mergeLinkedDTO{l.Table, len(l.Rows)})
+	}
+	return out
 }
 
 type mergeAccountDTO struct {
@@ -192,7 +209,8 @@ func mergeChanged(was, is cloudflare.Person) ([]string, error) {
 
 // mergeMoves counts what goes from the extra member to the kept one.
 func mergeMoves(plan cloudflare.MergePlan, local store.MergeLocal) (out mergeMovesDTO, err error) {
-	out.Forms = len(plan.First().ExtraOwns)
+	out.FormsDeleted, out.Linked = len(plan.Last().Gone), mergeLinked(plan.Rows)
+	out.Forms = len(plan.First().ExtraOwns) - out.FormsDeleted
 	type row struct {
 		Member   *string `json:"member"`
 		MemberID *string `json:"memberId"`
@@ -389,7 +407,7 @@ func (c *Ctx) memberMergeUndoPreview() error {
 	}
 	b := now.Back
 	out := mergeUndoPreviewDTO{Kept: now.Kept, Extra: now.Extra, UndoUntil: isoMs(u.merge.UndoUntil), Addresses: b.Addresses, Stays: []mergeStayDTO{}, Needs: c.mergeNeeds(u.accounts),
-		Back: mergeMovesDTO{Forms: b.Forms, Events: b.Events, EventsJoined: b.EventsJoined, Guests: b.GuestVisits, Builders: b.Builders, OfficerLinks: b.OfficerLinks, Questions: b.Questions}}
+		Back: mergeMovesDTO{Forms: b.Forms, Linked: mergeLinked(now.Rows), Events: b.Events, EventsJoined: b.EventsJoined, Guests: b.GuestVisits, Builders: b.Builders, OfficerLinks: b.OfficerLinks, Questions: b.Questions}}
 	out.Kept.Demographics, out.Extra.Demographics = nil, nil
 	if out.Fingerprint, err = u.fingerprint(now, u.accounts); err != nil {
 		return err

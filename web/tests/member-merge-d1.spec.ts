@@ -691,3 +691,68 @@ test('emails of somebody else, a guest’s visit, and visits that an undo can’
   const visits = async (id: string) => (await (await page.request.get(`/api/people/${id}`)).json()).events.map((e: { name: string }) => e.name).sort();
   expect([await visits(older), await visits(newer)]).toEqual([[second], [first]]);
 });
+
+test.describe('on the membership site’s own tables', () => {
+  test.beforeEach(async () => {
+    await d1.close();
+    d1 = await (await import('./fake-d1')).fakeD1(port, { site: true });
+  });
+
+  /** Wren signed up twice, with two school addresses, so there are two forms. */
+  async function wren(page: Page, info: TestInfo) {
+    const s = stampOf(info).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const [older, newer] = [`wren-old-${s}`, `wren-new-${s}`];
+    d1.signUp(older, '2025-10-03T10:00:00.000Z', { first_name: 'Rowan', last_name: 'Sampleton', uw_email: `wren-${s}@uw.edu`, major: 'Informatics', campus: 'Seattle' });
+    d1.signUp(newer, '2026-09-20T10:00:00.000Z', { first_name: 'Rowan', last_name: 'Sampleton', uw_email: `sampleton-${s}@uw.edu`, cs_email: `sampleton-${s}@cs.washington.edu`, major: 'Design', campus: 'Seattle' });
+    d1.exec(`INSERT INTO Graduation_email_submissions(submission_id, person_id, personal_email) VALUES('g-${s}', '${newer}', 'r-${s}@example.com')`);
+    await sync(page);
+    return { s, older, newer };
+  }
+
+  test('two sign-up forms: one stays, and the review says so', async ({ page }, info) => {
+    await devLoginOwner(page);
+    const { s, older, newer } = await wren(page, info);
+    const before = d1.all(older, newer);
+    expect(before).toHaveLength(8);
+    await compare(page);
+    const seen = answerTo(page, /\/merge\/preview$/, 'POST');
+    const review = await reviewIt(page);
+    fits(MemberMergePreview, await (await seen).json());
+    const form = review.getByRole('region', { name: 'The sign-up form' });
+    await expect(form).toContainText('The form of the record that stays is kept.');
+    await expect(form).toContainText('The extra record’s form is deleted from the member database. Undoing the merge puts it back. After 30 days it is gone for good.');
+    await expect(review).toContainText('3 rows in other tables of the member database: Graduation_email_submissions (1), Member_identities (2).');
+    for (const theme of THEMES) {
+      await inTheme(page, theme);
+      await shot(review.locator('.dialog-inner'), info, `site-review-${theme}`);
+      await form.scrollIntoViewIfNeeded();
+      await shot(form, info, `site-form-${theme}`);
+    }
+    expect(await overflow(page)).toEqual([]);
+    await review.getByRole('button', { name: 'Merge members' }).click();
+    await expect(toast(page)).toContainText('are one member now. 3 rows in other tables of the member database moved here.');
+    expect(d1.all(newer)).toEqual([]);
+    expect(d1.all(older)).toHaveLength(6);
+    // Neither address makes a second member.
+    for (const email of [`wren-${s}@uw.edu`, `sampleton-${s}@uw.edu`]) d1.signUp(`again-${s}`, '2026-12-01T10:00:00.000Z', { first_name: 'Rowan', last_name: 'Sampleton', uw_email: email });
+    expect(d1.all(`again-${s}`)).toEqual([]);
+
+    await toast(page).getByRole('button', { name: 'Undo' }).click();
+    const undo = dialogOf(page, 'Undo this merge?');
+    await expect(undo).toContainText('Back to the other record: 1 sign-up form and 3 rows in other tables of the member database.');
+    await undo.getByRole('button', { name: 'Undo the merge' }).click();
+    await expect(toast(page)).toContainText('are separate again');
+    expect(d1.all(older, newer)).toEqual(before);
+  });
+
+  test('a trigger in the way is named', async ({ page }, info) => {
+    await devLoginOwner(page);
+    const { older, newer } = await wren(page, info);
+    d1.exec('CREATE TABLE Copies(name TEXT); CREATE TRIGGER copy_names AFTER UPDATE ON People BEGIN INSERT INTO Copies VALUES(NEW.first_name); END;');
+    const before = d1.all(older, newer);
+    const dialog = await compare(page);
+    await dialog.getByRole('button', { name: 'Review the merge' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('runs the trigger “copy_names” when a row in “People” is changed');
+    expect(d1.all(older, newer)).toEqual(before);
+  });
+});
