@@ -190,7 +190,7 @@ func (q *Queries) checkOwners(ctx context.Context, both string, was mergeOwned, 
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(others, func(h EmailHolder) bool { return !(made && h.Removed) && slices.Contains(gained, emailKey(h.Email)) }) {
+		if slices.ContainsFunc(others, func(h EmailHolder) bool { return (!made || !h.Removed) && slices.Contains(gained, emailKey(h.Email)) }) {
 			return ErrMergeAffects
 		}
 	}
