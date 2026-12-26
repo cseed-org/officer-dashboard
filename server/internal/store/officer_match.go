@@ -103,11 +103,9 @@ func (q *Queries) MembersWithEmails(ctx context.Context, emails []string) (map[s
 	if err != nil {
 		return nil, err
 	}
-	const space = "char(9,10,13,32)"
-	return q.textSet(ctx, `SELECT person_id FROM members_mirror m WHERE EXISTS (SELECT 1 FROM json_each(?) WHERE value IN (
-		lower(trim(m.uw_email, `+space+`)),
-		lower(trim(json_extract(m.record_json, '$.cs_email'), `+space+`)),
-		lower(trim(json_extract(m.record_json, '$.personal_email'), `+space+`))))`, string(raw))
+	// The list is read once per field, not once per member.
+	const listed = ` IN (SELECT value FROM json_each(?1))`
+	return q.textSet(ctx, `SELECT person_id FROM members_mirror WHERE `+memberUWKey+listed+` OR `+memberCSKey+listed+` OR `+memberPersonalKey+listed, string(raw))
 }
 
 // RemovedClaims maps addresses to the people who are no members now and had them confirmed.

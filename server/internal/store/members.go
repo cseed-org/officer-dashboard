@@ -314,5 +314,42 @@ func (q *Queries) MemberSignupCounts(ctx context.Context, at time.Time) (map[str
 // person ID, as the member_email view writes it, so officers can be matched to an existing member
 // row without copying any member data.
 func (q *Queries) MemberIDsByEmail(ctx context.Context) (map[string]string, error) {
-	return q.textPairs(ctx, `SELECT email, person_id FROM member_email WHERE via = 'email'`)
+	fields := pack("person_id")
+	for _, key := range []string{memberUWKey, memberCSKey, memberPersonalKey} {
+		fields += `||` + pack(`coalesce(`+key+`,'')`)
+	}
+	n, rows, err := q.packed(ctx, `SELECT count(*), group_concat(`+fields+`,'') FROM members_mirror`)
+	if err != nil {
+		return nil, err
+	}
+	// The strongest field that has an address says whose it is, unless two members have it there.
+	type claim struct {
+		id    string
+		field int
+		twice bool
+	}
+	claims := make(map[string]claim, 2*n)
+	for range n {
+		id := rows.next()
+		for field := range 3 {
+			email := rows.next()
+			if email == "" {
+				continue
+			}
+			switch c, ok := claims[email]; {
+			case !ok || field < c.field:
+				claims[email] = claim{id, field, false}
+			case field == c.field && !c.twice:
+				c.twice = true
+				claims[email] = c
+			}
+		}
+	}
+	out := make(map[string]string, len(claims))
+	for email, c := range claims {
+		if !c.twice {
+			out[email] = c.id
+		}
+	}
+	return out, nil
 }
