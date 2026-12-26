@@ -258,6 +258,54 @@ test('a search opens the groups it finds something in and leaves what is remembe
   expect(await saved()).toBe(before);
 });
 
+test('with both groups open, one folded during a search leaves what is remembered', async ({ page }) => {
+  await open(page);
+  // The answer to a search made before is still there: the list stays on the page when it starts again,
+  // and with both groups open before and after, nothing about them tells the list that it did.
+  await search(page, 'demo');
+  await expect(fold(page, 'Completed')).toHaveText(/Completed · 1/);
+  await search(page, '');
+  await expect(fold(page, 'Completed')).toHaveText(/Completed · 4/);
+  await fold(page, 'Completed').click();
+  await fold(page, 'Cancelled').click();
+  const remembered = () => page.evaluate(() => localStorage.getItem('cseed-events-open'));
+  const before = await remembered();
+  expect(before).toContain('completed');
+  expect(before).toContain('cancelled');
+  await search(page, 'demo');
+  await expect(fold(page, 'Completed')).toHaveText(/Completed · 1/);
+  await fold(page, 'Completed').click();
+  await expect(fold(page, 'Completed')).toHaveAttribute('aria-expanded', 'false');
+  expect(await remembered()).toBe(before);
+  await search(page, '');
+  await expect(fold(page, 'Cancelled')).toHaveAttribute('aria-expanded', 'true');
+  await expect(fold(page, 'Completed')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('typing in the search changes no row before it runs, and the groups still fold meanwhile', async ({ page }) => {
+  // The clock stands still between the steps, so the search waits to run.
+  await open(page, { running: true });
+  await fold(page, 'Completed').click();
+  await expect(row(page, 'investors')).toBeVisible();
+  await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
+  const rows = () => page.locator('#view-list').evaluate((list) => list.innerHTML);
+  const before = await rows();
+  await search(page, 'd');
+  await search(page, 'demo');
+  await expect(page.getByLabel('Search events', { exact: true })).toHaveValue('demo');
+  expect(await rows()).toBe(before);
+  await fold(page, 'Completed').click();
+  await expect(fold(page, 'Completed')).toHaveAttribute('aria-expanded', 'false');
+  await page.clock.runFor(300);
+  await expect(timeline(page).locator('li')).toHaveCount(1);
+  await expect(row(page, 'spring')).toBeVisible();
+  // What was folded while typing is what is remembered.
+  await search(page, '');
+  await page.clock.runFor(300);
+  await expect(row(page, 'fireside')).toBeVisible();
+  await expect(fold(page, 'Completed')).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('Import Luma data has the event chosen, and then says where the event went', async ({ page }) => {
   const errors = pageErrors(page);
   await open(page);
