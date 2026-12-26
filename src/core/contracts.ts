@@ -1788,10 +1788,10 @@ export const SignInAttention = z.object({
 export type SignInAttention = z.infer<typeof SignInAttention>;
 /**
  * A line under Former officers: one person. `former`: someone made them a former officer.
- * `account_off`: their account is only off. `marked`: a member whose record has the mark, with no account.
+ * `account_off`: their account is only off. `marked`: a member whose record has the mark, with no account known to be theirs.
  * `accounts` are all their accounts, the one that gives the reason first; `memberId` is the member they are.
  */
-export const FormerPerson = z.object({ accounts: z.array(Id), memberId: MemberId.nullable(), name: z.string(), email: z.string().nullable(), reason: z.enum(['former', 'account_off', 'marked']) });
+export const FormerPerson = z.object({ accounts: z.array(Id), memberId: MemberId.nullable(), name: z.string(), preferredName: z.string().nullable(), email: z.string().nullable(), reason: z.enum(['former', 'account_off', 'marked']) });
 export type FormerPerson = z.infer<typeof FormerPerson>;
 /** signInAttention is present only for people with Approve sign-in changes, and formerPeople for people with Edit officers; both in the browser (never an agent). */
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), formerPeople: z.array(FormerPerson).optional(), signInAttention: z.array(SignInAttention).optional() });

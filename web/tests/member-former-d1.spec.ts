@@ -30,6 +30,8 @@ test('a member is marked as a former officer, listed, and unmarked', async ({ pa
   await drawer(page).getByRole('tab', { name: 'Manage' }).click();
   // What is typed above stays while the mark changes.
   await drawer(page).getByLabel('Major', { exact: true }).fill('Botany');
+  // Changed on the site since the sync: it comes in with the mark, and isn't taken for something typed.
+  d1.save(id, { grad_year: '2031' });
   const mark = drawer(page).locator('[data-former-mark]');
 
   // Cloudflare refuses: nothing changes, and the question says why.
@@ -41,9 +43,18 @@ test('a member is marked as a former officer, listed, and unmarked', async ({ pa
   d1.state.refuse = '';
   const said = await answer(page);
   expect(said).toContain('They get no account and no access.');
+  expect(said).toContain('Every officer sees it in Members.');
+  await expect(mark.getByRole('status')).toHaveText('Marked as a former officer.');
   await expect(mark).toHaveAttribute('data-former-mark', 'on');
   await expect(drawer(page).getByText('Former officer', { exact: true }).first()).toBeVisible();
   await expect(drawer(page).getByLabel('Major', { exact: true })).toHaveValue('Botany');
+  await expect(drawer(page).getByLabel('Graduation year', { exact: true })).toHaveValue('2031');
+  await drawer(page).locator('.members-audit [contenteditable="true"]').fill('They asked');
+  await drawer(page).getByRole('button', { name: 'Review changes' }).click();
+  const review = page.locator('dialog[open]').filter({ hasText: 'Confirm D1 update' }).last();
+  await expect(review.locator('tbody tr')).toHaveCount(1);
+  await expect(review.locator('tbody')).toContainText('Botany');
+  await review.getByRole('button', { name: 'Back to edit' }).click();
   expect(await overflow(page)).toEqual([]);
 
   // Their line says why it is there, and opens the member.
@@ -52,7 +63,7 @@ test('a member is marked as a former officer, listed, and unmarked', async ({ pa
   await settle(page);
   await page.locator('[data-officer-search]').fill(stamp);
   const line = page.locator(`[data-section="ex-officers"] [data-person-row="${id}"]`);
-  await expect(line).toContainText('Marked, no account');
+  await expect(line).toContainText('Marked as former officer');
   expect(await overflow(page)).toEqual([]);
   await line.getByRole('button', { name: /^Fern/ }).click();
   await expect(page).toHaveURL(new RegExp(`/members\\?person=${id}`));

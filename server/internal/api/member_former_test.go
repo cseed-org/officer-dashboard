@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/auth"
 )
@@ -197,5 +199,71 @@ func TestFormerPeopleAreForEditOfficers(t *testing.T) {
 		if r := e.mustOK(e.get("/api/officers", who)); strings.Contains(string(r.Raw), "formerPeople") || strings.Contains(string(r.Raw), "O'Member") {
 			t.Errorf("%s gets the list", name)
 		}
+	}
+}
+
+// An account whose addresses, or an address and the link, name two members is nobody's in the
+// directory. While it is on, neither of the two is a former officer.
+func TestMarkMemberFormerWithAnAccountOfTwoMembers(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]matchCase{
+		"two emails, two members": {one: [3]string{matchSchool}, two: [3]string{"", "", matchHome}, accounts: []matchAccount{{school: matchSchool, personal: matchHome}}},
+		"an email and the link":   {one: [3]string{matchSchool}, two: [3]string{"second@uw.example"}, accounts: []matchAccount{{school: matchSchool}}, link: "m-2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, who := matchEnv(t, c)
+			for _, id := range []string{"m-1", "m-2"} {
+				wantRefusal(t, id, e.do("PUT", "/api/members/"+id+"/former-officer", nil, who), 409, "current officer")
+			}
+			// Marked in D1 already, as the last sync found it.
+			e.exec(`UPDATE members_mirror SET has_been_officer=1 WHERE person_id IN ('m-1','m-2')`)
+			if got := e.formerLines(who); got != "" {
+				t.Errorf("a current officer is listed: %s", got)
+			}
+			e.exec(`UPDATE users SET active=0 WHERE id='u-1'`)
+			if got := e.formerLines(who); got != "account_off Officer 1 [u-1]; marked First Sample [] m-1; marked Second Sample [] m-2" {
+				t.Errorf("off: %s", got)
+			}
+		})
+	}
+}
+
+// D1 saves the mark and its answer never comes: the read-back has time of its own.
+func TestWriteFormerMarkReadsBackAfterAHang(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	p := proxyD1(t, e, d1)
+	p.on(func(_ http.ResponseWriter, body string, _ func()) bool {
+		if !strings.Contains(body, "UPDATE People") {
+			return false
+		}
+		d1.later(body)
+		time.Sleep(600 * time.Millisecond)
+		return true
+	})
+	seen, err := e.db.Read().Member(context.Background(), "m-plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	after, err := writeFormerMark(ctx, e.srv.cfg.Cloudflare.Client, seen, 1)
+	if err != nil || after == nil || after.HasBeenOfficer != 1 {
+		t.Errorf("after a write that hung: %v, %v", after, err)
+	}
+}
+
+func TestFormerPeopleHaveAnAddressAndPreferredName(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	d1 := withD1(t, e)
+	d1.exec(`UPDATE People SET uw_email=NULL,personal_email='plain@home.example',preferred_name='Plainy' WHERE person_id='m-plain'`)
+	syncMembers(t, e)
+	e.mustOK(e.do("PUT", plainMark, nil, e.owner()))
+	r := e.mustOK(e.get("/api/officers", e.owner()))
+	if r.str("formerPeople", 0, "email") != "plain@home.example" || r.str("formerPeople", 0, "preferredName") != "Plainy" {
+		t.Errorf("%v", r.at("formerPeople"))
 	}
 }

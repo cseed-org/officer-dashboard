@@ -21,7 +21,7 @@ export function FormerMark({ member: m, connected, current, onChanged, onStale }
       title: marked ? `Remove the former officer mark from ${name}?` : `Mark ${name} as a former officer?`,
       body: marked
         ? 'This doesn’t bring back an officer account or any access. If they have an account that is off, they stay under Former officers because of it.\n\nIt is saved on their record in Cloudflare.'
-        : 'They are listed under Former officers on the Officers page. They get no account and no access.\n\nIt is saved on their record in Cloudflare.',
+        : 'They are listed under Former officers on the Officers page. They get no account and no access. Every officer sees it in Members.\n\nIt is saved on their record in Cloudflare.',
       confirm: marked ? 'Remove the mark' : 'Mark as former officer',
       run: async () => {
         try {
@@ -36,7 +36,7 @@ export function FormerMark({ member: m, connected, current, onChanged, onStale }
   return (
     <section class="stack stack--tight" data-former-mark={marked ? 'on' : 'off'}>
       <h3>Former officer</h3>
-      <p class="small">
+      <p class="small" role="status">
         {current ? 'They have an officer account that is on, so they are a current officer.' : marked ? 'Marked as a former officer.' : 'Not marked as a former officer.'}
       </p>
       {!current && (

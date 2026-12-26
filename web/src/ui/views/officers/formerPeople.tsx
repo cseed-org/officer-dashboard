@@ -10,7 +10,7 @@ export interface DirectoryRow {
   former?: FormerPerson;
 }
 
-const REASON: Record<FormerPerson['reason'], string> = { former: 'Former officer', account_off: 'Account off', marked: 'Marked, no account' };
+const REASON: Record<FormerPerson['reason'], string> = { former: 'Former officer', account_off: 'Account off', marked: 'Marked as former officer' };
 /** Why somebody is under Former officers, and how many accounts the line stands for. */
 const why = (p: FormerPerson) => [REASON[p.reason], p.accounts.length > 1 && `${p.accounts.length} accounts`].filter(Boolean).join(' · ');
 
@@ -21,7 +21,7 @@ export function formerRows(people: FormerPerson[], officers: Officer[], shown: (
   const byId = new Map(officers.map((o) => [o.id, o]));
   return people.flatMap((p) => {
     const accounts = p.accounts.flatMap((id) => byId.get(id) ?? []);
-    const found = accounts.length ? accounts.some(shown) : !team && [p.name, p.email ?? ''].some((v) => v.toLowerCase().includes(needle));
+    const found = accounts.length ? accounts.some(shown) : !team && [p.name, p.preferredName ?? '', p.email ?? ''].some((v) => v.toLowerCase().includes(needle));
     return found ? [{ id: accounts[0]?.id ?? p.memberId!, name: p.name, officer: accounts[0], former: p }] : [];
   });
 }
@@ -36,8 +36,7 @@ export function directoryColumns(columns: Column<Officer>[], open: (row: Directo
       if (p && c.key === 'name') {
         return (
           <span class="tidy-person-name" data-former-reason={p.reason}>
-            <PersonCell id={row.id} name={p.name} avatarUrl={o?.avatarUrl} sub={[why(p), o?.title].filter(Boolean).join(' · ')} onOpen={() => open(row)} />
-            <span class="muted small">{why(p)}</span>
+            <PersonCell id={row.id} name={p.name} avatarUrl={o?.avatarUrl} sub={<>{why(p)}{o?.title && <span class="former-title"> · {o.title}</span>}</>} onOpen={() => open(row)} />
           </span>
         );
       }

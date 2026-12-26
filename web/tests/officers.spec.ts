@@ -174,7 +174,7 @@ test('The Officers page shows Officers, Club Support Contacts and Ex-Officers', 
       const body = await res.json();
       const victim = body.officers.find((o: { name: string }) => o.name === 'Priya Shah');
       victim.active = false;
-      body.formerPeople.push({ accounts: [victim.id], memberId: null, name: victim.name, email: null, reason: 'account_off' });
+      body.formerPeople.push({ accounts: [victim.id], memberId: null, name: victim.name, preferredName: null, email: null, reason: 'account_off' });
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/officers');

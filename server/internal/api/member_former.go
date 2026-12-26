@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,7 +46,9 @@ func (c *Ctx) memberFormerChange(want int) error {
 	if err != nil {
 		return err
 	}
-	after, remoteErr := writeFormerMark(ctx, d1, before, want)
+	d1ctx, cancelD1 := freshContext(ctx, memberD1Timeout)
+	defer cancelD1()
+	after, remoteErr := writeFormerMark(d1ctx, d1, before, want)
 	action, answer := "member.former_marked", error(nil)
 	if want == 0 {
 		action = "member.former_cleared"
@@ -99,11 +102,19 @@ func (c *Ctx) markableMember(ctx context.Context, q *store.Queries, id string, w
 	if err := c.mergeSettledIn(q, id); err != nil {
 		return t.person, err
 	}
-	accounts, err := c.memberOfficerAccounts(ctx, q, id, false)
+	users, err := q.Users(ctx)
 	if err != nil {
 		return t.person, err
 	}
-	if len(activeOfficers(accounts)) > 0 {
+	matches, err := c.officerMatches(ctx, q, users)
+	if err != nil {
+		return t.person, err
+	}
+	current, err := c.currentOfficerMembers(ctx, q, users, matches)
+	if err != nil {
+		return t.person, err
+	}
+	if current[id] {
 		return t.person, conflict("Their officer account is on, so they are a current officer.")
 	}
 	if t.person.HasBeenOfficer == want {
@@ -112,12 +123,52 @@ func (c *Ctx) markableMember(ctx context.Context, q *store.Queries, id string, w
 	return t.person, nil
 }
 
+// currentOfficerMembers are the members with an officer account that is on. An account that names
+// several members, by its addresses or its link, is no member's in the directory. Here it counts for
+// each of them: whoever it is, they are an officer now.
+func (c *Ctx) currentOfficerMembers(ctx context.Context, q *store.Queries, users []store.User, matches map[string]store.OfficerMatch) (map[string]bool, error) {
+	out, unclear, emails := map[string]bool{}, []store.User{}, []string{}
+	for _, u := range users {
+		switch m := matches[u.ID]; {
+		case !u.Active:
+		case m.Conflict:
+			unclear = append(unclear, u)
+			emails = append(emails, store.OfficerEmails(u)...)
+		case m.MemberID != "":
+			out[m.MemberID] = true
+		}
+	}
+	if len(unclear) == 0 {
+		return out, nil
+	}
+	onRecord, err := c.cachedMemberEmails(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	confirmed, err := q.ConfirmedMembers(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+	links, err := q.LinkClaims(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member := store.MemberOf(onRecord, confirmed)
+	for _, u := range unclear {
+		for _, e := range store.OfficerEmails(u) {
+			out[member(e)] = true
+		}
+		out[links[u.ID].MemberID] = true
+	}
+	delete(out, "") // an address or a link of nobody
+	return out, nil
+}
+
 // writeFormerMark changes the mark of the registration that was seen, if it is still what was seen,
 // and returns what D1 has of that registration afterwards: nil when it has none. An error means that
-// D1 refused (ErrRejected), or that nobody knows yet.
+// D1 refused (ErrRejected), or that nobody knows yet. ctx is the write's: the reading has time of its
+// own, as the write may have used all of it.
 func writeFormerMark(ctx context.Context, d1 *cloudflare.Client, seen cloudflare.Person, want int) (*cloudflare.Person, error) {
-	ctx, cancel := freshContext(ctx, memberD1Timeout)
-	defer cancel()
 	// Written out, because D1 takes parameters as text.
 	set, was := "1", "0"
 	if want == 0 {
@@ -127,6 +178,8 @@ func writeFormerMark(ctx context.Context, d1 *cloudflare.Client, seen cloudflare
 	if errors.Is(wrote, cloudflare.ErrRejected) {
 		return nil, wrote
 	}
+	ctx, cancel := freshContext(ctx, memberReadBackTimeout)
+	defer cancel()
 	res, err := d1.Query(ctx, "SELECT * FROM People WHERE person_id=? AND join_date=?", seen.ID, seen.JoinDate)
 	if err != nil {
 		// Only the reading was refused: the write may be there.
@@ -146,14 +199,17 @@ func writeFormerMark(ctx context.Context, d1 *cloudflare.Client, seen cloudflare
 }
 
 // FormerPersonDTO is a line under Former officers. Reason: "former" was made a former officer,
-// "account_off" has an account that is only off, "marked" has no account.
+// "account_off" has an account that is only off, "marked" is a marked member with no account known
+// to be theirs.
 type FormerPersonDTO struct {
 	// Accounts are their officer accounts, the one that says the most first.
 	Accounts []string `json:"accounts"`
 	MemberID *string  `json:"memberId"`
 	Name     string   `json:"name"`
-	Email    *string  `json:"email"`
-	Reason   string   `json:"reason"`
+	// PreferredName is a marked member's, for the search.
+	PreferredName *string `json:"preferredName"`
+	Email         *string `json:"email"`
+	Reason        string  `json:"reason"`
 }
 
 // formerPeople are the accounts that are off and the marked members, one line for each person by the
@@ -167,13 +223,11 @@ func (c *Ctx) formerPeople(ctx context.Context, q *store.Queries, users []store.
 	if err != nil {
 		return nil, err
 	}
-	out := []FormerPersonDTO{}
-	current, line := map[string]bool{}, map[string]int{}
-	for _, u := range users {
-		if m := matches[u.ID].MemberID; u.Active && m != "" {
-			current[m] = true
-		}
+	current, err := c.currentOfficerMembers(ctx, q, users, matches)
+	if err != nil {
+		return nil, err
 	}
+	out, line := []FormerPersonDTO{}, map[string]int{}
 	add := func(u store.User, reason string) {
 		m := matches[u.ID].MemberID
 		if m == "" {
@@ -200,7 +254,7 @@ func (c *Ctx) formerPeople(ctx context.Context, q *store.Queries, users []store.
 	}
 	for _, p := range marked {
 		if _, listed := line[p.ID]; !listed && !current[p.ID] {
-			out = append(out, FormerPersonDTO{Accounts: []string{}, MemberID: &p.ID, Name: p.FirstName + " " + p.LastName, Email: p.UWEmail, Reason: "marked"})
+			out = append(out, FormerPersonDTO{Accounts: []string{}, MemberID: &p.ID, Name: p.FirstName + " " + p.LastName, PreferredName: p.PreferredName, Email: cmp.Or(p.UWEmail, p.CSEmail, p.PersonalEmail), Reason: "marked"})
 		}
 	}
 	return out, nil

@@ -1,6 +1,6 @@
 import { can } from "../../../lib/session";
 import { fmtDate } from "../../../lib/format";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { PersonDrawer, PersonFacts, PersonSection, type usePersonParam } from "../../components/PersonDrawer";
 import { PeopleChip } from "../../components/PeopleTable";
 import { api, type ResponseOf } from "../../../lib/api/client";
@@ -19,6 +19,8 @@ export function useMemberRecord(detailId: string | null, data: MembersData | nul
     [detailError, setDetailError] = useState<unknown>(null),
     [detailTry, setDetailTry] = useState(0);
   const member = detail?.member ?? null;
+  const shown = useRef(detail);
+  shown.current = detail;
   const [edit, setEdit] = useState<MemberEdit | null>(null),
     [saving, setSaving] = useState(false);
   const unsaved = !!member && !!edit && (changedFields(edit.draft, member).length > 0 || !!edit.note.trim());
@@ -42,7 +44,14 @@ export function useMemberRecord(detailId: string | null, data: MembersData | nul
     return () => controller.abort();
   }, [detailId, !!data, officerId, detailTry]);
   const retry = () => setDetailTry((t) => t + 1);
-  return { detail, setDetail, detailError, retry, member, edit, setEdit, unsaved, saving, setSaving };
+  /** Shows a newer record of the open member. What is typed stays, on top of it. */
+  const renew = (now: Pick<ResponseOf<"memberDetail">, "member"> & Partial<ResponseOf<"memberDetail">>) => {
+    const old = shown.current;
+    if (old?.member.person_id !== now.member.person_id) return;
+    setEdit((e) => e && { ...e, draft: { ...now.member, ...Object.fromEntries(changedFields(e.draft, old.member).map(([key]) => [key, e.draft[key]])) } });
+    setDetail({ ...old, ...now });
+  };
+  return { detail, setDetail, renew, detailError, retry, member, edit, setEdit, unsaved, saving, setSaving };
 }
 export type MemberRecord = ReturnType<typeof useMemberRecord>;
 
@@ -56,7 +65,7 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
   managing: string | null;
   onSaved: (message: string) => void;
 }) {
-  const { detail, setDetail, detailError, retry, member, edit, setEdit, unsaved, saving, setSaving } = record;
+  const { detail, setDetail, renew, detailError, retry, member, edit, setEdit, unsaved, saving, setSaving } = record;
   const detailId = person.personId;
   const canEditMembers = can(me, 'edit_officers');
   const officersOfOpen = (member && officersByMember(data).get(member.person_id)) || [];
@@ -175,14 +184,14 @@ export function MemberDrawer({ me, person, record, list: { data, error, reload }
                           connected={data?.connected ?? false}
                           current={officersOfOpen.length > 0}
                           onChanged={(p, message) => {
-                            setDetail((d) => d && { ...d, member: p });
+                            renew({ member: p });
                             reload();
                             onSaved(message);
                           }}
                           onStale={() => {
                             reload();
                             // Read again under what is typed above, which retry would drop.
-                            void api("memberDetail", { params: { id: member.person_id } }).then((now) => setDetail((d) => (d?.member.person_id === member.person_id ? now : d)), () => {});
+                            void api("memberDetail", { params: { id: member.person_id } }).then(renew, () => {});
                           }}
                         />
                         </div>

@@ -486,7 +486,7 @@ test('a former officer’s sign-in column says access ended, not a warning chip'
     const json = await response.json();
     const o = json.officers.find((p: { id: string }) => p.id === 'user-marcus');
     if (o.access) Object.assign(o, { active: false, accessEmail: 'marcus@example.org', access: { email: 'marcus@example.org', state: 'none' } });
-    json.formerPeople?.push({ accounts: [o.id], memberId: null, name: o.name, email: null, reason: 'account_off' });
+    json.formerPeople?.push({ accounts: [o.id], memberId: null, name: o.name, preferredName: null, email: null, reason: 'account_off' });
     await r.fulfill({ response, json });
   });
   await devLogin(page, 'coordinator');
