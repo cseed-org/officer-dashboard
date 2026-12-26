@@ -185,6 +185,11 @@ func TestMergeHoldsAnswersAboutBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := l.owner()
+	// A question about somebody else, with an address on a record of the two: "It's them" would confirm it.
+	l.exec(`INSERT INTO match_reviews(id,email,guest_name,candidate_person_id,created_at) VALUES('r-address','rowan@home.example','Guest','m-plain',1)`)
+	if r := l.post("/api/people/reviews/r-address", map[string]any{"decision": "confirm"}, owner); r.Status != 409 || !strings.Contains(string(r.Raw), "a merge of this member's records") {
+		t.Errorf("an answer about an address of the two: %d %s", r.Status, r.Raw)
+	}
 	// Other refusals are 409 too, so the reason counts.
 	for _, id := range []string{keptID, extraID, "m-plain"} {
 		for what, r := range map[string]reply{
