@@ -29,8 +29,7 @@ type MergeBack struct {
 	Submissions []cloudflare.Submission
 	By          *string // who asked for it, for the log; nil when nobody did just now
 	Now         int64
-	// Made: D1 has the undo already. An address that it now has on two records is nobody's, as
-	// after any sync, also when it was somebody else's in the meantime.
+	// Made: D1 has the undo already, so an address of a third member's record is whose D1 says.
 	Made bool
 	// Moved is what MoveMerged returned.
 	Moved MergeLocal
@@ -90,38 +89,10 @@ func (q *Queries) MoveBack(ctx context.Context, m MergeBack) ([]MergeStay, error
 	slices.SortFunc(b.stays, func(x, y MergeStay) int {
 		return cmp.Or(cmp.Compare(x.Section, y.Section), cmp.Compare(x.Key, y.Key))
 	})
-	if m.Made {
-		if err := b.allowTies(ctx, both, owners); err != nil {
-			return nil, err
-		}
-	}
 	ours := []string{m.Kept.ID, m.Extra.ID, ""}
-	return b.stays, q.checkOwners(ctx, both, owners, false, func(from, to string) bool {
+	return b.stays, q.checkOwners(ctx, both, owners, m.Made, func(from, to string) bool {
 		return from == to || slices.Contains(ours[:2], from) && slices.Contains(ours, to) || from == "" && slices.Contains(ours, to)
 	}, nil)
-}
-
-// allowTies takes out of what was somebody else's the addresses that are nobody's now because one
-// of the two members has them too, and the officer accounts that were theirs by such an address.
-func (b *mergeBack) allowTies(ctx context.Context, both string, was mergeOwned) error {
-	is, err := b.mergeOwners(ctx, both)
-	if err != nil {
-		return err
-	}
-	tied := slices.DeleteFunc(memberKeys(b.Kept, b.Extra), func(e string) bool { return was.emails[e] == "" || is.emails[e] != "" })
-	accounts, err := b.texts(ctx, `SELECT user_id FROM officer_address WHERE email IN (SELECT value FROM json_each(?))`, jsonList(tied))
-	if err != nil {
-		return err
-	}
-	for _, e := range tied {
-		delete(was.emails, e)
-	}
-	for _, id := range accounts {
-		if is.officers[id] == "" {
-			delete(was.officers, id)
-		}
-	}
-	return nil
 }
 
 func (b *mergeBack) stay(section, key string, unclear bool) {

@@ -405,7 +405,46 @@ func TestMergeUndoGivesGuestsBack(t *testing.T) {
 	}
 }
 
-// Once D1 has undone it, an address that is on two records there is nobody's, whoever had it since.
+// A guest comes back as they were, but a visit they gave a new address is that address's guest's, as
+// after an import.
+func TestMergeUndoGuestWithANewAddress(t *testing.T) {
+	t.Parallel()
+	l := newMoveLab(t)
+	l.attach("ev-1", guest("shared@home.example", "Wren Else", "g-1", 60))
+	l.attach("ev-2", guest("shared@home.example", "Wren Else", "g-2", 60))
+	moved := l.moved()
+	l.exec(`UPDATE event_guests SET email='wren.new@mail.example' WHERE event_id='ev-1'`)
+	l.stayed(l.undone(moved))
+	const all = `SELECT g.event_id, g.email, a.email, g.checked_in_at FROM event_guests g JOIN attendees a ON a.id=g.attendee_id ORDER BY 1`
+	want := []string{"ev-1|wren.new@mail.example|wren.new@mail.example|60", "ev-2|shared@home.example|shared@home.example|60"}
+	l.want("visits", want, all)
+	if list := l.merges("m-kept"); len(list) != 0 {
+		t.Errorf("still listed as made part of the member: %+v", list)
+	}
+	// Once the new address is a member's, the visit is found.
+	l.memberCS("m-wren", "Wren", "Else", "wren.new@mail.example", "", "", "2026-12-01")
+	l.merge()
+	l.want("the visit of the new member", []string{"ev-1"}, `SELECT event_id FROM event_guests WHERE member_id='m-wren'`)
+}
+
+// A guest who only hosts has no visit to give back, and isn't part of the member any more either.
+func TestMergeUndoGivesAHostBack(t *testing.T) {
+	t.Parallel()
+	l := newMoveLab(t)
+	l.exec(`INSERT INTO attendees(id,email,name,first_seen_at,created_at) VALUES('a-host','shared@home.example','Wren Else',1,1)`)
+	l.exec(`INSERT INTO event_luma_hosts VALUES('ev-1','h-1','shared@home.example','Wren Else')`)
+	moved := l.moved()
+	if n := len(l.merges("m-kept")); n != 1 {
+		t.Fatalf("%d guests are listed as made part of the member", n)
+	}
+	l.stayed(l.undone(moved))
+	l.want("the guest", []string{"a-host"}, `SELECT id FROM attendees`)
+	if list := l.merges("m-kept"); len(list) != 0 {
+		t.Errorf("still listed as made part of the member: %+v", list)
+	}
+}
+
+// Once D1 has undone it, an address that a third record has too is whose D1's records say.
 func TestMergeUndoAcceptsWhatD1Made(t *testing.T) {
 	t.Parallel()
 	l := newMoveLab(t)
@@ -421,6 +460,20 @@ func TestMergeUndoAcceptsWhatD1Made(t *testing.T) {
 	l.write(func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err })
 	l.want("owners", []string{"m-extra", "m-new"}, `SELECT person_id FROM members_mirror WHERE person_id IN ('m-extra','m-new') ORDER BY 1`)
 	l.want("the address", []string{}, `SELECT person_id FROM member_email WHERE email='vale@cs.example'`)
+	// At a lower rank it is the extra member's again, with a visit, and an officer's link is in doubt.
+	l = newMoveLab(t)
+	moved = l.moved()
+	l.memberCS("m-new", "Vera", "Lane", "vera@uw.example", "", "vale@cs.example", "2026-12-01")
+	l.officer("u-new")
+	l.exec(`UPDATE users SET personal_email='vale@cs.example' WHERE id='u-new'`)
+	l.link("u-new", "m-new")
+	l.exec(`INSERT INTO event_guests(id,event_id,email,member_id,match) VALUES('g','ev-1','vale@cs.example','m-new','email')`)
+	l.exec(`DELETE FROM member_emails`)
+	l.notUndone(moved, ErrMergeAffects)
+	made = l.back(moved)
+	made.Made = true
+	l.write(func(q *Queries) error { _, err := q.MoveBack(l.ctx, made); return err })
+	l.want("the address", []string{"m-extra"}, `SELECT person_id FROM member_email WHERE email='vale@cs.example'`)
 	// Anything else of a third member still counts.
 	l = newMoveLab(t)
 	l.officer("u-a")
