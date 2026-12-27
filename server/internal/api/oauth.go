@@ -135,10 +135,11 @@ func validRedirectURI(raw string) bool {
 	case "javascript", "data", "file", "vbscript", "blob", "about", "ftp", "ws", "wss",
 		"view-source", "filesystem", "chrome", "edge", "resource", "jar", "intent", "livescript", "mhtml", "mk", "cid", "mid", "urn",
 		"mailto", "tel", "sms", "facetime", "geo", "news", "nntp", "gopher", "telnet",
-		"ftps", "sftp", "ssh", "smb", "nfs", "afp", "ldap", "ldaps", "search", "search-ms", "shell", "hcp", "help":
+		"ftps", "sftp", "ssh", "smb", "nfs", "afp", "ldap", "ldaps", "search", "search-ms", "shell", "hcp", "help", "res", "its", "feed":
 		return false
 	}
-	return !strings.HasPrefix(u.Scheme, "ms-") // Windows settings, Office and Store links
+	// Windows settings, Office and Store links, and web pages opened in Edge.
+	return !strings.HasPrefix(u.Scheme, "ms-") && !strings.HasPrefix(u.Scheme, "microsoft-edge")
 }
 
 func isLoopbackHost(h string) bool {

@@ -308,8 +308,16 @@ func (c *checker) fail(name string, r *response, err error, expected string) {
 			c.add(Fail, name, i.what, hints[i.kind])
 			return
 		}
-		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), "")
+		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), schemeHint(r))
 	}
+}
+
+// schemeHint explains the dashboard's 400 for plain http when it answers an https call.
+func schemeHint(r *response) string {
+	if r.StatusCode != http.StatusBadRequest || !bytes.Contains(r.body, []byte("https only")) {
+		return ""
+	}
+	return "the dashboard was told that this https request came over plain http: a proxy in TRUSTED_PROXIES must send X-Forwarded-Proto with the visitor's scheme (docs/deploy/other-setups.md)"
 }
 
 func or(s, def string) string {
@@ -448,7 +456,7 @@ func (c *checker) token() {
 		return
 	}
 	if m := r.json(); m == nil || m["error"] != "invalid_grant" {
-		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), hints[kindEdge])
+		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), or(schemeHint(r), hints[kindEdge]))
 		return
 	}
 	c.add(Pass, name, `400 {"error":"invalid_grant"} from the dashboard`, "")
@@ -471,12 +479,15 @@ func (c *checker) plainHTTP() {
 		return
 	}
 	loc, _ := url.Parse(r.Header.Get("Location"))
+	block := cloudflare(r)
 	switch {
 	case r.StatusCode/100 == 3 && loc != nil && loc.Scheme == "https" && strings.EqualFold(loc.Host, host):
 		c.add(Pass, name, fmt.Sprintf("%d to https", r.StatusCode), "")
-	case cloudflare(r) == nil && (r.StatusCode == http.StatusBadRequest || r.StatusCode == http.StatusForbidden):
+	case block != nil && block.kind == kindBlock:
+		c.add(Pass, name, "refused: "+block.what, "")
+	case block == nil && (r.StatusCode == http.StatusBadRequest || r.StatusCode == http.StatusForbidden):
 		c.add(Pass, name, fmt.Sprintf("refused with HTTP %d", r.StatusCode), "")
-	case cloudflare(r) != nil:
+	case block != nil:
 		c.fail(name, r, nil, "")
 	default:
 		c.add(Fail, name, fmt.Sprintf("HTTP %d: plain http reaches the dashboard", r.StatusCode), hint)

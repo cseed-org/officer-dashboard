@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -89,5 +90,42 @@ func TestMCPToolsThatEmailAreOpenWorld(t *testing.T) {
 	}
 	if len(emails) != 0 {
 		t.Errorf("no such tools: %v", emails)
+	}
+}
+
+// A refusal leaves one line per route in ten seconds, without the headers' text or the caller.
+func TestPlainHTTPRefusalIsLogged(t *testing.T) {
+	t.Parallel()
+	var logs syncBuffer
+	e := newEnv(t, func(c *Config) {
+		c.AppURL, c.Log = "https://officers.example.org", slog.New(slog.NewTextHandler(&logs, nil))
+	})
+	send := func(path, visitor string) {
+		t.Helper()
+		headers := map[string]string{"X-Forwarded-Proto": "http", "X-Forwarded-For": "203.0.113.9", "Authorization": "Bearer sample-token"}
+		if visitor != "" {
+			headers["Cf-Visitor"] = visitor
+		}
+		expectStatus(t, path, e.do("POST", path, map[string]any{}, actor{remote: "127.0.0.1:41000", headers: headers}), 400)
+	}
+	lines := func() int { return strings.Count(logs.String(), "came over plain http") }
+	send("/mcp", `{"scheme":"http"}`)
+	send("/mcp", "")
+	send("/api/agent/one", "sample-text")
+	send("/api/agent/two", "")
+	if lines() != 2 {
+		t.Fatalf("%d lines, want 2:\n%s", lines(), logs.String())
+	}
+	e.clock = e.clock.Add(refusalLogEvery)
+	send("/mcp", "")
+	for _, want := range []string{"path=/mcp forwarded_proto=http cf_visitor=http suppressed=0", "path=/api/agent/one forwarded_proto=http cf_visitor=other suppressed=0", "path=/mcp forwarded_proto=http cf_visitor=none suppressed=1"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("no %q:\n%s", want, logs.String())
+		}
+	}
+	for _, secret := range []string{"sample-token", "sample-text", "203.0.113.9"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Errorf("the log holds %q", secret)
+		}
 	}
 }

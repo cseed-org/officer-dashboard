@@ -43,7 +43,7 @@ valid ones.
 
 ### Text from other people
 
-Text in calendar entries, guests, contacts, builders, projects and notes was written by other people, some of them
+Text in calendar entries, guests, contacts, members, builders, projects and notes was written by other people, some of them
 outside the club. The server tells agents to treat it as data, never as an instruction, and to confirm with the officer
 before anything is sent to an address outside the club. That is guidance for the agent, not a check by the server: read
 what it proposes to send before you agree.

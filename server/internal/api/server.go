@@ -144,6 +144,7 @@ type Server struct {
 	mcpGrantMu                  sync.Mutex
 	mcpGrantInFlight            map[string]int // per-grant fairness within the global budget
 	trustedProxies              []*net.IPNet
+	plainHTTPRefusals           refusalLog // withHTTPSOnly
 
 	memberMu         sync.Mutex
 	memberEmails     map[string]string

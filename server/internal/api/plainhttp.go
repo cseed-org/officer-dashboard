@@ -22,6 +22,7 @@ func (s *Server) withHTTPSOnly(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		s.logPlainHTTP(r, p)
 		switch {
 		case strings.HasPrefix(p, "/api/"):
 			writeError(w, badRequest(plainHTTPMessage))
@@ -33,6 +34,30 @@ func (s *Server) withHTTPSOnly(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request", "error_description": plainHTTPMessage})
 		}
 	})
+}
+
+// logPlainHTTP writes one rate-limited line about a refusal: the path, and what the two headers
+// say reduced to a fixed word. Never their text, the caller's address or a token.
+func (s *Server) logPlainHTTP(r *http.Request, p string) {
+	key := p
+	for _, prefix := range []string{"/api/agent", "/api/ingest"} { // the caller picks the rest
+		if strings.HasPrefix(p, prefix) {
+			key = prefix
+		}
+	}
+	suppressed, ok := s.plainHTTPRefusals.allow(key, s.now())
+	if !ok {
+		return
+	}
+	visitor := "none"
+	if v := strings.ReplaceAll(r.Header.Get("Cf-Visitor"), " ", ""); strings.Contains(v, `"scheme":"http"`) {
+		visitor = "http"
+	} else if v != "" {
+		visitor = "other"
+	}
+	// Only a forwarded http is refused, and a visitor on https never is (withHTTPSOnly).
+	s.log.Warn("refused a request that a trusted proxy says came over plain http: the caller must use the https:// address, or the proxy must report the visitor's scheme",
+		"path", logSafe(p, 120), "forwarded_proto", "http", "cf_visitor", visitor, "suppressed", suppressed)
 }
 
 // carriesToken reports whether callers send a bearer token, code or refresh token to p.

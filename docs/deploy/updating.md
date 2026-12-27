@@ -69,6 +69,10 @@ days. *If the run says it found 0 `image-digest` artifacts,* build the image aga
 
 ## 3. Update now
 
+**Before you update,** check that the dashboard address in every bot and script starts with `https://`. The
+dashboard refuses agent and service-token requests that came over plain `http://`. **Afterwards,** run
+`dashboard mcp-check https://<your-hostname>` ([the command in Docker](cloudflare.md#10-check-it-from-outside)).
+
 ```sh
 systemctl start officer-dashboard-update.service
 journalctl -u officer-dashboard-update.service -n 20 --no-pager
