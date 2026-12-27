@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,9 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
+	"sync/atomic"
+	"time"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
@@ -40,11 +44,68 @@ type dobbyWrite struct {
 // errDobbyRepeated stops a change that a request with the same key made in the meantime.
 var errDobbyRepeated = errors.New("dobby: repeated request")
 
-// dobbyRead authenticates a read: the token and its scope, then the officer, who may be left out only
-// where no officer sees more than another.
+// dobbyLimits are the requests a minute that Dobby may make.
+type dobbyLimits struct {
+	reads, writes *rateLimiter // keyed by token ID
+	officerWrites *rateLimiter // keyed by the officer's user ID
+	// touching is set while a read's last_used_at waits for the writer.
+	touching *atomic.Bool
+}
+
+func newDobbyLimits(reads, writes, officerWrites int, now func() time.Time) dobbyLimits {
+	return dobbyLimits{newRateLimiter(reads, now), newRateLimiter(writes, now), newRateLimiter(officerWrites, now), new(atomic.Bool)}
+}
+
+func (c *Ctx) dobbyLimited(wait time.Duration, message string) error {
+	c.W.Header().Set("Retry-After", strconv.Itoa(retryAfter(wait)))
+	return fail(http.StatusTooManyRequests, "rate_limited", message)
+}
+
+// dobbyCountWrite moves a request that is about to change something from the token's reads, where
+// dobbyRead counted it, to its writes and the officer's. A refused one stays a read.
+func (c *Ctx) dobbyCountWrite() error {
+	l := c.S.dobbyLimit
+	if ok, wait := l.officerWrites.allow(c.User.ID); !ok {
+		return c.dobbyLimited(wait, "Too many changes for this officer; try again in a minute")
+	}
+	if ok, wait := l.writes.allow(c.Token.ID); !ok {
+		l.officerWrites.refund(c.User.ID, 1)
+		return c.dobbyLimited(wait, "Too many changes; try again in a minute")
+	}
+	l.reads.refund(c.Token.ID, 1)
+	return nil
+}
+
+// dobbyUsedEvery is how often reads record that the token was used.
+const dobbyUsedEvery = 5 * time.Minute
+
+// dobbyUsed records that the token was used, so that one used only to read doesn't look unused in
+// Settings. It doesn't hold up the request: with the writer busy, it waits in the background.
+func (c *Ctx) dobbyUsed(t *store.ServiceToken) {
+	s, now := c.S, c.S.nowMs()
+	if t.LastUsedAt != nil && now-*t.LastUsedAt < dobbyUsedEvery.Milliseconds() || !s.dobbyLimit.touching.CompareAndSwap(false, true) {
+		return
+	}
+	s.bg.Go(func() {
+		defer s.dobbyLimit.touching.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := s.db.Write(ctx, func(w *store.Queries) error { return w.TouchToken(ctx, t.ID, now) }); err != nil {
+			s.log.Warn("could not record that Dobby's token was used", "error", err)
+		}
+	})
+}
+
+// dobbyRead authenticates a request: the token and its scope, then the officer, who may be left out
+// only where no officer sees more than another. It counts as a read until dobbyChange makes it a write.
 func (c *Ctx) dobbyRead(scope string, needsOfficer bool) error {
-	if _, err := c.authenticateToken(scope); err != nil {
+	t, err := c.authenticateToken(scope)
+	if err != nil {
 		return err
+	}
+	c.dobbyUsed(t)
+	if ok, wait := c.S.dobbyLimit.reads.allow(t.ID); !ok {
+		return c.dobbyLimited(wait, "Too many requests; try again in a minute")
 	}
 	if !needsOfficer && len(c.R.Header.Values(dobbyOfficerHeader)) == 0 {
 		return nil
@@ -157,6 +218,9 @@ func (c *Ctx) dobbyChange(d dobbyWrite, content, body []byte, run func(as *Ctx) 
 	}
 	if id, err := repeated(); !errors.Is(err, store.ErrNotFound) {
 		return id, err
+	}
+	if err := c.dobbyCountWrite(); err != nil {
+		return "", err
 	}
 	as := *c
 	as.dobby, as.W, as.R = &d, droppedAnswer{}, c.R.WithContext(c.Context())

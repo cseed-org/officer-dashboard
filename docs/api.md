@@ -51,6 +51,7 @@ contract and the routes.
 | Uploads | 30 per IP | receipts, design files, event covers, link icons, welcome pictures, `POST /api/events/import`, `POST /api/ingest/luma` |
 | Connection tests | 20 per person | saves and tests under `/api/settings` |
 | MCP | 120 per agent connection | `/mcp` ([details](mcp.md)) |
+| Dobby | 120 reads and 20 writes per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
 
 Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by default) the client is the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy. IPv6 clients share a budget per /48, and each

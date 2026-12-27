@@ -548,6 +548,9 @@ await call('agentJobs', { who: officer, expect: 401 });
   await call('dobbyDesignRequest', { who: dobby, params: { id: poster.id }, headers: forOfficer('') });
   await call('dobbyDesignRequests', { who: dobby, headers: forOfficer('') });
 
+  const trail = (await call('adminAudit', { who: leadership, query: { entityType: 'purchase_request', entityId: mine.id } })).json.items;
+  must(trail.length && trail.every((e) => e.actor?.id === 'user-priya' && e.actorTokenName === 'contract check Dobby'), 'the audit log names the officer and the token', trail);
+
   const changed = (await call('dobbyChanges', { who: dobby, query: { cursor: start.cursor } })).json;
   for (const type of ['event', 'project', 'meeting', 'purchase_request', 'design_request']) must(changed.items.some((i) => i.type === type), `changes list the ${type}`, changed);
   must(!(await call('dobbyChanges', { who: reader, query: { cursor: start.cursor } })).json.items.some((i) => i.type.endsWith('_request')), 'requests are named only to dobby:requests');

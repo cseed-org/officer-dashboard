@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,15 @@ func (e *testEnv) dobbyToken(scopes ...string) (id, secret string) {
 	e.t.Helper()
 	r := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "Dobby", "scopes": scopes}, e.owner()))
 	return r.str("token", "id"), r.str("plaintext")
+}
+
+// newDobbyEnv has no limits, since the clock stands still. TestDobbyLimits puts them back.
+func newDobbyEnv(t *testing.T) *testEnv {
+	t.Helper()
+	e := newEnv(t)
+	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, e.cfg.Now)
+	t.Cleanup(e.srv.WaitBackground)
+	return e
 }
 
 // dobby is a token acting for an officer, with an Idempotency-Key when key isn't "".
@@ -67,7 +77,7 @@ func (e *testEnv) dobbyCall(pattern string, who actor) reply {
 
 func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	routes := dobbyRoutes(e)
 	if len(routes) != 21 {
 		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 21", len(routes))
@@ -125,7 +135,7 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 
 func TestDobbyNamesAnActiveOfficer(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	_, token := e.dobbyToken(dobbyScopes...)
 	e.exec(`UPDATE users SET active = 0 WHERE id = 'user-riley'`)
 	e.exec(`INSERT INTO invites(id, name, discord_id, invited_by, method, token_hash, accepted_at, user_id) VALUES('dobby-invite', 'Ava', ?, 'user-leadership', 'link', 'dobby-hash', 1, 'user-ava')`, "188888888888888888")
@@ -176,7 +186,7 @@ const dobbyEventFields = "id name status startsAt endsAt tentativeFrom tentative
 
 func TestDobbyReads(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	_, token := e.dobbyToken("dobby:read")
 	who := dobby(token, "", "")
 	e.mustOK(e.post("/api/requests", with(purchase, "submit", true, "eventId", "event-hack-night", "neededBy", "2026-11-05"), e.officer()))
@@ -258,9 +268,9 @@ func TestDobbyReads(t *testing.T) {
 
 func TestDobbyChanges(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	_, readOnly := e.dobbyToken("dobby:read")
-	_, both := e.dobbyToken("dobby:read", "dobby:requests")
+	bothID, both := e.dobbyToken("dobby:read", "dobby:requests")
 	since := func(token, cursor string) reply {
 		t.Helper()
 		return e.mustOK(e.get(dobbyBase+"/changes?cursor="+cursor, dobby(token, "", "")))
@@ -307,6 +317,16 @@ func TestDobbyChanges(t *testing.T) {
 		t.Errorf("a token without dobby:requests is told %q", got)
 	}
 
+	// Its creator lost Admin: the requests' own routes refuse the token, so the feed leaves them out.
+	e.exec(`INSERT INTO subteams(id, name) VALUES('tokens-only', 'Tokens only')`)
+	e.exec(`INSERT INTO team_permissions(subteam_id, permission) VALUES('tokens-only', 'audit_log_and_tokens')`)
+	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-ava', 'tokens-only')`)
+	e.exec(`UPDATE service_tokens SET created_by = 'user-ava' WHERE id = ?`, bothID)
+	expectStatus(t, "requests after Admin is lost", e.get(dobbyBase+"/purchase-requests", dobby(both, discordPriya, "")), 403)
+	if got := list(since(both, cursor)); !slices.Equal(got, []string{want[0], want[2]}) {
+		t.Errorf("a token whose creator lost Admin is told %q", got)
+	}
+
 	for i := range dobbyChangesPage + 1 {
 		e.exec(`INSERT INTO audit_log(id, action, entity_type, entity_id, created_at) VALUES(?, 'x', 'event', ?, 1)`, fmt.Sprintf("bulk-%d", i), fmt.Sprintf("bulk-event-%d", i))
 	}
@@ -319,7 +339,7 @@ func TestDobbyChanges(t *testing.T) {
 
 func TestDobbyEventAndProjectChanges(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	tokenID, token := e.dobbyToken(dobbyScopes...)
 	const path = dobbyBase + "/events/event-hack-night"
 	at := func() string { return e.mustOK(e.get(path, dobby(token, "", ""))).str("event", "updatedAt") }
@@ -391,7 +411,7 @@ func TestDobbyEventAndProjectChanges(t *testing.T) {
 
 func TestDobbyMeetings(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	tokenID, token := e.dobbyToken(dobbyScopes...)
 	send := func(method, path, key string, body any) reply {
 		e.clock = e.clock.Add(time.Second)
@@ -462,7 +482,7 @@ func dobbyPurchaseBody() map[string]any {
 
 func TestDobbyPurchaseRequests(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	tokenID, token := e.dobbyToken("dobby:requests")
 	send := func(path, officer, key string, body any) reply {
 		return e.post(dobbyBase+path, body, dobby(token, officer, key))
@@ -549,7 +569,7 @@ func TestDobbyPurchaseRequests(t *testing.T) {
 
 func TestDobbyDesignRequests(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	tokenID, token := e.dobbyToken("dobby:requests")
 	who := func(key string) actor { return dobby(token, discordMarcus, key) }
 	body := map[string]any{"title": "Poster", "type": "poster", "brief": "Warm", "eventId": "event-hack-night", "dueDate": "2026-11-08"}
@@ -580,7 +600,7 @@ func TestDobbyDesignRequests(t *testing.T) {
 // Two requests at once with one key make one record.
 func TestDobbyRepeatsAtOnce(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	_, token := e.dobbyToken("dobby:requests")
 	var wg sync.WaitGroup
 	got := make([]reply, 6)
@@ -606,7 +626,7 @@ func TestDobbyIsCheckedAgainAtCommit(t *testing.T) {
 	for change, want := range map[string]int{"revoke": 401, "expire": 401, "scope": 403, "demote creator": 403, "deactivate creator": 401, "deactivate officer": 403, "move the Discord ID": 403} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
-			e := newEnv(t)
+			e := newDobbyEnv(t)
 			id, token := e.dobbyToken(dobbyScopes...)
 			e.exec(`INSERT INTO subteams(id, name) VALUES('admins', 'Admins'), ('tokens', 'Tokens')`)
 			e.exec(`INSERT INTO team_permissions(subteam_id, permission) VALUES('admins', 'admin'), ('tokens', 'audit_log_and_tokens')`)
@@ -644,7 +664,7 @@ func TestDobbyIsCheckedAgainAtCommit(t *testing.T) {
 
 func TestDobbyKeysAreForgotten(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newDobbyEnv(t)
 	_, token := e.dobbyToken("dobby:requests")
 	who := dobby(token, discordMarcus, "monthly-key-1")
 	first := e.mustOK(e.post(dobbyBase+"/purchase-requests", dobbyPurchaseBody(), who)).str("request", "id")
@@ -659,5 +679,106 @@ func TestDobbyKeysAreForgotten(t *testing.T) {
 	}
 	if n := e.scalar(`SELECT count(*) FROM dobby_requests`); n != int64(1) {
 		t.Errorf("%v keys kept, want the new one", n)
+	}
+}
+
+func TestDobbyLimits(t *testing.T) {
+	t.Parallel()
+	e := newDobbyEnv(t)
+	e.srv.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, e.cfg.Now)
+	_, token := e.dobbyToken(dobbyScopes...)
+	_, other := e.dobbyToken(dobbyScopes...)
+	n := 0
+	buy := func(token, officer, key string) reply {
+		if key == "" {
+			n++
+			key = fmt.Sprintf("limit-key-%d", n)
+		}
+		return e.post(dobbyBase+"/purchase-requests", dobbyPurchaseBody(), dobby(token, officer, key))
+	}
+	limited := func(what string, r reply) {
+		t.Helper()
+		if secs, err := strconv.Atoi(r.Header.Get("Retry-After")); r.Status != 429 || r.str("error", "code") != "rate_limited" || err != nil || secs < 1 || secs > 60 {
+			t.Fatalf("%s: %d, Retry-After %q, %s", what, r.Status, r.Header.Get("Retry-After"), r.Raw)
+		}
+	}
+	saved := func(want int) {
+		t.Helper()
+		if got := e.scalar(`SELECT count(*) FROM purchase_requests WHERE title = 'API test'`); got != int64(want) {
+			t.Fatalf("%v requests saved, want %d", got, want)
+		}
+	}
+	first := e.mustOK(buy(token, discordMarcus, "limit-first")).str("request", "id")
+	for range dobbyOfficerWritesPerMinute - 1 {
+		e.mustOK(buy(token, discordMarcus, ""))
+	}
+	limited("an officer's 11th change", buy(token, discordMarcus, ""))
+	limited("an officer's 11th change, with another token", buy(other, discordMarcus, ""))
+	if r := e.mustOK(buy(token, discordMarcus, "limit-first")); r.str("request", "id") != first {
+		t.Error("a repeat over the limit answers with another request")
+	}
+	saved(dobbyOfficerWritesPerMinute)
+	// One officer can't use up what the others need, and the refused ones took nothing from them.
+	for range dobbyWritesPerMinute - dobbyOfficerWritesPerMinute {
+		e.mustOK(buy(token, discordPriya, ""))
+	}
+	limited("the token's 21st change", buy(token, discordOwner, ""))
+	e.mustOK(buy(other, discordOwner, ""))
+	saved(dobbyWritesPerMinute + 1)
+
+	// Reads: the two refused changes and the repeat were counted as reads, the made ones were not.
+	for range dobbyReadsPerMinute - 3 {
+		e.mustOK(e.get(dobbyBase+"/programs", dobby(token, "", "")))
+	}
+	limited("the token's 121st read", e.get(dobbyBase+"/programs", dobby(token, "", "")))
+	limited("a repeat is a read too", buy(token, discordMarcus, "limit-first"))
+	limited("before the officer is looked at", e.get(dobbyBase+"/programs", dobby(token, "nobody", "")))
+	e.mustOK(e.get(dobbyBase+"/programs", dobby(other, "", "")))
+	expectStatus(t, "a refused token has no limit to use up", e.get(dobbyBase+"/programs", dobby("nonsense", "", "")), 401)
+
+	e.srv.WaitBackground()
+	e.clock = e.clock.Add(time.Minute)
+	e.mustOK(e.get(dobbyBase+"/programs", dobby(token, "", "")))
+	e.mustOK(buy(token, discordMarcus, ""))
+}
+
+// A token used only for reads shows when, and a read never waits for the writer to say so.
+func TestDobbyReadsShowTheTokenIsUsed(t *testing.T) {
+	t.Parallel()
+	e := newDobbyEnv(t)
+	id, token := e.dobbyToken("dobby:read")
+	used := func() any { return e.scalar(`SELECT last_used_at FROM service_tokens WHERE id = ?`, id) }
+	read := func() { t.Helper(); e.mustOK(e.get(dobbyBase+"/programs", dobby(token, "", ""))) }
+
+	free, held := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- e.db.Write(context.Background(), func(*store.Queries) error { close(held); <-free; return nil })
+	}()
+	<-held
+	read()
+	read()
+	if got := used(); got != nil {
+		t.Errorf("used at %v while the writer was busy", got)
+	}
+	close(free)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	e.srv.WaitBackground()
+	first := e.clock.UnixMilli()
+	if got := used(); got != first {
+		t.Errorf("used at %v, want %d", got, first)
+	}
+	for _, step := range []struct {
+		wait time.Duration
+		want int64
+	}{{dobbyUsedEvery - time.Second, first}, {time.Second, first + dobbyUsedEvery.Milliseconds()}} {
+		e.clock = e.clock.Add(step.wait)
+		read()
+		e.srv.WaitBackground()
+		if got := used(); got != step.want {
+			t.Errorf("used at %v, want %d", got, step.want)
+		}
 	}
 }

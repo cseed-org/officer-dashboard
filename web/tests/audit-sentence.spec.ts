@@ -99,6 +99,8 @@ test('the same thing by the same person, several times in a row, is one line', (
     entry('event.updated', { id: '7', actorAgentName: 'Claude Code', after: { name: 'Demo day' } }),
   ];
   expect(foldRepeats(list).map((same) => same.map((e) => e.id))).toEqual([['1', '2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
+  // What an officer did, and what a token did for them, are two lines.
+  expect(foldRepeats([entry('prefs.updated', { id: '1' }), entry('prefs.updated', { id: '2', actorTokenName: 'Dobby' })])).toHaveLength(2);
   expect(foldRepeats([])).toEqual([]);
 });
 
@@ -160,6 +162,8 @@ test('the words follow what the entry says happened', () => {
 test('who: an officer’s agent, a token, and the dashboard itself', () => {
   expect(auditSentence(entry('prefs.updated', { actorAgentName: 'Claude Code' }))).toMatchObject({ who: 'Priya Shah via Claude Code', actor: 'Priya Shah' });
   expect(auditSentence(entry('event.updated', { actor: null, actorTokenName: 'Luma reader' })).who).toBe('token “Luma reader”');
+  // A token that acts for an officer: both, and the filter still has the officer once.
+  expect(auditSentence(entry('request.submitted', { actorTokenName: 'Dobby' }))).toMatchObject({ who: 'Priya Shah via token “Dobby”', actor: 'Priya Shah' });
   expect(auditSentence(entry('access.added', { actor: null })).who).toBe('The dashboard');
   // A builder or mentor on the Launchpad portal: the entry names their account, and no officer.
   const portal = { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId: 'a1', value: { name: 'Solar kiosk' } } };

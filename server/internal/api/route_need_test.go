@@ -269,6 +269,8 @@ func newProber(t *testing.T) *prober {
 		c.AuthRateLimit, c.UploadRateLimit = -1, -1
 		c.Connections = &Connections{Host: map[string]string{managed.LumaWebhookSecret: probeSecret}}
 	})
+	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, e.cfg.Now)
+	t.Cleanup(e.srv.WaitBackground)
 	p := &prober{testEnv: e}
 	_, challenge := pkcePair()
 	p.authorize = authorizeForm(registerClient(t, e, "Prober"), challenge, "allow").Encode()

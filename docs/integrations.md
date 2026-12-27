@@ -246,7 +246,8 @@ officer and does what both the scope and the officer's own permissions allow, so
 Discord's own event, never from what a message says. An unknown or inactive officer is a 403, and one who
 hasn't finished setup is a 403 `onboarding_required`. Only `dobby:read` routes work without the header, for
 digests and countdowns: they show what every officer sees. Requests belong to the officer. The audit log names
-the officer and the token.
+the officer and the token. Reads aren't in it: they update **Used** on the token in Settings, at most every five
+minutes.
 
 **Writes.**
 
@@ -255,14 +256,33 @@ the officer and the token.
   record as it is now. The same key with a different request is a 409.
 - Changing or deleting takes `expectedUpdatedAt`, the `updatedAt` that Dobby showed the officer. If the record
   changed since, the answer is 409: read it again and ask again.
+- A meeting's `updatedAt` also changes when a guest answers in Google Calendar, so a 409 is common just after
+  invites go out. Nothing was saved: show the officer the meeting as it is now, and ask again with a new key.
 - Meetings email their guests only with `sendInvites: true`. Repeating meetings, deadlines and invitations from
   outside have `editable: false` and are changed in the dashboard.
 - Publishing or cancelling an event stays in the dashboard.
 
 **What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
 minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
-event is listed when its requests change too. RSVP counts are not: read upcoming events for those. `more: true`
+event is listed when its requests change too. `more: true`
 means ask again at once, and `reset: true` means the cursor is unknown, so read everything again.
+
+The feed doesn't have these changes, so also read on a timer:
+
+| Not in the feed | Read again |
+| --- | --- |
+| Meetings made, changed, cancelled or answered in Google Calendar | `calendar`, every 5 minutes (the dashboard can itself be 5 minutes behind Google), and just before announcing one |
+| RSVP and check-in counts | upcoming `events`, every 15 minutes |
+| A cohort archived, restored, renamed or deleted, which changes the `projects` listed and their `cohort` | `projects`, every hour |
+| A track renamed, which changes a program's `track` | `programs`, every hour |
+| A receipt added, which changes a request's `attachments` | that request, when an officer asks |
+
+A calendar item with a `sourceKind` of `event` or `program` is listed as that event or program, not as a meeting.
+
+**Limits.** Each token has 120 reads and 20 writes a minute, and each officer 10 writes a minute. Over one, the
+answer is 429 `rate_limited` with the seconds to wait in `Retry-After`; nothing was saved, so retry with the same
+`Idempotency-Key`. A repeat of a write that was made, and a write refused before it is tried, count as reads. One
+that is tried and fails counts as a write. Receipts also count toward the [upload limit](api.md#rate-limits).
 
 ### Agent settlement tolerance
 

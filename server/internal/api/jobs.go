@@ -17,7 +17,7 @@ import (
 var bearerRE = regexp.MustCompile(`(?i)^Bearer ([^\s]+)$`)
 
 // authenticateToken checks the Bearer service token and its scope. Reads leave token
-// state unchanged; mutations stamp last_used_at inside their own transaction.
+// state unchanged, except Dobby's (dobbyUsed); mutations stamp last_used_at inside their own transaction.
 func (c *Ctx) authenticateToken(scope string) (*store.ServiceToken, error) {
 	t, err := c.serviceTokenIn(c.S.db.Read(), scope)
 	if err == nil {

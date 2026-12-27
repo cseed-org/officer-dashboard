@@ -3,7 +3,7 @@ package api
 import (
 	"cmp"
 	"errors"
-	"slices"
+	"net/http"
 
 	"officerdashboard/internal/store"
 )
@@ -422,7 +422,13 @@ func (c *Ctx) dobbyChanges() error {
 			out.Items = append(out.Items, dobbyChangeDTO{kind, id, officer})
 		}
 	}
-	requests := slices.Contains(c.Token.Scopes, "dobby:requests")
+	// As on the requests' own routes: the scope, and a creator who may still give it.
+	_, err = c.serviceTokenIn(q, "dobby:requests")
+	var refused *APIError
+	if err != nil && (!errors.As(err, &refused) || refused.Status != http.StatusForbidden) {
+		return err
+	}
+	requests := err == nil
 	for _, r := range rows {
 		out.Cursor = r.ID
 		if r.Status != nil && *r.Status == "draft" { // private to its requester
