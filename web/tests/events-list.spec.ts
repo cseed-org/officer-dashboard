@@ -98,7 +98,7 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
     if (id) {
       if (server.detailDown) return route.fulfill({ status: 500, json: failure });
       const e = server.events.find((x) => x.id === id)!;
-      return route.fulfill({ json: { event: { ...e, url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: NOW.toISOString(), hostProfiles: [], luma: { noLuma: false, url: null, registered: null, capacity: null, registration: null, approvalRequired: null, phase: null, checkedAt: null, okAt: null, unavailable: false, syncError: null, guestsError: null, guests: null, ...server.luma } }, requests: [], spentCents: 0, designRequests: [] } });
+      return route.fulfill({ json: { event: { ...e, url: null, description: null, lumaDescription: null, notion: { url: null, placeholder: true }, updatedAt: NOW.toISOString(), hostProfiles: [], luma: { noLuma: false, url: null, registered: null, capacity: null, registration: null, approvalRequired: null, phase: null, checkedAt: null, okAt: null, unavailable: false, syncError: null, guestsError: null, guests: null, ...server.luma } }, requests: [], spentCents: 0, designRequests: [] } });
     }
     const usual: Record<string, unknown> = {
       '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false },

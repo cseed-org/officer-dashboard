@@ -45,7 +45,7 @@ export function LumaFields({ plan, value, onChange, error }: { plan: LumaPlan; v
           </Field>
         ) : (
           <p class="field-hint" data-luma-plus-note>
-            Publishing creates the Luma event on the club calendar, and later edits update it. Changes made on Luma come back here.
+            Publishing creates the Luma event on the club calendar with the Luma description, and later edits update it. The notes stay here. Changes made on Luma come back here.
           </p>
         ))}
       {plan === 'free' && !value.noLuma && (

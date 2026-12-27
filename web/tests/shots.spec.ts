@@ -90,17 +90,17 @@ test.describe('rich-text', () => {
         // Event: A edits the description while B reads the event page.
         await b.page.goto(`/events?id=${ev.id}`);
         await a.page.goto(`/events?edit=${ev.id}`);
-        const desc = openDialog(a.page).getByRole('textbox', { name: /^Description/ });
+        const desc = openDialog(a.page).getByRole('textbox', { name: /^Notes/ });
         await expect(desc).toHaveAttribute('contenteditable', 'true');
         await desc.click();
         await a.page.keyboard.press('ControlOrMeta+End');
         await a.page.keyboard.press('Enter');
         await a.page.keyboard.press('Enter');
         await a.page.keyboard.type('Hosted with the ');
-        await expect(b.page.locator('[data-event-description] [data-rt-peers]')).toBeVisible();
+        await expect(b.page.locator('[data-event-notes] [data-rt-peers]')).toBeVisible();
         await desc.scrollIntoViewIfNeeded();
         await shot(a.page, 'event-editing', theme);
-        await b.page.locator('[data-event-description]').scrollIntoViewIfNeeded();
+        await b.page.locator('[data-event-notes]').scrollIntoViewIfNeeded();
         await shot(b.page, 'event-read-only', theme);
         await a.page.mouse.move(0, 0); // so the pointer does not hover an item and pick it
         await a.page.keyboard.type('/');

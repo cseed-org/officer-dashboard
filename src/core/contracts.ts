@@ -458,7 +458,10 @@ export const LumaGuestSetRequest = z.object({ status: z.enum(['approved', 'decli
 export const EventDetailResponse = z.object({
   event: EventListItem.extend({
     url: z.string().nullable(),
+    /** The officers' internal notes (Markdown). They never go to Luma, and Luma never writes them. */
     description: z.string().nullable(),
+    /** The public description on Luma, while Luma Plus is in force. Null: nobody ever wrote one; "": cleared. */
+    lumaDescription: z.string().nullable(),
     /** TODO(notion): placeholder is true while the NotionSync stub is in use (no page exists). */
     notion: z.object({ url: z.string().nullable(), placeholder: z.boolean() }),
     updatedAt: IsoDateTime,
@@ -505,7 +508,14 @@ export const EventUpsertRequest = z.object({
   hostOfficerIds: z.array(Id).max(50).optional(),
   /** Defaults to draft on create. */
   status: EventStatus.optional(),
-  description: z.string().max(5000).nullable().optional(),
+  /** The officers' internal notes, as Markdown. Never sent to Luma. */
+  description: z.string().max(20000).nullable().optional(),
+  /** The public description on Luma, as Markdown. Luma Plus sends it; on other plans it is only kept. Empty clears it on Luma too, unless nobody ever wrote one. */
+  lumaDescription: z.string().max(5000).nullable().optional(),
+  /** The stored text a new description was written from: 409 when the event holds another by now. */
+  descriptionWas: z.string().max(20000).nullable().optional(),
+  /** The same for lumaDescription. */
+  lumaDescriptionWas: z.string().max(5000).nullable().optional(),
   capacity: z.number().int().min(1).max(100000).nullable().optional(),
   hostSubteamId: Id.nullable().optional(),
   lumaUrl: LumaEventUrl.nullable().optional(),

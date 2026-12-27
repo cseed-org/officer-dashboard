@@ -53,7 +53,7 @@ type eventInput struct {
 	LumaID        validate.Field[string]
 	HostUserID    validate.Field[string]
 	Status        validate.Field[string]
-	Description   validate.Field[string]
+	eventTexts
 	Capacity      validate.Field[int64]
 	HostSubteamID validate.Field[string]
 	LumaURL       validate.Field[string]
@@ -74,7 +74,7 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 		LumaID:        r.Str("lumaId", validate.S{Null: true, Max: 100}),
 		HostUserID:    r.Str("hostUserId", validate.S{Null: true, Min: 1, Max: 64}),
 		Status:        r.Str("status", validate.S{Enum: store.EventStatuses, HasDef: create, Default: "draft"}),
-		Description:   r.Str("description", validate.S{Null: true, Max: 5000}),
+		eventTexts:    readEventTexts(r),
 		Capacity:      r.Int("capacity", validate.I{Null: true, Min: validate.Lo(1), Max: validate.Lo(100000)}),
 		HostSubteamID: r.Str("hostSubteamId", validate.S{Null: true, Min: 1, Max: 64}),
 		LumaURL:       r.Str("lumaUrl", validate.S{Null: true, Max: 300}),
@@ -106,7 +106,7 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 // change state.
 func (in eventInput) statusOnly() bool {
 	others := []bool{in.TentativeFrom.Set, in.TentativeTo.Set, in.Name.Set, in.StartsAt.Set, in.EndsAt.Set, in.Location.Set, in.URL.Set, in.LumaID.Set,
-		in.HostUserID.Set, in.Description.Set, in.Capacity.Set, in.HostSubteamID.Set, in.LumaURL.Set, in.DesignNeed.Set, in.NoLuma.Set, in.Hosts.TeamsSet, in.Hosts.OfficersSet}
+		in.HostUserID.Set, in.Description.Set, in.LumaDescription.Set, in.Capacity.Set, in.HostSubteamID.Set, in.LumaURL.Set, in.DesignNeed.Set, in.NoLuma.Set, in.Hosts.TeamsSet, in.Hosts.OfficersSet}
 	return in.Status.Set && !slices.Contains(others, true)
 }
 
@@ -162,10 +162,6 @@ func intPtrIf(f validate.Field[int64]) *int64 {
 	return &v
 }
 
-func notionEvent(e *store.Event) notion.Event {
-	return notion.Event{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, EndsAt: e.EndsAt, Location: e.Location, Description: e.Description, LumaURL: e.LumaURL}
-}
-
 func (c *Ctx) eventCreate() error {
 	if _, err := c.officer(); err != nil {
 		return err
@@ -218,7 +214,7 @@ func (c *Ctx) eventCreate() error {
 		}
 		now := store.Ms(c.S.nowMs())
 		e := store.Event{ID: id, Name: in.Name.V, TentativeFrom: ptrIf(in.TentativeFrom), TentativeTo: ptrIf(in.TentativeTo), StartsAt: in.StartsAt.V, EndsAt: ptrIf(in.EndsAt), Location: ptrIf(in.Location), URL: ptrIf(in.URL),
-			LumaID: ptrIf(in.LumaID), HostUserID: ptrIf(in.HostUserID), Status: in.Status.V, Description: ptrIf(in.Description), Capacity: intPtrIf(in.Capacity),
+			LumaID: ptrIf(in.LumaID), HostUserID: ptrIf(in.HostUserID), Status: in.Status.V, Description: ptrIf(in.Description), LumaDescription: ptrIf(in.lumaPatch(nil)), Capacity: intPtrIf(in.Capacity),
 			HostSubteamID: ptrIf(in.HostSubteamID), LumaURL: ptrIf(in.LumaURL), DesignNeed: in.DesignNeed.V, CreatedAt: now, UpdatedAt: now}
 		// TODO(notion): the stub only hands back a placeholder link. A real client must not
 		// call Notion inside this transaction; queue the draft and store the link afterwards.
@@ -284,6 +280,9 @@ func (c *Ctx) eventUpdate() error {
 		}
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := in.stale(e); err != nil {
 			return err
 		}
 		cat, err := loadEventCatalog(ctx, w)
@@ -364,7 +363,7 @@ func (c *Ctx) eventUpdate() error {
 		}
 		before := hostSnapshot(eventSnapshot(e), curHosts)
 		patch := store.EventPatch{TentativeFrom: optOf(in.TentativeFrom), TentativeTo: optOf(in.TentativeTo), Name: optOf(in.Name), StartsAt: optOf(in.StartsAt), EndsAt: optOf(in.EndsAt), Location: optOf(in.Location),
-			URL: optOf(in.URL), LumaID: optOf(in.LumaID), HostUserID: optOf(in.HostUserID), Status: optOf(in.Status), Description: optOf(in.Description),
+			URL: optOf(in.URL), LumaID: optOf(in.LumaID), HostUserID: optOf(in.HostUserID), Status: optOf(in.Status), Description: optOf(in.Description), LumaDescription: optOf(in.lumaPatch(e)),
 			Capacity: optOf(in.Capacity), HostSubteamID: optOf(in.HostSubteamID), LumaURL: optOf(in.LumaURL), DesignNeed: optOf(in.DesignNeed)}
 		if err := w.UpdateEvent(ctx, id, patch, c.S.nowMs()); err != nil {
 			return err
@@ -508,7 +507,7 @@ func (c *Ctx) eventDetail() error {
 		designs = append(designs, eventDesignRequest{d.ID, d.Title, d.Stage})
 	}
 	writeJSON(c.W, 200, map[string]any{
-		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, UpdatedAt: isoMs(int64(e.UpdatedAt)),
+		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, LumaDescription: e.LumaDescription, UpdatedAt: isoMs(int64(e.UpdatedAt)),
 			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles, Luma: lumaView},
 		"requests":       list,
 		"spentCents":     spent,

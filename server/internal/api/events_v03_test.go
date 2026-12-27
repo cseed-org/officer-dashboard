@@ -42,7 +42,7 @@ func TestEventDraftCRUDIsAuditedForOfficers(t *testing.T) {
 	expectStatus(t, "bad status", e.do("PATCH", "/api/events/"+id, map[string]any{"status": "live"}, e.officer()), 400)
 	expectStatus(t, "zero capacity", e.do("PATCH", "/api/events/"+id, map[string]any{"capacity": 0}, e.officer()), 400)
 	expectStatus(t, "unknown subteam", e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": "team-nope"}, e.officer()), 400)
-	expectStatus(t, "description too long", e.do("PATCH", "/api/events/"+id, map[string]any{"description": strings.Repeat("x", 5001)}, e.officer()), 400)
+	expectStatus(t, "description too long", e.do("PATCH", "/api/events/"+id, map[string]any{"description": strings.Repeat("x", 20001)}, e.officer()), 400)
 	expectStatus(t, "anonymous delete", e.do("DELETE", "/api/events/"+id, nil, anon), 401)
 
 	e.mustOK(e.do("DELETE", "/api/events/"+id, nil, e.officer()))

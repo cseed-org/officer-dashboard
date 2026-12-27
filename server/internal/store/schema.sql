@@ -696,11 +696,12 @@ CREATE TABLE "events" (
  location TEXT, url TEXT, host_user_id TEXT REFERENCES users(id),
  created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000), updated_at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000),
  status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published','completed','cancelled')),
- description TEXT CHECK(description IS NULL OR length(description)<=5000),
+ description TEXT CHECK(description IS NULL OR length(description)<=20000),
  capacity INTEGER CHECK(capacity IS NULL OR (typeof(capacity)='integer' AND capacity BETWEEN 1 AND 100000)),
  host_subteam_id TEXT REFERENCES subteams(id), luma_url TEXT CHECK(luma_url IS NULL OR luma_url GLOB 'https://*'), notion_url TEXT,
  design_need TEXT NOT NULL DEFAULT 'unknown' CHECK(design_need IN ('unknown','needed','not_needed')), starts_at_ms INTEGER,
  tentative_from TEXT, tentative_to TEXT,
+ luma_description TEXT CHECK(luma_description IS NULL OR length(luma_description)<=5000),
  CHECK(starts_at IS NOT NULL OR (tentative_from IS NOT NULL AND tentative_to>=tentative_from))
 );
 

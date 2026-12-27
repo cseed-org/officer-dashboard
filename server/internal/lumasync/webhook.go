@@ -228,7 +228,8 @@ func (s *Service) changed(ctx context.Context, w *store.Queries, id string) erro
 	return s.d.Changed(ctx, w, id)
 }
 
-// diffEvent is the patch that brings e to Luma's values, with the fields before and after.
+// diffEvent is the patch that brings e to Luma's values, with the fields before and after. Luma's text
+// goes into the Luma description only, never into the officers' notes.
 func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, map[string]any) {
 	var p store.EventPatch
 	before, after := map[string]any{}, map[string]any{}
@@ -248,9 +249,9 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		before["endsAt"], after["endsAt"] = e.EndsAt, v
 	}
 	if ev.DescriptionMD != nil {
-		if v := clipChars(*ev.DescriptionMD, 5000); strings.TrimSpace(v) != strings.TrimSpace(deref(e.Description)) {
-			p.Description = store.Opt[string]{Set: true, V: v}
-			before["description"], after["description"] = e.Description, v
+		if v := clipChars(*ev.DescriptionMD, 5000); strings.TrimSpace(v) != strings.TrimSpace(deref(e.LumaDescription)) {
+			p.LumaDescription = store.Opt[string]{Set: true, V: v}
+			before["lumaDescription"], after["lumaDescription"] = e.LumaDescription, v
 		}
 	}
 	if ev.MaxCapacity != nil && *ev.MaxCapacity >= 1 && (e.Capacity == nil || *e.Capacity != int64(*ev.MaxCapacity)) {

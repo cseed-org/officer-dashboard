@@ -103,8 +103,8 @@ func (e *env) event(id, status, lumaURL string, starts time.Time) {
 	ev := store.Event{ID: id, Name: "Demo night " + id, StartsAt: starts.UTC().Format("2006-01-02T15:04:05.000Z"), Status: status, DesignNeed: "unknown", CreatedAt: store.Ms(e.now.UnixMilli()), UpdatedAt: store.Ms(e.now.UnixMilli())}
 	end := starts.Add(2 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 	ev.EndsAt = &end
-	loc, desc := "Room 101", "Bring a **laptop**."
-	ev.Location, ev.Description = &loc, &desc
+	loc, notes, desc := "Room 101", secretNotes, "Bring a **laptop**."
+	ev.Location, ev.Description, ev.LumaDescription = &loc, &notes, &desc
 	if lumaURL != "" {
 		ev.LumaURL = &lumaURL
 	}

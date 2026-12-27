@@ -475,7 +475,7 @@ func jobSnapshot(j *store.Job) map[string]any {
 func eventSnapshot(e *store.Event) map[string]any {
 	return map[string]any{
 		"id": e.ID, "lumaId": e.LumaID, "name": e.Name, "startsAt": e.StartsAt, "endsAt": e.EndsAt, "location": e.Location, "url": e.URL,
-		"hostUserId": e.HostUserID, "status": e.Status, "description": e.Description, "capacity": e.Capacity, "hostSubteamId": e.HostSubteamID,
+		"hostUserId": e.HostUserID, "status": e.Status, "description": e.Description, "lumaDescription": e.LumaDescription, "capacity": e.Capacity, "hostSubteamId": e.HostSubteamID,
 		"lumaUrl": e.LumaURL, "notionUrl": e.NotionURL, "designNeed": e.DesignNeed, "hasCover": e.CoverUpdatedAt != nil,
 		"tentativeFrom": e.TentativeFrom, "tentativeTo": e.TentativeTo,
 		"createdAt": isoMs(int64(e.CreatedAt)), "updatedAt": isoMs(int64(e.UpdatedAt)),
