@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -153,5 +154,25 @@ func TestPortalNeverShowsNotes(t *testing.T) {
 	// Nor does the officers' own list carry them: they are read one record at a time.
 	if r := e.mustOK(e.do("GET", "/api/buildspace-launchpad", nil, e.officer())); strings.Contains(string(r.Raw), secret) {
 		t.Error("the project list carries notes")
+	}
+}
+
+// A service token that acts for an officer: the entry says both, and open tabs name the officer.
+func TestNoteAddedThroughATokenNamesBoth(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.exec(`INSERT INTO service_tokens(id,name,token_hash,prefix,scopes,created_by,created_at) VALUES('tok-notes','test','synthetic-hash','test','[]','user-leadership',0)`)
+	c := &Ctx{S: e.srv, R: httptest.NewRequest("POST", "/", nil), User: &store.User{ID: "user-priya"}, Token: &store.ServiceToken{ID: "tok-notes"}}
+	if err := e.db.Write(context.Background(), func(w *store.Queries) error {
+		_, added, err := c.addNote(w, eventNotes("event-hack-night"), store.NoteEntry{Key: "k", Date: testNow, Body: "Venue moved"})
+		if err == nil && !added {
+			t.Error("not added")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT actor_user_id||' '||actor_token_id FROM audit_log WHERE action='event.note_added'`); got != "user-priya tok-notes" {
+		t.Fatalf("audited as %v", got)
 	}
 }
