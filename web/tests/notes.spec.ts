@@ -23,8 +23,9 @@ async function edit(page: Page) {
   return editor;
 }
 
-/** Press keys that move the cursor. The editor hears of a move a moment later, and typing before that lands at the old place. */
+/** Press keys that move the cursor. For 50 ms after a click or a key of its own, the editor takes no move from the browser: nobody is that fast. */
 async function move(page: Page, ...keys: string[]) {
+  await page.waitForTimeout(100);
   for (const key of keys) {
     await page.keyboard.press(key);
     await page.waitForTimeout(100);
