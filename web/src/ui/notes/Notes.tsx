@@ -5,7 +5,8 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { NOTES_MAX, type RecordNotes } from '../../lib/contracts';
+import { NOTES_MAX } from '../../core/constants';
+import type { RecordNotes } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { usePeers, type Presence } from '../../lib/live';
