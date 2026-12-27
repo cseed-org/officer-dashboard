@@ -278,6 +278,8 @@ dashboard and the host services send, each with a switch. Changes take effect at
 - The backup service and the updater read the settings without the dashboard running. The backup service
   passes the Worker's to it every minute, with a lease of 150 seconds, so a change takes up to a minute
   and an expired lease sends alerts again.
+- One alert has no switch: the Worker always says when it removes [an unusual number of older
+  snapshots](deploy/backups.md#alerts-from-the-backup-worker).
 
 ## Sessions and security headers
 
