@@ -23,9 +23,12 @@ async function edit(page: Page) {
   return editor;
 }
 
-/** Press keys that move the cursor. For 50 ms after a click or a key of its own, the editor takes no move from the browser: nobody is that fast. */
+/**
+ * Press keys that move the cursor. For 200 ms after it gets the focus, prosemirror-view puts a cursor that jumps to
+ * the very start back (it takes the jump for the browser's own), and it reads each move a moment later.
+ */
 async function move(page: Page, ...keys: string[]) {
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(300);
   for (const key of keys) {
     await page.keyboard.press(key);
     await page.waitForTimeout(100);
