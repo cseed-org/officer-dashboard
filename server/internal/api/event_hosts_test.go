@@ -176,6 +176,19 @@ func TestStatusOnlyCoversEveryEventField(t *testing.T) {
 			continue
 		}
 		f := reflect.ValueOf(&base).Elem().Field(i)
+		if f.Type() == reflect.TypeOf(eventTexts{}) {
+			for j := 0; j < f.NumField(); j++ {
+				if !f.Type().Field(j).IsExported() {
+					continue // what a text was made from changes nothing by itself
+				}
+				in := base
+				reflect.ValueOf(&in).Elem().Field(i).Field(j).FieldByName("Set").SetBool(true)
+				if in.statusOnly() {
+					t.Errorf("statusOnly ignores eventInput.%s.%s", name, f.Type().Field(j).Name)
+				}
+			}
+			continue
+		}
 		// Each way the field can be sent: a validate.Field's Set, or each Set flag of hostInput.
 		var flags []string
 		switch {
