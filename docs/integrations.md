@@ -231,12 +231,12 @@ else, with one service token that holds three scopes:
 
 | Scope | Dobby can |
 | --- | --- |
-| `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar, and officers' names, teams and Discord IDs |
-| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings |
+| `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar with who is invited, and officers' names, teams and Discord IDs; ask whether an email address signs an active officer in |
+| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings with their guests; read and set the officer's own address for calendar invitations |
 | `dobby:requests` | Create, submit and follow the officer's own purchase and design requests, and attach receipts |
 
 No scope reaches the ledger, budgets, members, contacts, accounts, tokens or settings, and none can approve, deny
-or settle. The answers have no email addresses. The [endpoint table](api.md#endpoints) has every route.
+or settle. The only email addresses in the answers are the officer's own, from `calendar-email`. The [endpoint table](api.md#endpoints) has every route.
 
 **Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
 tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
@@ -250,7 +250,7 @@ Behind Cloudflare Access, Dobby also sends the two headers of the `officer-dashb
 officer and does what both the scope and the officer's own permissions allow, so Dobby must take the ID from
 Discord's own event, never from what a message says. An unknown or inactive officer is a 403, and one who
 hasn't finished setup is a 403 `onboarding_required`. Only `dobby:read` routes work without the header, for
-digests and countdowns: they show what every officer sees. Requests belong to the officer. The audit log names
+digests and countdowns: they show what every officer sees. `officers/check` always needs it. Requests belong to the officer. The audit log names
 the officer and the token. Reads aren't in it: they update **Used** on the token in Settings, at most every five
 minutes.
 
@@ -265,7 +265,19 @@ minutes.
   invites go out. Nothing was saved: show the officer the meeting as it is now, and ask again with a new key.
 - Meetings email their guests only with `sendInvites: true`. Repeating meetings, deadlines and invitations from
   outside have `editable: false` and are changed in the dashboard.
+- `addInvitees` and `removeInvitees` on a meeting are lists of `{kind, id}`, with `kind` `user` or `subteam`. Only
+  someone invited by name can be removed: an officer who is invited through a team is a 400. Guests invited by
+  email, and an invitation to everyone, can't be changed. A meeting's `guests` names officers and teams and has
+  only the number of guests by email.
 - Publishing or cancelling an event stays in the dashboard.
+- `PUT /api/agent/dobby/calendar-email` takes `calendarEmail`, or `null` for the account email, by [the same
+  rules](api.md#calendar-invitations) as in Settings. Reading it takes `dobby:write` too.
+
+**Is this an officer's address?** `POST /api/agent/dobby/officers/check` takes `emails`, 1 to 10 of them, and answers
+`{"active": [true, false]}` in the same order. Only the address an active officer signs in with is a yes. Their
+account, calendar or other email is a no, because officers set some of those themselves. Upper and lower case are
+the same; dots and `+` parts are not left out. It needs `dobby:read` and no `Idempotency-Key`, and it isn't in the
+audit log.
 
 **What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
 minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
@@ -284,7 +296,7 @@ The feed doesn't have these changes, so also read on a timer:
 
 A calendar item with a `sourceKind` of `event` or `program` is listed as that event or program, not as a meeting.
 
-**Limits.** Each token has 120 reads and 20 writes a minute, and each officer 10 writes a minute. Over one, the
+**Limits.** Each token has 120 reads, 20 writes and 30 checked addresses a minute, and each officer 10 writes a minute. Over one, the
 answer is 429 `rate_limited` with the seconds to wait in `Retry-After`; nothing was saved, so retry with the same
 `Idempotency-Key`. A repeat of a write that was made, and a write refused before it is tried, count as reads. One
 that is tried and fails counts as a write. Receipts also count toward the [upload limit](api.md#rate-limits).

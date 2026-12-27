@@ -104,7 +104,7 @@ func (c *Ctx) calendarPut() error {
 		next = &v
 	}
 	var out *CalendarSettings
-	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+	err = c.write(func(q *store.Queries) error {
 		old, err := q.OfficerCalendar(ctx, u.ID)
 		if err != nil {
 			return err

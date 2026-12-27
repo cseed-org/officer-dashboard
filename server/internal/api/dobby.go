@@ -25,7 +25,8 @@ import (
 // /api/agent/dobby/* is for Dobby, the club's Discord bot (docs/integrations.md#dobby). A request
 // needs a service token with the route's dobby:* scope, and names the officer it is for. It runs as
 // that officer, through the same handlers as the dashboard, so it can do what both the scope and the
-// officer may. The answers are their own small shapes (dobby_*.go), without email addresses.
+// officer may. The answers are their own small shapes (dobby_*.go), without email addresses except the
+// named officer's own (dobby_people.go).
 
 // dobbyOfficerHeader holds the Discord ID of the officer a request is for.
 const dobbyOfficerHeader = "X-Dobby-Officer"
@@ -50,12 +51,13 @@ var errDobbyRepeated = errors.New("dobby: repeated request")
 type dobbyLimits struct {
 	reads, writes *rateLimiter // keyed by token ID
 	officerWrites *rateLimiter // keyed by the officer's user ID
+	checks        *rateLimiter // addresses, keyed by token ID
 	// touching is set while a read's last_used_at waits for the writer.
 	touching *atomic.Bool
 }
 
-func newDobbyLimits(reads, writes, officerWrites int, now func() time.Time) dobbyLimits {
-	return dobbyLimits{newRateLimiter(reads, now), newRateLimiter(writes, now), newRateLimiter(officerWrites, now), new(atomic.Bool)}
+func newDobbyLimits(reads, writes, officerWrites, checks int, now func() time.Time) dobbyLimits {
+	return dobbyLimits{newRateLimiter(reads, now), newRateLimiter(writes, now), newRateLimiter(officerWrites, now), newRateLimiter(checks, now), new(atomic.Bool)}
 }
 
 func (c *Ctx) dobbyLimited(wait time.Duration, message string) error {
@@ -299,10 +301,12 @@ func dobbyReadAt(at string) (int64, error) {
 // dobbyUnchanged refuses a change to a record that isn't as Dobby showed it to the officer.
 func dobbyUnchanged(updatedAt, readAt int64) error {
 	if updatedAt != readAt {
-		return conflict("This changed since you last read it. Read it again, then ask the officer again.")
+		return errDobbyStale
 	}
 	return nil
 }
+
+var errDobbyStale = conflict("This changed since you last read it. Read it again, then ask the officer again.")
 
 type dobbyRef struct {
 	ID   string `json:"id"`
