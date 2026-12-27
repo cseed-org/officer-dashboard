@@ -163,6 +163,26 @@ test('refresh and a guest decision move the Registered tile with the Luma card',
   await expect(tile).toHaveText('31');
 });
 
+test('notes being typed stay when the event cannot be loaded again after a refresh', async ({ page }) => {
+  let reads = 0;
+  await open(page, '?id=ev-1', {
+    '/api/events/ev-1': () => (++reads === 2 ? 500 : detail(reads > 2 ? { location: 'Atrium' } : {})),
+    '/api/events/ev-1/luma/refresh': () => ({ luma: { ...luma, registered: 30 } }),
+  });
+  await page.getByRole('button', { name: 'Add notes' }).click();
+  const editor = page.getByRole('textbox', { name: 'Notes' });
+  await editor.click();
+  await page.keyboard.type('Half a thought');
+  await page.locator('[data-luma-refresh]').click();
+  const failed = page.locator('[data-event-detail]').getByRole('alert').filter({ hasText: 'Temporary failure' });
+  await expect(failed).toBeVisible();
+  await expect(editor).toHaveText('Half a thought');
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('[data-event-detail]')).toContainText('Atrium');
+  await expect(editor).toHaveText('Half a thought');
+});
+
 test('reflections show without a day of registrations, and the reason given is certain', async ({ page }) => {
   const metrics = { ...item('x').metrics, registered: 3, checkedIn: 2, reflections: 2, matchedReflections: 2 };
   await open(page, '?id=ev-1', {

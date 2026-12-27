@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { makeEvent, officer, openDialog, watchErrors } from './helpers';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { answer, makeEvent, moreMenu, officer, openDialog, question, watchErrors } from './helpers';
 
 /**
  * Notes on events and Buildspace projects, against the real server: entries that land while an officer
@@ -21,6 +21,25 @@ async function edit(page: Page) {
   await expect(editor).toHaveAttribute('contenteditable', 'true');
   await editor.click();
   return editor;
+}
+
+const saveNotes = (page: Page) => section(page).getByRole('button', { name: 'Save notes' }).click();
+const editorOf = (page: Page) => section(page).getByRole('textbox', { name: 'Notes' });
+const leaving = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
+
+/** An officer on the page of a new project of their own. */
+async function onProject(browser: Browser, notes = '') {
+  const a = await officer(browser, 'coordinator');
+  const id = `notes-${Date.now().toString(36)}`;
+  const api = `/api/buildspace-launchpad/projects/${id}`;
+  const r = await a.page.request.put(api, { data: { name: `Noted ${id}`, description: '', track: 'Software', stage: 'Ideating', links: [], mentorIds: [] } });
+  expect(r.ok(), await r.text()).toBe(true);
+  if (notes) expect((await a.page.request.put(`${api}/notes`, { data: { body: notes, base: '' } })).ok()).toBe(true);
+  return { ...a, id, api, path: `${api}/notes`, url: `/buildspace-launchpad?tab=projects&project=${id}`, end: async () => {
+    await a.page.request.delete(api);
+    await a.page.request.post(`${api}/archive`);
+    await a.ctx.close();
+  } };
 }
 
 test('an entry that lands while an officer types goes on top, and what they type stays under the cursor', async ({ browser }) => {
@@ -157,6 +176,212 @@ test('a save whose answer is lost is not doubled when an entry lands after it', 
     await save.click();
     await expect(section(a.page)).toContainText('Notes saved.');
     expect(await stored(b.page, path)).toBe('### Discussed Jan 5, 2027\n\nThe room moved\n\nOnly once');
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('every way out of a project asks before notes being typed are lost', async ({ browser }) => {
+  const a = await onProject(browser);
+  const { page } = a;
+  try {
+    await page.goto(a.url);
+    await edit(page);
+    await page.keyboard.type('Needs a mentor');
+    const ways: [string, () => Promise<unknown>][] = [
+      ['Archive project', () => page.locator('[data-lifecycle="archive"]').click()],
+      ['Delete project', async () => (await moreMenu(page, 'Delete project')).click()],
+      ['Edit project', () => page.getByRole('button', { name: 'Edit project' }).click()],
+      ['another tab', () => page.getByRole('tab', { name: 'Requests' }).click()],
+      ['Close', () => openDialog(page).getByRole('button', { name: 'Close', exact: true }).first().click()],
+      ['Escape', () => page.keyboard.press('Escape')],
+    ];
+    for (const [name, go] of ways) {
+      await go();
+      await expect(leaving(page), name).toBeVisible();
+      await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(editorOf(page), name).toHaveText('Needs a mentor');
+    }
+    // As a full page it is the same form, and is still guarded.
+    await page.getByRole('button', { name: 'Open as full page' }).click();
+    await expect(page).toHaveURL(new RegExp(`/${a.id}`));
+    await expect(editorOf(page)).toHaveText('Needs a mentor');
+    await page.locator('[data-record-back]').click();
+    await expect(leaving(page)).toBeVisible();
+    await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
+    // Given up for the question that follows: a No there does not leave an unguarded draft behind.
+    await page.locator('[data-lifecycle="archive"]').click();
+    await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
+    await expect(question(page)).toContainText('Archive Noted');
+    await answer(page, false);
+    await expect(section(page).getByRole('button', { name: 'Add notes' })).toBeVisible();
+    expect(await stored(page, a.path)).toBe('');
+  } finally {
+    await a.end();
+  }
+});
+
+test('an event as a full page still asks before notes being typed are lost', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const ev = await makeEvent(a.page);
+  try {
+    await a.page.goto(`/events?id=${ev.id}`);
+    await edit(a.page);
+    await a.page.keyboard.type('Bring badges');
+    await a.page.getByRole('button', { name: 'Open as full page' }).click();
+    await expect(a.page).toHaveURL(new RegExp(`/events/${ev.id}`));
+    for (const go of [() => a.page.locator('[data-record-back]').click(), () => a.page.locator('[data-edit-event]').click(), async () => (await moreMenu(a.page, 'Delete event')).click()]) {
+      await go();
+      await expect(leaving(a.page)).toBeVisible();
+      await leaving(a.page).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(editorOf(a.page)).toHaveText('Bring badges');
+    }
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+  }
+});
+
+for (const [what, archived] of [['moved to another cohort', false], ['archived', true]] as const)
+  test(`notes being typed stay when the list comes back without the project: ${what}`, async ({ browser }) => {
+    const a = await onProject(browser);
+    const { page } = a;
+    try {
+      // The list has one more page of activity, and by then a colleague has taken the project out of it.
+      await page.route(/\/api\/buildspace-launchpad(\?|$)/, async (route) => {
+        const older = new URL(route.request().url()).searchParams.has('activityCursor');
+        const url = new URL(route.request().url());
+        url.searchParams.delete('activityCursor');
+        const list = await (await route.fetch({ url: url.href })).json();
+        await route.fulfill({ json: { ...list, projects: older ? list.projects.filter((p: { id: string }) => p.id !== a.id) : list.projects, activityNextCursor: older ? null : 'older' } });
+      });
+      await page.goto(a.url);
+      await edit(page);
+      await page.keyboard.type('Half a thought');
+      if (archived) expect((await page.request.post(`${a.api}/archive`)).ok()).toBe(true);
+      await openDialog(page).getByRole('button', { name: 'Load older activity' }).click();
+      await expect(openDialog(page)).toContainText('no longer in this list');
+      await expect(editorOf(page)).toHaveText('Half a thought');
+      await saveNotes(page);
+      if (archived) {
+        await expect(section(page).getByRole('alert')).toContainText('archived');
+        await expect(editorOf(page)).toHaveText('Half a thought');
+        return;
+      }
+      await expect.poll(() => stored(page, a.path)).toBe('Half a thought');
+      // Nothing is unsaved any more: the panel follows the list.
+      await expect(openDialog(page)).toContainText('This record could not be found');
+    } finally {
+      await a.end();
+    }
+  });
+
+for (const [name, before, entry] of [
+  ['empty notes', '', false],
+  ['typed above older notes', 'Old line', false],
+  ['and an entry from a colleague', '', true],
+  ['above older notes, and an entry', 'Old line', true],
+] as const)
+  test(`typing on after a save whose answer is lost keeps one copy: ${name}`, async ({ browser }) => {
+    const a = await officer(browser, 'coordinator');
+    const b = await officer(browser, 'officer');
+    const ev = await makeEvent(a.page);
+    const path = `/api/events/${ev.id}/notes`;
+    const { page } = a;
+    try {
+      if (before) expect((await b.page.request.put(path, { data: { body: before, base: '' } })).ok()).toBe(true);
+      await page.goto(`/events?id=${ev.id}`);
+      const editor = await edit(page);
+      await page.keyboard.press('ControlOrMeta+Home');
+      await page.keyboard.type('Room is booked');
+      if (before) await page.keyboard.press('Enter');
+      const first = ['Room is booked', before].filter(Boolean).join('\n\n');
+      await page.route(`**${path}`, async (route) => {
+        if (route.request().method() === 'PUT') await route.fetch();
+        await route.abort();
+      });
+      await saveNotes(page);
+      await expect.poll(() => stored(b.page, path)).toBe(first);
+      await expect(section(page).getByRole('alert')).toBeVisible();
+      await editor.click();
+      await page.keyboard.press('ControlOrMeta+Home');
+      await page.keyboard.press('End');
+      await page.keyboard.type(' until nine');
+      if (entry) await add(b.page, path, 'one', 'The room moved');
+      const read = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === 'GET');
+      await page.unroute(`**${path}`);
+      await read;
+      if (entry) await expect(editor.locator('h3')).toHaveCount(1);
+      await saveNotes(page);
+      await expect(section(page)).toContainText('Notes saved.');
+      expect(await stored(b.page, path)).toBe([entry && '### Discussed Jan 5, 2027\n\nThe room moved', 'Room is booked until nine', before].filter(Boolean).join('\n\n'));
+    } finally {
+      await page.request.delete(`/api/events/${ev.id}`);
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+test('an entry that arrives on another tab of the project shows when the officer comes back', async ({ browser }) => {
+  const a = await onProject(browser, 'Before');
+  const b = await officer(browser, 'officer');
+  try {
+    await a.page.goto(a.url);
+    await expect(section(a.page)).toContainText('Before');
+    await openDialog(a.page).getByRole('tab', { name: 'Add entry' }).click();
+    await expect(openDialog(a.page).locator('[data-rich-text="body"]')).toHaveAttribute('data-state', 'ready');
+    const heard = a.page.waitForResponse((r) => r.url().endsWith(a.path) && r.request().method() === 'GET');
+    await add(b.page, a.path, 'one', 'The room moved');
+    await heard;
+    await openDialog(a.page).getByRole('tab', { name: 'Overview' }).click();
+    await expect(section(a.page)).toContainText('The room moved');
+    await expect(section(a.page).getByRole('button', { name: 'Edit notes' })).toBeVisible();
+  } finally {
+    await a.end();
+    await b.ctx.close();
+  }
+});
+
+test('a year of weekly entries: typing, live typing, undo and saving work, and little room is announced', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const ev = await makeEvent(a.page);
+  const path = `/api/events/${ev.id}/notes`;
+  const year = Array.from({ length: 66 }, (_, i) => `### Discussed Jan ${(i % 28) + 1}\n\n- **Decided** ${i}: ${'the room, the budget and who brings what '.repeat(19).trim()}\n- [Source](https://example.org/thread/${i})`).join('\n\n');
+  expect(year.length).toBeGreaterThan(56_000);
+  expect(year.length).toBeLessThan(58_000);
+  try {
+    expect((await a.page.request.put(path, { data: { body: year, base: '' } })).ok()).toBe(true);
+    await b.page.goto(`/events?id=${ev.id}`);
+    await expect(section(b.page)).toContainText('Discussed Jan 1');
+    await a.page.goto(`/events?id=${ev.id}`);
+    const editor = await edit(a.page);
+    await a.page.keyboard.press('ControlOrMeta+Home');
+    await a.page.keyboard.press('Enter');
+    await a.page.keyboard.press('ArrowUp');
+    await a.page.keyboard.press('Backspace'); // the heading that Enter left is plain text now
+    const words = 'Everyone says the new room is better than the old one. ';
+    const from = Date.now();
+    await a.page.keyboard.type(words + words);
+    const each = (Date.now() - from) / (2 * words.length);
+    console.log(`notes of ${year.length} characters: ${each.toFixed(1)} ms for each key`);
+    expect(each, 'ms for each key').toBeLessThan(100);
+    // A colleague sees a draft this long, and it is one undo away from what it was.
+    await expect(section(b.page)).toContainText('better than the old one. Everyone says');
+    await expect(editor).toContainText('Discussed Jan 1');
+    await saveNotes(a.page);
+    await expect(section(a.page)).toContainText('Notes saved.');
+    const now = await stored(a.page, path);
+    expect(now.endsWith(year)).toBe(true);
+
+    const full = `${'x'.repeat(58_800)}`;
+    expect((await b.page.request.put(path, { data: { body: full, base: now } })).ok()).toBe(true);
+    await a.page.reload();
+    await expect(section(a.page).locator('[data-notes-left]')).toContainText('Only 1,200 characters are left');
+    const r = await b.page.request.post(`${path}/entries`, { data: { key: 'full', body: 'y'.repeat(1400) } });
+    expect([r.status(), (await r.json()).error.code]).toEqual([409, 'notes_full']);
   } finally {
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();
