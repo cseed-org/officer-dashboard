@@ -141,7 +141,8 @@ type Service struct {
 	refreshMu sync.Mutex
 	refreshed map[string]time.Time // event id → last forced refresh
 
-	// covers has the cover of each event id last sent to Luma. Only the worker changes it. A restart
+	// covers has the cover of each event id last sent to Luma. Only the worker changes it, but for
+	// retryCover. A restart
 	// forgets it: the next push of an event uploads its cover once more.
 	covers sync.Map
 }
@@ -159,6 +160,15 @@ func (s *Service) cover(eventID string) cover {
 	v, _ := s.covers.Load(eventID)
 	c, _ := v.(cover)
 	return c
+}
+
+// retryCover lets the next pass send a cover again that failed, also one refused for good, and only the cover.
+func (s *Service) retryCover(e *store.Event) {
+	if c := s.cover(e.ID); c.problem != "" && e.CoverUpdatedAt != nil && c.at == *e.CoverUpdatedAt {
+		again := c
+		again.retry = s.ms()
+		s.covers.CompareAndSwap(e.ID, c, again)
+	}
 }
 
 // New builds the Service. Nothing runs until Run.
@@ -265,6 +275,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 // Run is the worker (status checks, Plus pushes, milestone alerts). It returns when ctx ends
 // and the call it is on has finished.
 func (s *Service) Run(ctx context.Context) {
+	if err := s.olderPlanOff(ctx); err != nil {
+		s.d.Log.Warn("luma: turning Luma off for older versions failed", "error", err)
+	}
 	if err := s.queueUnread(ctx); err != nil {
 		s.d.Log.Warn("luma: queueing status reads failed", "error", err)
 	}

@@ -104,6 +104,14 @@ func queueFree(ctx context.Context, w *store.Queries, now time.Time, all bool) e
 	return err
 }
 
+// olderPlanOff runs at start. A plan chosen while an older version ran stays in the column it reads,
+// and would send the notes to Luma at once when that version runs again (migration 0073).
+func (s *Service) olderPlanOff(ctx context.Context) error {
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		return w.Exec(ctx, `UPDATE luma_settings SET plan = 'none' WHERE plan <> 'none'`)
+	})
+}
+
 // queueUnread runs at start. A Free plan nobody chose was never switched to, so on Free it
 // queues the recent linked events never read.
 func (s *Service) queueUnread(ctx context.Context) error {

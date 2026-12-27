@@ -171,8 +171,8 @@ Changing the link clears the old figures. Attendance comes from CSV import.
 **Luma Plus** needs an API key, saved by an owner and not included in backups; without one it runs as Luma Free.
 
 - Publishing an event creates it on Luma (name, time, place, Luma description, cover), and later changes of these, of
-  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing. A
-  draft, cancelled or undated event is never published.
+  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing
+  that Luma already has. A draft, cancelled or undated event is never published.
 - **The Luma description** (`lumaDescription`, Markdown, 5,000 characters) is the public text. Its field shows beside the
   event's notes only while Luma Plus is in force and the event isn't No Luma; otherwise the text is kept, unseen. An event
   nobody ever wrote one for sends none, so a text on Luma stays; clearing one here clears it on Luma too. The update
@@ -194,8 +194,8 @@ Changing the link clears the old figures. Attendance comes from CSV import.
   Luma arrives here with the next change made there. A link
   Luma can't resolve shows an error until an officer fixes it. A new Luma event is made only for an event with
   no link.
-- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next such change,
-  a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
+- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next save of
+  the event, a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
   one: check the Luma calendar.**
 - **Register webhook** makes Luma post changes to `/api/hooks/luma`, which must bypass Cloudflare Access
   ([Cloudflare setup](deploy/cloudflare.md)). Deliveries are signed, checked for repeats for 7 days, refused

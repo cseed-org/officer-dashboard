@@ -95,7 +95,8 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 
 // Edited is Saved after a change of an event: it queues work only when the save changed something Luma
 // gets, or No Luma or the status. Saving the officers' notes sends nothing, so it can't put older
-// values back over a change made on Luma that hasn't arrived here. was is the event before the save.
+// values back over a change made on Luma that hasn't arrived here. Any save tries again what Luma
+// refused or never got. was is the event before the save.
 func (s *Service) Edited(ctx context.Context, w *store.Queries, was *store.Event, noLuma *bool) error {
 	e, err := w.EventByID(ctx, was.ID)
 	if err != nil {
@@ -107,6 +108,19 @@ func (s *Service) Edited(ctx context.Context, w *store.Queries, was *store.Event
 	}
 	if noLuma != nil && *noLuma != l.noLuma || lumaDiffers(was, e) {
 		return s.Saved(ctx, w, was.ID, noLuma)
+	}
+	plan, err := s.planOf(ctx, w)
+	if err != nil {
+		return err
+	}
+	if plan == PlanPlus && !l.noLuma && wantsPush(e, l) {
+		if l.syncError != nil || l.lumaID == "" {
+			if err := s.Saved(ctx, w, was.ID, nil); err != nil {
+				return err
+			}
+		} else {
+			s.retryCover(e)
+		}
 	}
 	_, err = w.Conn().ExecContext(ctx, `UPDATE luma_links SET edited_at = ?, notes_at = ? WHERE event_id = ?`, editedAt(was, l), int64(e.UpdatedAt), was.ID)
 	return err

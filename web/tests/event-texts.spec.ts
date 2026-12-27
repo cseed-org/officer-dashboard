@@ -8,10 +8,10 @@ import { shotsDir } from './shots';
 const NOTES = '## Before the day\n\n- Speaker fee: 200 dollars, paid by the club\n- Pick up the badges at noon\n\nAsk Facilities for a second table.';
 const PUBLIC = 'Three founders on their **first year**.\n\nBring a laptop. Snacks at six.';
 const SHOTS = shotsDir('event-texts');
-type State = { plan: 'none' | 'free' | 'plus'; noLuma?: boolean };
+type State = { plan: 'none' | 'free' | 'plus'; noLuma?: boolean; lumaEventId?: string };
 
 /** Shows the pages as they are on this plan. */
-async function onPlan(page: Page, id: string, { plan, noLuma = false }: State) {
+async function onPlan(page: Page, id: string, { plan, noLuma = false, lumaEventId }: State) {
   await page.route('**/api/lookups', async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), lumaPlan: plan } });
@@ -21,7 +21,7 @@ async function onPlan(page: Page, id: string, { plan, noLuma = false }: State) {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
     const body = await res.json();
-    body.event.luma = { ...body.event.luma, plan, noLuma };
+    body.event.luma = { ...body.event.luma, plan, noLuma, ...(lumaEventId ? { lumaEventId } : {}) };
     await route.fulfill({ response: res, json: body });
   });
 }
@@ -172,6 +172,14 @@ test('beside Save the form says when the Luma description is empty', async ({ pa
     await expect(said).toContainText('The Luma description is empty.');
     await lumaIn(page).fill('Doors at six');
     await expect(said).not.toContainText('The Luma description is empty.');
+    // On Luma with a text nobody wrote here: Luma can have one of its own.
+    await onPlan(page, ev.id, { plan: 'plus', lumaEventId: 'evt-own' });
+    await page.goto('about:blank');
+    await page.goto(`/events?edit=${ev.id}`);
+    await expect(said).toContainText('Luma keeps its own description until you write one here.');
+    await expect(said).not.toContainText('is empty');
+    await page.goto(`/events?id=${ev.id}`);
+    await expect(page.locator('[data-event-luma-text]')).toContainText('Luma keeps its own description until you write one here.');
     await onPlan(page, ev.id, { plan: 'none' });
     await page.goto('about:blank');
     await page.goto(`/events?edit=${ev.id}`);

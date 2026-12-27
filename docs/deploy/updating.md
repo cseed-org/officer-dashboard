@@ -228,11 +228,12 @@ text on Luma. So the migration sets Luma to **No Luma** for them: they send noth
 take nothing from it, while the newer version keeps the club's plan and key.
 
 - **Before you start an older version on such a database, tell the officers not to choose a plan in Settings > Luma
-  there.** With Luma Plus chosen, it would publish the notes with the next edit of an event, and replace them with the
-  text on Luma. With Luma Free, which also runs where nobody ever chose
-  a plan, its handoff kit offers the notes for copying.
+  there.** With Luma Plus chosen, it would publish the notes of events that wait to be sent at once, those of others
+  with their next edit, and replace notes with the text on Luma. With Luma Free, which also runs where nobody ever
+  chose a plan, its handoff kit offers the notes for copying.
 - Changes made on Luma meanwhile are missed. After going forward again, compare the events edited in between with their
-  Luma pages; what waited is sent then.
+  Luma pages; what waited is sent then. The newer version forgets a plan chosen in the older one and uses its own:
+  check it in Settings > Luma, which says No Luma when it never had one and somebody chose there.
 
 **Across a database change,** do not use the updater. Go back with a backup from before the update
 changed the database, which loses what was entered since. In a full store on `hourly` or `6h`, the updater's

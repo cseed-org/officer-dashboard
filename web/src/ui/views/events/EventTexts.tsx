@@ -21,9 +21,14 @@ export interface EventTextValues {
 
 export const usesLumaText = (plan: LumaPlan, noLuma: boolean) => plan === 'plus' && !noLuma;
 
-/** Said beside Save while the event would be on Luma without a text. */
-export const emptyLumaNote = (plan: LumaPlan, d: { noLuma: boolean; status: EventStatus; lumaDescription: string }) =>
-  usesLumaText(plan, d.noLuma) && d.status !== 'cancelled' && !d.lumaDescription.trim() ? ' The Luma description is empty.' : '';
+type Texts = Pick<EventDetailResponse['event'], 'lumaDescription' | 'lumaUrl' | 'lumaId' | 'luma'>;
+const LUMA_KEEPS = 'Luma keeps its own description until you write one here.';
+/** On Luma, and nobody ever wrote a text here: Luma's own isn't known here. */
+const lumaHasItsOwn = (e: Texts | null) => !!e && e.lumaDescription === null && !!(e.luma.lumaEventId || e.lumaUrl || e.lumaId);
+
+/** Said beside Save while the Luma description is empty. */
+export const emptyLumaNote = (plan: LumaPlan, d: { noLuma: boolean; status: EventStatus; lumaDescription: string }, saved: Texts | null) =>
+  !usesLumaText(plan, d.noLuma) || d.status === 'cancelled' || d.lumaDescription.trim() ? '' : lumaHasItsOwn(saved) ? ` ${LUMA_KEEPS}` : ' The Luma description is empty.';
 
 const publicHint = (onLuma: boolean) => (onLuma ? 'Anyone can read this on the event’s Luma page.' : 'Anyone can read this once the event is on Luma.');
 
@@ -131,7 +136,7 @@ export function EventTextsView({ event: e }: { event: EventDetailResponse['event
         <section class="event-luma-text" aria-labelledby={`luma-text-${e.id}-h`} data-event-luma-text>
           <h2 id={`luma-text-${e.id}-h`}>{LUMA_LABEL}</h2>
           <p class="field-hint">{publicHint(!!e.luma.lumaEventId)}</p>
-          <RichTextView value={e.lumaDescription} presence={live.lumaDescription} empty={none('No Luma description yet.', 'Add one')} />
+          <RichTextView value={e.lumaDescription} presence={live.lumaDescription} empty={none(lumaHasItsOwn(e) ? LUMA_KEEPS : 'No Luma description yet.', 'Add one')} />
         </section>
       )}
     </div>

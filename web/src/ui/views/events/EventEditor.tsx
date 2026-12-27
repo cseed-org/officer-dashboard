@@ -497,7 +497,7 @@ function EditorForm({
       </DrawerBody>
       <DrawerFoot>
         <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
-          {note.text}{said?.tone !== 'negative' && emptyLumaNote(plan, d)}
+          {note.text}{said?.tone !== 'negative' && emptyLumaNote(plan, d, event)}
           {id && note.go && (
             <>
               {' '}
