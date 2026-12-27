@@ -44,7 +44,7 @@ contract and the routes.
 
 | Budget | Requests a minute | Routes |
 | --- | --- | --- |
-| Sign-in | 30 per IP | `/auth/*`, `GET /api/portal/invite`, `POST /oauth/*` except the next two |
+| Sign-in | 30 per IP | `/auth/*`, `GET /api/portal/invite`, `GET /api/join`, `POST /oauth/*` except the next two |
 | Client registration | 5 per IP, 60 in all | `POST /oauth/register` |
 | Token refresh | 120 per IP | refreshes at `POST /oauth/token` |
 | Webhooks | 120 per IP | `/api/hooks/google-calendar`, `/api/hooks/luma` |
@@ -212,10 +212,19 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/health` | public |  | `HealthResponse` |  |
 | POST | `/api/ingest/buildspace-launchpad` | token:ingest:buildspace | `BuildspaceIngest` | `BuildspaceEntryResponse` |  |
 | POST | `/api/ingest/luma` | token:ingest:luma | `LumaIngestRequest` | `LumaIngestResponse` |  |
+| GET | `/api/invite-groups` | `invite_officers` |  | `InviteGroupsResponse` |  |
+| POST | `/api/invite-groups` | `invite_officers` | `InviteGroupCreateRequest` | `InviteGroupChange` |  |
+| PATCH | `/api/invite-groups/:id` | `invite_officers` | `InviteGroupUpdateRequest` | `InviteGroupChange` |  |
+| DELETE | `/api/invite-groups/:id` | `invite_officers` |  | `InviteGroupChange` |  |
+| GET | `/api/invite-groups/:id/link` | `invite_officers` |  | `InviteGroupLinkResponse` |  |
+| POST | `/api/invite-groups/:id/people` | `invite_officers` | `InviteGroupPeopleRequest` | `InviteGroupChange` |  |
+| PATCH | `/api/invite-groups/:id/people/:personId` | `invite_officers` | `InviteGroupPersonUpdateRequest` | `InviteGroupChange` |  |
+| DELETE | `/api/invite-groups/:id/people/:personId` | `invite_officers` |  | `InviteGroupChange` |  |
 | GET | `/api/invites` | `invite_officers` |  | `InvitesResponse` |  |
 | POST | `/api/invites` | `invite_officers` | `InviteCreateRequest` | `InviteResponse` |  |
 | PATCH | `/api/invites/:id` | `invite_officers` | `InviteUpdateRequest` | `InviteUpdateResponse` | for an accepted invite, also `edit_officers` |
 | DELETE | `/api/invites/:id` | `invite_officers` |  | `OkResponse` |  |
+| GET | `/api/join` | public | query `JoinQuery` | `JoinPreview` |  |
 | GET | `/api/lookups` | officer |  | `LookupsResponse` |  |
 | GET | `/api/me` | officer |  | `MeResponse` |  |
 | GET | `/api/me/agents` | officer |  | `ConnectedAgentsResponse` |  |
@@ -374,7 +383,8 @@ unknown page. While `DEV_AUTH_KEY` is set, `GET` and `POST /auth/dev` do the sam
   owner. `onboarding=reset` with these replays that person's onboarding.
 - `as=builder` or `as=mentor`, with an optional `user=<account id>`: a portal session.
 - `discord=<id>`: the normal account lookup and invite acceptance, never an owner. With `launchpad=<token>`
-  it accepts that Launchpad invite.
+  it accepts that Launchpad invite. With `group=<token>` it joins through that
+  [group invite](#group-invites), which still needs the request's verified Access email.
 - `as=owner`: refused (403) when `DEV_AUTH_KEY` is set, so it works only on a local server. `orgsetup=reset`
   with it starts organization setup again and **clears the organization's name**.
 
@@ -611,8 +621,53 @@ is `/onboarding?unavailable=1`, with no details.
 `onboarding_required` except `/api/me` and `/api/me/*`, `/api/portal/*`, `/api/health`, and `GET` of
 `/api/club/settings` and the welcome pictures. Accounts without an invite record are never gated.
 
-**Signing out.** `POST /auth/logout` accepts a form field `next=/login?invite=<token>`; any other value goes
-to `/login`. When the session cannot be deleted, the answer is a 500 and the cookie stays.
+**Signing out.** `POST /auth/logout` accepts a form field `next=/login?invite=<token>` or
+`next=/join?invite=<token>`; any other value goes to `/login`. When the session cannot be deleted, the answer is a 500 and the cookie stays.
+
+### Group invites
+
+One link lets up to 50 named people become officers with the same teams. `POST /api/invite-groups` takes
+`{people: [{name, email}], subteamIds, expiresInDays}` (1, 3, 7, 14 or 30) or `expiresAt` instead (at most 30
+days from now), and answers the `group`, its `link` (`/join?invite=<token>`), who was `skipped` and why, and
+what the added people wait for in Cloudflare (`access`). When everybody is skipped, `group` is null and there is
+no link. Everything here needs `invite_officers` in the browser. Agents and service tokens are refused.
+
+- **What it needs.** [Cloudflare Access verification](configuration.md), an email it verified on the
+  caller's own request, and the [token sealing key](configuration.md#token-sealing-key). Without them the list
+  answers `available: false` with `missing`, and creating a group or adding people is 409 `not_configured`.
+- **The link** stays the same until the group ends. `GET /api/invite-groups/:id/link` shows it again. The
+  token is looked up by its SHA-256 and kept encrypted for copying; the copy is erased when the group ends. It is
+  never in the audit log, a log, an error, search, an export or a live event.
+- **Skipped:** an active officer, an account that is off (`former_officer` only for `edit_officers`), a member
+  marked as a former officer without an account (`former_member`), someone with a pending invite, someone in
+  another group or already in this one, and an email that is twice in the list. The others are added. An account
+  is found by any of its emails, the old contact `email` included, and a marked member by any email on their record
+  in the directory's copy. `POST /api/invites` still invites a marked member.
+- **While it is open:** `POST …/people` adds people, `PATCH …/people/:personId` fixes a name or email, `DELETE`
+  removes someone who hasn't joined (409 once they have), `PATCH /api/invite-groups/:id` changes the end, and
+  `DELETE` turns the link off.
+- **Teams.** Creating, adding, fixing and extending need every permission the group's teams have at that moment.
+  Removing someone and turning the link off don't.
+- **The end.** When the time is over or the link is turned off, everyone who hasn't joined is deleted, and their
+  emails leave the Access group. Officers who joined keep their accounts. An ended group is listed for 7 days with
+  who joined and `neverJoined`. Audit entries about people of a group, the Access sync's included, therefore have
+  only ids and counts, never a name or email; whoever joined is named as any officer.
+
+**Joining.** The link leads through Cloudflare Access, then `/join`, then Discord (`/auth/login?group=<token>`).
+The email comes only from the verified Access assertion of the request that comes back from Discord, also in
+`report` mode, where an assertion that doesn't verify counts for nothing. It has to be waiting in that group. The
+Discord account can be any without an officer account. The new officer gets the listed name, that school email and
+the group's teams, with an accepted invite, so the setup gate applies. Everything is checked in the transaction
+that makes the account, so an email joins once.
+
+- A wrong, expired or turned-off link and an unlisted email all go to `/join?error=unavailable`, and
+  `GET /api/join?token=` answers `valid: false` for each. It names nobody but the caller's own verified email.
+- A Discord account that is an officer signs in as always and uses nobody's place. A deactivated one is refused
+  as always.
+- A Discord account with its own unexpired invite goes to `/join?error=own_invite`: its teams may differ, so the
+  person uses that invite or another account. No place is used.
+- As with a single invite, people can still join when a team got more permissions since, or when whoever invited
+  them left or lost the permission. A deleted team is replaced as for invites. With no team left nobody can join.
 
 ### Onboarding and profiles
 
@@ -706,8 +761,8 @@ column). It is separate from `email` and `calendarEmail`.
   400 on that field. `GET /api/me/profile` returns
   `emails: {schoolEmail, personalEmail, signInUses, locked}`. The other email stays editable, but a school
   email is never removed.
-- **One person per sign-in email.** An address that is another account's or a pending invite's (expired ones
-  included until revoked) is 409 and names them. Two people may share a school email while one of them signs
+- **One person per sign-in email.** An address that is another account's, a pending invite's (expired ones
+  included until revoked) or that of someone waiting in a group invite is 409 and names them. Two people may share a school email while one of them signs
   in with a personal one. Aliases (`name+club@`) count as different addresses, as they do for Cloudflare.
 - **Accounts without one** can exist, such as the bootstrap owner. When the server verifies Cloudflare
   Access (`enforce` or `report` mode), a signed-in browser request fills an empty sign-in email from the
@@ -732,8 +787,8 @@ one worker (`internal/accesssync`) keeps the dashboard's own Access group in ste
 them it makes no Cloudflare call. Setup, safety rules and recovery steps are in [Cloudflare
 setup](deploy/cloudflare.md).
 
-- **Who is in the group:** the `accessEmail` of every active account and every pending, unexpired invite. An
-  invite's email therefore gives access before the person has signed in with Discord. When an email leaves,
+- **Who is in the group:** the `accessEmail` of every active account and every pending, unexpired invite,
+  and of everyone waiting in an open group invite. An invite's email therefore gives access before the person has signed in with Discord. When an email leaves,
   the worker ends its Cloudflare sessions if the token may. Launchpad accounts are never involved, and
   ownership, team and permission changes change nothing.
 - **Order.** The dashboard change commits first. The worker plans, reads the group again just before
@@ -758,10 +813,19 @@ setup](deploy/cloudflare.md).
   recorded without a source, also when the person's address changed; an email added for an invite counts
   only once the invite is accepted. More in [Cloudflare
   setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
+- **Group invites.** Their additions wait (scope `group_adds`) when a pass has more than 10 of them, together
+  with those added in the last 24 hours without an approval, across groups and inviters; everything else goes on.
+  They never count toward the 10 additions of a pass or in the quarter of the emails, nor toward the 900 rules
+  while they wait, so other additions and removals are held as without them. Only those already in the Access group
+  take a place in the 900. Making a group, adding people or fixing an email
+  approves the plan at once when the caller has `approve_sign_in_changes`, this is its only hold, and its changes
+  are exactly the additions of that request. Someone who already waits, any other change or a hand edit leaves
+  everything waiting (`access: held`).
 - **`POST /approve`** names the plan's `fingerprint` (409 if it changed) and covers only that plan, until
   its write is verified: a failed write is retried without asking again, and a changed plan needs another
   approval. Going past 900 rules, or a preview on a group named `Officers` or `Launchpad` or with rules that
-  aren't plain emails, can't be approved.
+  aren't plain emails, can't be approved. When only people of group invites would go past 900, the rest can be
+  approved and they stay out.
 - **`POST /drift-checked`** takes the group the person saw (`plan.groupFingerprint`, 409 if it changed) as
   the dashboard's last state. With changes held, approve them instead. The plan lists only plain emails:
   other include rules are counted in `plan.nonEmailRules`, and exclude and require rules are only in

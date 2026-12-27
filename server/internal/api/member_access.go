@@ -450,6 +450,7 @@ var (
 	accessPaused  = MemberAccessDTO{"queued", "Cloudflare: queued. The Access sync is paused, so they are removed once it is resumed."}
 	accessHeld    = MemberAccessDTO{"held", "Cloudflare: held for approval in " + accesssync.Where + "."}
 	accessInvited = MemberAccessDTO{"by_hand", "Cloudflare: a pending officer invite still lets them in. Revoke it on the Officers page."}
+	accessGrouped = MemberAccessDTO{"by_hand", "Cloudflare: a group invite still lets them in. Remove them from it on the Officers page."}
 	accessNoSync  = MemberAccessDTO{"by_hand", "Cloudflare: the Access sync isn't set up on this server, so remove their email in Cloudflare by hand."}
 	accessForeign = MemberAccessDTO{"by_hand", "Cloudflare: their email wasn't added by the dashboard, so remove it in Cloudflare by hand."}
 )
@@ -497,6 +498,9 @@ func (c *Ctx) revokedAccess(ctx context.Context, q *store.Queries, memberEmails 
 		}
 		if err == nil && kind == "invite" {
 			return accessInvited, nil
+		}
+		if err == nil && kind == "group" {
+			return accessGrouped, nil
 		}
 	}
 	emails := []string{}

@@ -19,13 +19,17 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 		if r.NextAttemptAt > now.UnixMilli() || ctx.Err() != nil {
 			continue
 		}
-		if _, back := wanted[r.Email]; back {
+		ref := r.Group
+		if p, back := wanted[r.Email]; back {
+			if g := p.group(); g != nil {
+				ref = g
+			}
 			// Turned back on before the revoke went out: their access is wanted again.
 			_ = s.DB.Write(ctx, func(w *store.Queries) error {
 				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 					return err
 				}
-				return s.audit(ctx, w, "access.revoke_cancelled", r.Email, map[string]any{"email": r.Email}, now.UnixMilli())
+				return s.auditEmail(ctx, w, "access.revoke_cancelled", r.Email, ref, map[string]any{}, now.UnixMilli())
 			})
 			continue
 		}
@@ -43,7 +47,7 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 					return err
 				}
-				return s.audit(ctx, w, "access.revoked", r.Email, map[string]any{"email": r.Email, "result": result}, now.UnixMilli())
+				return s.auditEmail(ctx, w, "access.revoked", r.Email, ref, map[string]any{"result": result}, now.UnixMilli())
 			})
 		case status == http.StatusForbidden:
 			// Expected: the sync token has Access: Groups Edit only, so it may not end sessions.
@@ -53,7 +57,7 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 					return err
 				}
-				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
+				return s.auditEmail(ctx, w, "access.revoke_skipped", r.Email, ref, map[string]any{"reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
 			})
 			s.Log.Info("access sync: revoke_user refused (HTTP 403), as expected for a Groups Edit token; the session ends when it expires")
 		default:
@@ -64,7 +68,7 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 					if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 						return err
 					}
-					return s.audit(ctx, w, "access.revoke_failed", r.Email, map[string]any{"email": r.Email, "error": err.Error(), "attempts": attempts}, now.UnixMilli())
+					return s.auditEmail(ctx, w, "access.revoke_failed", r.Email, ref, map[string]any{"error": err.Error(), "attempts": attempts}, now.UnixMilli())
 				})
 				s.alert(ctx, "access-revoke-failed", "Cloudflare kept refusing to end a removed officer's session. They are out of the group; the audit log has the error.")
 				continue
