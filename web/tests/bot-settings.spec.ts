@@ -56,6 +56,8 @@ test('nothing saved yet: every field is empty, and the page says what that means
   const { panel } = await open(page, NEVER);
   await expect(panel).toContainText('which this page can’t show');
   await expect(panel).toContainText('takes a few minutes');
+  await expect(panel).toContainText('tells the officers in their Discord channel');
+  await expect(panel).toContainText('doesn’t show whether the bot refused a change');
   await expect(panel.getByLabel('Member role ID')).toHaveValue('');
   await expect(panel.getByLabel('Practice mode')).toHaveValue('setup');
   await expect(panel.getByRole('button', { name: 'Go back to the values from setup' })).toHaveCount(0);
@@ -123,6 +125,7 @@ for (const theme of ['light', 'dark'] as const) {
     const shot = (name: string) => page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     await shot('page');
     await panel.getByLabel('Practice mode').selectOption('off');
+    await panel.getByRole('button', { name: 'Go back to the values from setup' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await shot('page-end');
     await save.click();
     await expect(question(page)).toBeVisible();

@@ -38,8 +38,9 @@ export function BotSettingsPanel() {
         An empty setting uses the value from the bot’s setup, which this page can’t show. The server and the bot’s keys are part of the setup and can’t be changed here.
       </p>
       <p class="snote">
-        The bot takes a few minutes to pick up a change, and checks it in Discord first. If something isn’t safe there, it keeps the settings it had and tells the officers in their channel. This page can’t show whether the bot uses a change yet.
+        The bot takes a few minutes to pick up a change, and checks it in Discord first. If something isn’t safe there, it refuses the change, keeps the settings it had and tells the officers in their Discord channel. This page doesn’t show whether the bot refused a change or uses it yet.
       </p>
+      <p class="snote">To copy IDs, turn on Developer Mode in Discord: User Settings → Advanced.</p>
       {note && <Notice tone="positive">{note}</Notice>}
       <BotSettingsForm key={state.data.revision} saved={state.data} onSaved={saved} onTyping={() => setNote('')} onReload={state.reload} />
     </div>
@@ -133,9 +134,6 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
 
   return (
     <form class="form" noValidate {...props} onSubmit={(e) => void save(e)}>
-      <p class="field-hint">
-        To copy IDs, turn on Developer Mode in Discord: User Settings → Advanced.
-      </p>
       <PanelHeading>Roles</PanelHeading>
       {ID_FIELDS.filter((k) => k !== 'officerChannelId').map(idField)}
       <PanelHeading>Channels</PanelHeading>
