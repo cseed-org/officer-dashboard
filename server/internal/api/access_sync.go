@@ -101,6 +101,7 @@ type AccessInviteGrantDTO struct {
 	Email       string  `json:"email"`
 	Name        string  `json:"name"`
 	InviteID    string  `json:"inviteId"`
+	GroupID     string  `json:"groupId,omitempty"` // they wait in this group invite
 	InvitedBy   *string `json:"invitedBy"`
 	FirstSentAt string  `json:"firstSentAt"`
 	ExpiresAt   *string `json:"expiresAt"`
@@ -176,17 +177,12 @@ func (c *Ctx) accessSyncStatus() error {
 		return err
 	}
 	for _, g := range grants {
-		out.Invites = append(out.Invites, AccessInviteGrantDTO{Email: g.Email, Name: g.Name, InviteID: g.InviteID, InvitedBy: g.InvitedByName,
+		out.Invites = append(out.Invites, AccessInviteGrantDTO{Email: g.Email, Name: g.Name, InviteID: g.InviteID, GroupID: g.GroupID, InvitedBy: g.InvitedByName,
 			FirstSentAt: isoMs(g.FirstSentAt), ExpiresAt: isoPtr(g.ExpiresAt), Reissues: g.Reissues,
 			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}
 	if h := accesssync.ParseHeld(st.HeldPlan); h != nil {
-		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
-		for _, x := range h.Holds {
-			if !x.Approvable {
-				d.Approvable = false
-			}
-		}
+		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: h.Refused() == "", HeldAt: isoPtr(st.HeldAt)}
 		out.Held = d
 	}
 	revs, err := q.AccessRevocations(ctx)
@@ -419,22 +415,17 @@ func (c *Ctx) accessSyncApprove() error {
 		if h == nil || h.Plan.Fingerprint != fingerprint {
 			return conflict("The held changes are different from the ones you reviewed. Look at them again before approving.")
 		}
-		for _, x := range h.Holds {
-			if !x.Approvable {
-				return conflict(x.Reason)
-			}
+		if reason := h.Refused(); reason != "" {
+			return conflict(reason)
 		}
 		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{ApprovedFingerprint: store.Set(fingerprint)}); err != nil {
 			return err
 		}
-		adds, removes := []string{}, []string{}
-		for _, it := range h.Plan.Adds {
-			adds = append(adds, it.Email)
+		entry, err := accesssync.ApprovedEntry(ctx, w, h.Plan, map[string]any{"fingerprint": fingerprint, "preview": h.Plan.Preview})
+		if err != nil {
+			return err
 		}
-		for _, it := range h.Plan.Removes {
-			removes = append(removes, it.Email)
-		}
-		return c.audit(ctx, w, "access.approved", "access_sync", "group", nil, map[string]any{"fingerprint": fingerprint, "preview": h.Plan.Preview, "adds": adds, "removes": removes})
+		return c.audit(ctx, w, "access.approved", "access_sync", "group", nil, entry)
 	})
 	if err != nil {
 		return err
@@ -552,6 +543,10 @@ func (c *Ctx) accessSyncRestore() error {
 		} else if !errors.Is(err, store.ErrNotFound) { // not found: an invite's email, or nobody's
 			return err
 		}
+		refs, err := w.GroupRefs(ctx)
+		if err != nil {
+			return err
+		}
 		ok, err := w.DeleteMissingAccessMember(ctx, email)
 		if err != nil {
 			return err
@@ -559,7 +554,8 @@ func (c *Ctx) accessSyncRestore() error {
 		if !ok {
 			return conflict("That email isn't marked as removed in Cloudflare by hand.")
 		}
-		return c.audit(ctx, w, "access.restore_requested", "access_sync", email, nil, map[string]any{"email": email})
+		entity, entry := accesssync.EmailEntry(email, refs[email], map[string]any{})
+		return c.audit(ctx, w, "access.restore_requested", "access_sync", entity, nil, entry)
 	})
 	if err != nil {
 		return err

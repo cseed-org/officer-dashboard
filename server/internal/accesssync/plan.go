@@ -40,7 +40,8 @@ const (
 	// one to three emails can still turn one person off without an approval (F-11). Emptying
 	// the group is still held, by G4.
 	HoldQuarterFloor = 4
-	// HoldWindow is how far back removals count toward G3, besides this pass's (F-10).
+	// HoldWindow is how far back removals and the additions of group invites count toward G3,
+	// besides this pass's (F-10).
 	HoldWindow = 24 * time.Hour
 )
 
@@ -54,6 +55,7 @@ const SetupPlaceholderEmail = "nobody@officer-dashboard.invalid"
 type Person struct {
 	Email, Name, Source      string
 	UserID, InviteID         string
+	GroupID, PersonID        string // the group invite they wait in, and who they are in it
 	InvitedBy, InvitedByName string
 	Owner                    bool
 }
@@ -67,6 +69,8 @@ type Input struct {
 	OwnerEmails map[string]bool
 	// RecentRemovals is how many account emails the dashboard removed in the last HoldWindow.
 	RecentRemovals int
+	// RecentGroupAdds is how many emails of group invites it added in that time without an approval.
+	RecentGroupAdds int
 	// QueuedRevocations is how many session endings are still waiting to be sent.
 	QueuedRevocations int
 	ActiveUsers       int
@@ -82,6 +86,7 @@ type Item struct {
 	Name      string   `json:"name,omitempty"`
 	Source    string   `json:"source,omitempty"`
 	InviteID  string   `json:"inviteId,omitempty"`
+	GroupID   string   `json:"groupId,omitempty"`
 	InvitedBy string   `json:"invitedBy,omitempty"`
 	AliasOf   []string `json:"aliasOf,omitempty"`
 	Note      string   `json:"note,omitempty"`
@@ -96,8 +101,9 @@ type Item struct {
 type Hold struct {
 	Guard  string `json:"guard"`
 	Reason string `json:"reason"`
-	// Scope is "all" (nothing is written), "removals" (additions still go through) or
-	// "account_removals" (only removals of account emails wait).
+	// Scope is "all" (nothing is written), "removals" (additions still go through),
+	// "account_removals" (only removals of account emails wait) or "group_adds" (only the
+	// additions of group invites wait).
 	Scope string `json:"scope"`
 	// Approvable: someone with Approve sign-in changes can approve this exact plan. The size limit can't be approved.
 	Approvable bool `json:"approvable"`
@@ -135,6 +141,10 @@ type Plan struct {
 	GroupFingerprint string `json:"groupFingerprint"`
 	// Fingerprint names this exact plan; the approval quotes it.
 	Fingerprint string `json:"fingerprint"`
+	// People of group invites, whom the limits of everybody else leave out: those in the Access group
+	// who stay, the removals among Removes, and those the last write added without an approval, but
+	// whose access.added entry isn't written yet.
+	groupStay, groupRemoves, groupLanded int
 	// NonEmailRules counts the include rules that aren't plain emails, which no list here names.
 	NonEmailRules int `json:"nonEmailRules"`
 }
@@ -156,7 +166,8 @@ var (
 	// G3: hold a pass with many changes.
 	g3Size = func(in *Input, p *Plan, managed int) *Hold {
 		// Only removals of account emails count (review R-3).
-		r, a := 0, len(p.Adds)
+		// People of group invites have their own, stricter limit (g3Groups) and stop nothing else.
+		r, a := 0, len(p.Adds)-groupAdds(p)
 		for _, it := range p.Removes {
 			if it.Account {
 				r++
@@ -182,13 +193,36 @@ var (
 		}
 		return nil
 	}
+	// G3 for group invites: one person can add many with them, so their additions are also counted
+	// over the last 24 hours, across groups and inviters. Only they wait.
+	g3Groups = func(in *Input, p *Plan) *Hold {
+		n, recent := groupAdds(p), in.RecentGroupAdds+p.groupLanded
+		if n == 0 || n+recent <= HoldAdditions {
+			return nil
+		}
+		reason := countNoun(n, "person", "people") + " from group invites " + pick(n, "waits", "wait") + " for someone with Approve sign-in changes: "
+		if recent == 0 {
+			reason += "more than " + strconv.Itoa(HoldAdditions) + " at once need an approval."
+		} else {
+			reason += "with the " + strconv.Itoa(recent) + " added without an approval in the last 24 hours, that is over the limit of " + strconv.Itoa(HoldAdditions) + "."
+		}
+		return &Hold{Guard: "G3", Scope: "group_adds", Approvable: true, Reason: reason}
+	}
 	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
 		left := p.RulesAfter
+		if limit := gLimit(in, p); g3Groups(in, p) != nil || limit != nil && limit.Scope == "group_adds" {
+			left -= groupAdds(p) // they wait, so they don't fill the group
+		}
 		if in.Group.Emails()[SetupPlaceholderEmail] {
 			left--
 		}
-		if len(p.Removes) > 0 && left == 0 {
+		// Nor do people of group invites when it would lose everybody else.
+		others := p.RulesAfter - groupAdds(p) - p.groupStay
+		if in.Group.Emails()[SetupPlaceholderEmail] {
+			others--
+		}
+		if len(p.Removes) > 0 && left == 0 || len(p.Removes) > p.groupRemoves && others == 0 {
 			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "This pass would leave the dashboard's Access group empty."}
 		}
 		if len(p.Adds)+len(p.Removes) > 0 && (in.ActiveOwners == 0 || in.ActiveUsers == 0) {
@@ -232,6 +266,11 @@ var (
 		return nil
 	}
 	gLimit = func(in *Input, p *Plan) *Hold {
+		n := groupAdds(p)
+		if n > 0 && p.RulesAfter > MaxRules && (p.RulesAfter-n <= MaxRules || len(p.Adds) == n) {
+			return &Hold{Guard: "limit", Scope: "group_adds", Approvable: false,
+				Reason: "The people from group invites who aren't in the Access group yet would take it past " + strconv.Itoa(MaxRules) + " rules (Cloudflare's limit is 1,000), so they wait. Remove rules by hand first."}
+		}
 		if p.RulesAfter > MaxRules && len(p.Adds) > 0 {
 			return &Hold{Guard: "limit", Scope: "all", Approvable: false,
 				Reason: "This would take the Access group past " + strconv.Itoa(MaxRules) + " rules (Cloudflare's limit is 1,000). Remove rules by hand first."}
@@ -256,7 +295,7 @@ func Build(in *Input) *Plan {
 		if !ok {
 			return Item{Email: email}
 		}
-		it := Item{Email: email, Name: w.Name, Source: w.Source, InviteID: w.InviteID, InvitedBy: w.InvitedByName}
+		it := Item{Email: email, Name: w.Name, Source: w.Source, InviteID: w.InviteID, GroupID: w.GroupID, InvitedBy: w.InvitedByName}
 		for _, other := range aliases[aliasKey(email)] {
 			if other != email {
 				it.AliasOf = append(it.AliasOf, other)
@@ -293,10 +332,18 @@ func Build(in *Input) *Plan {
 			continue
 		}
 		m, recorded := in.Members[email]
-		if g1Ours(m, recorded) {
+		w, wanted := in.Wanted[email]
+		inGroup := w.GroupID != "" || !wanted && m.Group != nil && !FromAccount(m)
+		if g1Ours(m, recorded) && !inGroup {
 			managed++
 		}
-		if _, wanted := in.Wanted[email]; wanted {
+		if m.State == StateAdding && m.Group != nil && !m.GroupApproved {
+			p.groupLanded++
+		}
+		if wanted {
+			if inGroup {
+				p.groupStay++
+			}
 			continue
 		}
 		switch {
@@ -310,6 +357,9 @@ func Build(in *Input) *Plan {
 		default:
 			it := item(email)
 			it.Account = FromAccount(in.Members[email])
+			if inGroup {
+				p.groupRemoves++
+			}
 			it.TakenOver = m.TakenOverAt != nil
 			p.Removes = append(p.Removes, it)
 		}
@@ -341,13 +391,24 @@ func Build(in *Input) *Plan {
 	}
 	p.RulesAfter = p.RulesBefore - removed + len(p.Adds)
 
-	for _, h := range []*Hold{gWrongGroup(in, p), gLimit(in, p), g3Size(in, p, managed), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
+	for _, h := range []*Hold{gWrongGroup(in, p), gLimit(in, p), g3Size(in, p, managed), g3Groups(in, p), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
 		if h != nil {
 			p.Holds = append(p.Holds, *h)
 		}
 	}
 	p.Fingerprint = planFingerprint(p)
 	return p
+}
+
+// groupAdds is how many of a plan's additions are people waiting in group invites.
+func groupAdds(p *Plan) int {
+	n := 0
+	for _, it := range p.Adds {
+		if it.GroupID != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // FromAccount reports whether the dashboard added this email for an account, judged by where
@@ -376,7 +437,7 @@ func memberSource(p Person) *string {
 // Decide applies the holds no one has approved: what this pass may write.
 func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	lifted := approved != nil && *approved == p.Fingerprint
-	all, removals, accounts := false, false, false
+	all, removals, accounts, groups := false, false, false, false
 	for _, h := range p.Holds {
 		if lifted && h.Approvable {
 			continue
@@ -387,12 +448,17 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 			removals = true
 		case "account_removals":
 			accounts = true
+		case "group_adds":
+			groups = true
 		default:
 			all = true
 		}
 	}
 	if !all {
 		for _, it := range p.Adds {
+			if groups && it.GroupID != "" {
+				continue
+			}
 			add = append(add, it.Email)
 		}
 		if !removals {
@@ -411,6 +477,26 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 type HeldPlan struct {
 	Plan  *Plan  `json:"plan"`
 	Holds []Hold `json:"holds"`
+}
+
+// Refused is why nobody can approve this plan ("" when someone can). People of group invites who
+// can't go in don't keep the rest from being approved: they stay out.
+func (h *HeldPlan) Refused() string {
+	reason := ""
+	for _, x := range h.Holds {
+		if !x.Approvable && x.Scope != "group_adds" {
+			return x.Reason
+		}
+		if !x.Approvable {
+			reason = x.Reason
+		}
+	}
+	add, remove, _ := h.Plan.Decide(nil)
+	add2, remove2, _ := h.Plan.Decide(&h.Plan.Fingerprint)
+	if h.Plan.Preview || len(add2)+len(remove2) > len(add)+len(remove) {
+		return ""
+	}
+	return reason
 }
 
 // ParseHeld reads a stored held plan: nil for none, or one it can't read.

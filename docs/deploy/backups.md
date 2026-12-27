@@ -287,7 +287,7 @@ working.
 | Backup address | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
 | Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every request |
 | Backup client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access |
-| Token sealing key | `secrets/app/token-sealing-key` | Opens the Google sign-ins stored in the database. Never replace it ([Token sealing key](../configuration.md#token-sealing-key)) |
+| Token sealing key | `secrets/app/token-sealing-key` | Opens the Google sign-ins and the links of open group invites stored in the database. Never replace it ([Token sealing key](../configuration.md#token-sealing-key)) |
 | Keys saved in the dashboard | `secrets/app-managed/` | Keys an owner pasted in Settings. They are files on the host, so **no backup holds them**: bring them with `scripts/setup export` and `import`, or paste them again |
 | Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
 | Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them: these files are the only copy on the host |

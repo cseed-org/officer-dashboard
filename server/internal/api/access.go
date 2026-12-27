@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/lumasync"
@@ -186,6 +187,8 @@ func (v *AccessVerifier) keysLoaded() bool {
 // assertion carries a common_name and an empty sub instead of a person.
 type accessIdentity struct {
 	Email string
+	// ASCII: the email was ASCII as it came. Lowering turns a few other letters into ASCII ones.
+	ASCII bool
 	// Tolerated names each check this token passed only by a tolerance 0.18.0 did not
 	// have (clock_skew, issuer_spelling, audience_case), for the log: on re-enabling,
 	// it says which of them production needed.
@@ -283,6 +286,7 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 	if claims.Sub != "" && claims.CommonName == "" {
 		if email := strings.ToLower(strings.TrimSpace(claims.Email)); len(email) <= 254 && validate.IsEmail(email) {
 			identity.Email = email
+			identity.ASCII = !strings.ContainsFunc(claims.Email, func(r rune) bool { return r > unicode.MaxASCII })
 		}
 	}
 	if claims.Exp <= now.Unix() || claims.Nbf > now.Unix() || claims.Iat > now.Unix() {
@@ -377,6 +381,9 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 			// In report mode too: the assertion was verified, so its email is as good.
 			if audience == v.audience && who.Email != "" {
 				r = r.WithContext(context.WithValue(r.Context(), accessEmailKey{}, who.Email))
+				if who.ASCII {
+					r = r.WithContext(context.WithValue(r.Context(), accessASCIIEmailKey{}, who.Email))
+				}
 			}
 		}
 		next.ServeHTTP(w, r)

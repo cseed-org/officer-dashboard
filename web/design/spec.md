@@ -324,7 +324,7 @@ Organization setup (`/org-setup`) and officer onboarding (`/onboarding`) share `
 - **After Finish setup** in organization setup, changes are made in Settings. The install checklist never blocks
   finishing.
 - **An invitation that can't be used** has one screen for every reason. It shows nothing about the invited person and
-  says to ask for a new link.
+  says to ask for a new link. A group invite's link that can't be used shows only the visitor's own email.
 - **Connections.** A saved secret is never shown or pre-filled. A connection managed on the server says how to change it
   there.
 - Wording is formal, specific and in sentence case: no jokes, exclamation marks or arrows in button labels.

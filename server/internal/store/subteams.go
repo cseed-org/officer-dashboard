@@ -113,12 +113,13 @@ func (q *Queries) UpdateSubteam(ctx context.Context, id string, p SubteamPatch) 
 	return cur, nil
 }
 
-// SubteamUsage counts the people, invites, events and calendar invitees on a team.
+// SubteamUsage counts the people, invites (open group invites too), events and calendar invitees on a team.
 func (q *Queries) SubteamUsage(ctx context.Context, id string) (SubteamUse, error) {
 	var u SubteamUse
 	err := q.q.QueryRowContext(ctx, `SELECT
  (SELECT count(*) FROM officer_subteams WHERE subteam_id=?1),
- (SELECT count(*) FROM invite_subteams WHERE subteam_id=?1),
+ (SELECT count(*) FROM invite_subteams WHERE subteam_id=?1)
+  + (SELECT count(*) FROM invite_group_subteams m JOIN invite_groups g ON g.id=m.group_id WHERE m.subteam_id=?1 AND g.ended_at IS NULL),
  (SELECT count(*) FROM events WHERE host_subteam_id=?1 OR id IN (SELECT event_id FROM event_host_teams WHERE subteam_id=?1)),
  (SELECT count(*) FROM org_cal_invitees WHERE kind='subteam' AND ref=?1)`, id).Scan(&u.Profiles, &u.Invites, &u.Events, &u.CalendarInvitees)
 	return u, err
@@ -187,6 +188,8 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
  AND NOT EXISTS(SELECT 1 FROM officer_subteams b WHERE b.user_id=a.user_id AND b.subteam_id<>?1)`,
 			`INSERT OR IGNORE INTO invite_subteams(invite_id,subteam_id) SELECT a.invite_id,?2 FROM invite_subteams a WHERE a.subteam_id=?1
  AND NOT EXISTS(SELECT 1 FROM invite_subteams b WHERE b.invite_id=a.invite_id AND b.subteam_id<>?1)`,
+			`INSERT OR IGNORE INTO invite_group_subteams(group_id,subteam_id) SELECT a.group_id,?2 FROM invite_group_subteams a WHERE a.subteam_id=?1
+ AND NOT EXISTS(SELECT 1 FROM invite_group_subteams b WHERE b.group_id=a.group_id AND b.subteam_id<>?1)`,
 			`UPDATE events SET host_subteam_id=?2 WHERE host_subteam_id=?1`,
 			`INSERT OR IGNORE INTO event_host_teams(event_id,subteam_id,position) SELECT event_id,?2,position FROM event_host_teams WHERE subteam_id=?1`,
 			// ref has no foreign key and (event_id,kind,ref) is the primary key: an event that
@@ -203,6 +206,7 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
 	for _, stmt := range []string{
 		`DELETE FROM officer_subteams WHERE subteam_id=?`,
 		`DELETE FROM invite_subteams WHERE subteam_id=?`,
+		`DELETE FROM invite_group_subteams WHERE subteam_id=?`,
 		`DELETE FROM org_cal_invitees WHERE kind='subteam' AND ref=?`,
 		`DELETE FROM event_host_teams WHERE subteam_id=?`,
 		`DELETE FROM subteams WHERE id=?`,
