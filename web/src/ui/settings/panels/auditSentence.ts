@@ -3,7 +3,7 @@
  * Home's activity says the same. Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
  */
 import type { AuditLogEntry } from '../../../lib/contracts';
-import { fmtDate } from '../../../lib/format';
+import { fmtDate, plural } from '../../../lib/format';
 import { TEAM_PERMISSIONS } from '../../../lib/teamPermissions';
 import { auditActor } from '../../widgets/activity/audit';
 
@@ -17,6 +17,8 @@ type Sentence = string | ((a: About) => string);
 
 const about = (verb: string, words: string): Sentence => (a) => `${verb} ${a.or(words)}`;
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+const people = (n: unknown) => (typeof n === 'number' ? plural(n, 'person', 'people') : 'people');
 
 const SENTENCES: Record<string, Sentence> = {
   'prefs.updated': 'changed their preferences',
@@ -59,6 +61,15 @@ const SENTENCES: Record<string, Sentence> = {
   'invite.revoked': (a) => `revoked ${a.name ? `${a.name}’s` : 'an'} invite`,
   'invite.accepted': 'accepted their invite',
   'invite.dm': (a) => (a.after.status === 'sent' ? 'sent an invite on Discord' : 'could not send an invite on Discord'),
+
+  'invite_group.created': (a) => `invited a group of ${people(a.after.added)}`,
+  'invite_group.people_added': (a) => `added ${people(a.after.added)} to a group invite`,
+  'invite_group.person_updated': (a) => `changed ${a.or('someone')} in a group invite`,
+  'invite_group.person_removed': (a) => `removed ${a.or('someone')} from a group invite`,
+  'invite_group.expiry_changed': 'changed when a group invite’s link ends',
+  'invite_group.turned_off': 'turned off a group invite’s link',
+  'invite_group.expired': 'ended a group invite whose time was over',
+  'invite_group.joined': 'joined through a group invite',
 
   'subteam.created': (a) => `added ${a.name ? `the ${a.name} team` : 'a team'}`,
   'subteam.deleted': (a) => `removed ${a.name ? `the ${a.name} team` : 'a team'}`,

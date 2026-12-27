@@ -55,8 +55,8 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 		pattern, _ := strconv.Unquote(lit.Value)
 		method, path, ok := strings.Cut(pattern, " ")
 		if !ok || (!strings.HasPrefix(path, "/api/") && path != "/mcp" && path != "/mcp/{$}") ||
-			path == "/api/health" || path == "/api/portal/invite" {
-			return true // health and invite preview intentionally accept anonymous requests
+			path == "/api/health" || path == "/api/portal/invite" || path == "/api/join" {
+			return true // health and the invite previews intentionally accept anonymous requests
 		}
 		path = strings.NewReplacer("{$}", "", "{id}", "audit-target", "{userId}", "audit-target",
 			"{contactId}", "audit-target", "{guestId}", "audit-target", "{report}", "trial-balance", "{name}", "discord-bot", "{permission}", "admin", "{link}", "notion").Replace(path)
@@ -72,7 +72,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 		}
 		return true
 	})
-	if n != 241 { // current inventory of private literal registrations
+	if n != 249 { // current inventory of private literal registrations
 		t.Fatalf("route enumeration unexpectedly incomplete: %d registrations", n)
 	}
 	// Mounted in server.go, not routes.go: a delivery carries Luma's signature, not a session.

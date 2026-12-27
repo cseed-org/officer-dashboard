@@ -27,7 +27,7 @@ checked in.
 
 This works even when owners already exist, so anyone with shell or database access can add an owner. Discord
 login never grants a permission or ownership; it creates an officer account only for a pending, unexpired
-invite.
+invite, or for someone waiting in an open [group invite](api.md#group-invites) whose email Cloudflare verified.
 
 ## Setup before access
 
@@ -61,7 +61,7 @@ Plus event; Luma emails each of them.
 
 | Key | Name | Allows |
 | --- | --- | --- |
-| `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke) and adding an officer directly |
+| `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke), [group invites](api.md#group-invites) with their link, and adding an officer directly |
 | `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync, Remove, Undo and Delete, and [merging two records](members.md); all four also need **Deactivate accounts** when the member has an officer account); private officer contact details |
 | `deactivate_accounts` | Deactivate accounts | Deactivate and reactivate accounts. With **Edit officers**: make someone a former officer, or an officer again |
 | `manage_teams` | Manage teams | Create, rename and remove teams |
@@ -108,6 +108,8 @@ change is audited (`subteam.permissions_updated`). `GET /api/subteams` lists eac
 - You grant or remove a permission on a team only if you hold **Admin** and that permission.
 - You put someone, yourself included, on a team (invite, add officer, officer edit, first team choice) only
   if you hold every permission that team has. Teams the person is already on are not rechecked.
+- A group invite's teams are checked again whenever someone adds people, fixes a person or changes when the link
+  ends. Removing someone and turning the link off only need **Invite and add officers**.
 - Removing a team that is in use moves its people to `reassignTo`, which follows the same rule.
 - In the dashboard, every team picker (invite, **add officer**, the officer drawer's Manage tab, a person's
   own profile, and the team to move people to when removing one) disables a team you may not assign and says

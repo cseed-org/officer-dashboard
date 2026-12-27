@@ -99,6 +99,9 @@ anyone else sees "A code has been emailed to you", but no code arrives.
 For officers, [step 11](#11-optional-let-the-dashboard-manage-officers) does it for you, in a group of its
 own.
 
+For a **group invite** (**Officers** → **Invite a group**), the dashboard lists the emails to add when it doesn't
+manage them. When the link ends or is turned off, take out the emails of whoever didn't join.
+
 Add the person's **School email**, or their **Personal email** when **Use personal email for sign-in** is
 ticked on their **Manage** tab: Cloudflare sends the code to that address.
 
@@ -370,7 +373,9 @@ How it stays safe:
 
   A restore alone holds nothing: when the group still matches the restored record, the next pass removes
   emails as usual. The quarter is taken of at least four emails. Clearing or changing an officer's email counts as a removal;
-  an expired or revoked invite does not.
+  an expired or revoked invite does not. Neither does the end of a group invite.
+- **A group invite of more than 10 people** is approved as it is made when the person making it has **Approve
+  sign-in changes** and nothing else is waiting. Otherwise it waits like any large change.
 - **An email the dashboard has no record of** is never removed on its own. The panel lists it under **Still in
   the group, not managed by the dashboard**, the Officers page marks the person **Still in Cloudflare:
   remove by hand**, and an alert is sent. Remove it in Cloudflare, or take it over.

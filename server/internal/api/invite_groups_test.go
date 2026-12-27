@@ -33,8 +33,17 @@ type lockedBuffer struct {
 	b  bytes.Buffer
 }
 
-func (l *lockedBuffer) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
-func (l *lockedBuffer) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
 
 func newGroupEnv(t *testing.T, mutate ...func(*Config)) *groupEnv {
 	t.Helper()
@@ -537,18 +546,18 @@ func TestInviteGroupTeamRule(t *testing.T) {
 	t.Parallel()
 	g := newGroupEnv(t)
 	// Priya can invite, and hold nothing else.
-	g.exec(`INSERT INTO subteams(id,name) VALUES('team-inviters','Inviters')`)
+	g.exec(`INSERT INTO subteams(id,name) VALUES('team-inviters','Inviters'),('team-stage','Stage')`)
 	g.grant("team-inviters", "invite_officers")
 	g.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES('user-priya','team-inviters')`)
 	priya := g.via("user-priya")
 	alex := []map[string]any{person("Alex", "alex@example.edu")}
 	expectStatus(t, "a team with more permissions", g.post("/api/invite-groups", groupBody(alex, "subteamIds", []string{"team-coordination"}), priya), 403)
-	r := g.mustOK(g.post("/api/invite-groups", groupBody(alex), priya))
+	r := g.mustOK(g.post("/api/invite-groups", groupBody(alex, "subteamIds", []string{"team-stage"}), priya))
 	path, token := "/api/invite-groups/"+r.str("group", "id"), tokenOf(t, r.str("link"))
 	pid := r.str("group", "people", 0, "id")
 
 	// The team gains a permission Priya lacks: Priya can take away, not add.
-	g.grant("team-events", "edit_officers")
+	g.grant("team-stage", "edit_officers")
 	expectStatus(t, "adding", g.post(path+"/people", map[string]any{"people": []map[string]any{person("B", "b@example.edu")}}, priya), 403)
 	expectStatus(t, "another email", g.do("PATCH", path+"/people/"+pid, map[string]any{"email": "b@example.edu"}, priya), 403)
 	expectStatus(t, "a later end", g.do("PATCH", path, map[string]any{"expiresInDays": 30}, priya), 403)
@@ -560,7 +569,7 @@ func TestInviteGroupTeamRule(t *testing.T) {
 	// A deleted team: the usual move takes the group along, and it can't go without one.
 	id2, token2 := g.invite(person("Casey", "casey@example.edu"))
 	expectStatus(t, "deleting a team a group gives", g.do("DELETE", "/api/subteams/team-events", nil, g.boss()), 409)
-	g.mustOK(g.do("DELETE", "/api/subteams/team-events?reassignTo=team-build", nil, g.boss()))
+	expectStatus(t, "moving it to another team", g.do("DELETE", "/api/subteams/team-events?reassignTo=team-build", nil, g.boss()), 204)
 	if got := g.scalar(`SELECT group_concat(subteam_id) FROM invite_group_subteams WHERE group_id=?`, id2); got != "team-build" {
 		t.Errorf("group's teams = %v", got)
 	}
@@ -740,6 +749,8 @@ func TestInviteGroupApprovesNothingElse(t *testing.T) {
 	g.exec(`INSERT INTO subteams(id,name) VALUES('team-inviters','Inviters')`)
 	g.grant("team-inviters", "invite_officers")
 	g.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES('user-priya','team-inviters')`)
+	g.mustOK(g.get("/api/invite-groups", g.via("user-priya"))) // records the email Priya signs in with
+	g.pass()
 	stays("no Approve sign-in changes", g, g.via("user-priya"), "held")
 	// Each person's row says it too, and an approver can still approve it by hand.
 	list := g.mustOK(g.get("/api/invite-groups", g.boss()))
@@ -747,7 +758,7 @@ func TestInviteGroupApprovesNothingElse(t *testing.T) {
 		t.Errorf("row: %s", list.Raw)
 	}
 	g.approve()
-	if n := len(g.fake.Emails()); n != 12 {
+	if n := len(g.fake.Emails()); n != 13 {
 		t.Errorf("%d emails after the approval by hand", n)
 	}
 
@@ -776,15 +787,14 @@ func TestInviteGroupApprovesNothingElse(t *testing.T) {
 
 func TestInviteGroupRefusesAgents(t *testing.T) {
 	t.Parallel()
-	g := newGroupEnv(t)
-	id, _ := g.invite(person("Alex", "alex@example.edu"))
-	_, tokens := connectAgent(t, g.testEnv, "user-leadership", "Group agent")
-	for tool := range toolNames(mcpRPC(g.testEnv, tokens.str("access_token"), "tools/list", nil)) {
+	g := newEnv(t)
+	_, tokens := connectAgent(t, g, "user-leadership", "Group agent")
+	for tool := range toolNames(mcpRPC(g, tokens.str("access_token"), "tools/list", nil)) {
 		if strings.Contains(tool, "invite_group") || strings.Contains(tool, "group_invite") {
 			t.Errorf("a tool for groups: %s", tool)
 		}
 	}
-	c := &Ctx{S: g.srv, Agent: "Group agent", W: httptest.NewRecorder(), R: httptest.NewRequest("GET", "/api/invite-groups/"+id+"/link", nil)}
+	c := &Ctx{S: g.srv, Agent: "Group agent", W: httptest.NewRecorder(), R: httptest.NewRequest("GET", "/api/invite-groups/any/link", nil)}
 	u, err := g.db.Read().UserByID(context.Background(), "user-leadership")
 	if err != nil {
 		t.Fatal(err)

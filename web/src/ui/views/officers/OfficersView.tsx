@@ -16,10 +16,15 @@ import { type DirectoryRow, directoryColumns, formerRows, officerRow } from './f
 import { type SignInIssue, SignInAttentionList } from './SignInIssues';
 import { type InvitePrefill, InviteDialog } from './InviteDialog';
 import { recentInvites, InvitesSection } from './InvitesSection';
+import { InviteGroupDialog } from './InviteGroupDialog';
+import { InviteGroupDrawer } from './InviteGroupDrawer';
+import { InviteGroupsSection } from './InviteGroupsSection';
+import { addedNote, type GroupOutcome } from './groups';
 import { OfficerDrawer } from './OfficerDrawer';
 import { supportColumns, SupportDrawer } from './SupportContacts';
 import { MyProfileDrawer } from './MyProfileDrawer';
 import './officers.css';
+import './invite-groups.css';
 
 export default function OfficersView({ me, section = 'directory', onInviteCount }: {
   me: CurrentUser;
@@ -35,10 +40,15 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const syncState = useApi('accessSyncStatus', {}, null, canSync);
   const sync = syncState.status === 'ready' ? syncState.data : null;
   const invites = invitesState.status === 'ready' ? invitesState.data : null;
-  const loadInvites = invitesState.reload;
+  const groupsState = useApi('inviteGroupsList', {}, null, canInvite);
+  const inviteGroups = useLastData(groupsState);
+  const loadInvites = () => {
+    invitesState.reload();
+    groupsState.reload();
+  };
   useEffect(() => {
-    if (invites) onInviteCount?.(recentInvites(invites.invites).length);
-  }, [invites]);
+    if (invites) onInviteCount?.(recentInvites(invites.invites).length + (inviteGroups?.groups.length ?? 0));
+  }, [invites, inviteGroups]);
   const [q, setQ] = useState('');
   const [team, setTeam] = useState('');
   const [sort, setSort] = useState<Sort<OfficerSort> | null>({ key: 'name', dir: 'asc' });
@@ -59,6 +69,14 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const invitesAsked = useRef(false);
   if (invitesState.status !== 'loading') invitesAsked.current = true;
   const inviteOpen = inviting === 'new' ? !prefill && invitesAsked.current : !!inviting && prefill?.id === inviting;
+  // `?group=new`, or the id of a group invite. What the last change to it did shows until it closes.
+  const groupParam = search.get('group');
+  const group = inviteGroups?.groups.find((g) => g.id === groupParam) ?? null;
+  const [outcome, setOutcome] = useState<GroupOutcome | null>(null);
+  const closeGroup = () => {
+    setOutcome(null);
+    if (groupParam) setParams({ group: null }, { replace: true });
+  };
   // My profile is in the address too (`?profile=me`), over whatever panel it was opened from.
   const mine = search.get('profile') === 'me';
   const showMine = (show: boolean) => {
@@ -129,6 +147,11 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
             <Icon name="plus" size={16} /><span>Invite officer</span>
           </button>
         )}
+        {canInvite && (
+          <button type="button" class="btn" data-open-group onClick={() => setParams({ group: 'new' })}>
+            <Icon name="users" size={16} /><span>Invite a group</span>
+          </button>
+        )}
       </PageActions>
       {failed && (
         <Notice tone="negative">
@@ -179,6 +202,8 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
 
       {section === 'invites' && canInvite && invitesState.status === 'loading' && <Loading label="Loading invites" />}
       {section === 'invites' && canInvite && invitesState.status === 'error' && <ErrorState error={invitesState.error} onRetry={loadInvites} />}
+      {section === 'invites' && canInvite && groupsState.status === 'error' && <ErrorState error={groupsState.error} onRetry={groupsState.reload} />}
+      {section === 'invites' && canInvite && inviteGroups && <InviteGroupsSection groups={inviteGroups.groups} onOpen={(id) => setParams({ group: id })} />}
       {section === 'invites' && canInvite && invites && (
         <InvitesSection
           me={me}
@@ -219,6 +244,25 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           officers={officers}
           onSent={refresh}
         />
+      )}
+      {canInvite && inviteGroups && (
+        <>
+          <InviteGroupDialog
+            me={me}
+            open={groupParam === 'new'}
+            setup={inviteGroups}
+            subteams={subteams}
+            onClose={closeGroup}
+            onCreated={(r) => {
+              const g = r.group!;
+              groupsState.set((d) => ({ ...d, groups: [g, ...d.groups.filter((x) => x.id !== g.id)] }));
+              setOutcome({ note: addedNote(g.people.length, r.access), skipped: r.skipped, access: r.access });
+              setParams({ group: g.id }, { replace: true });
+              refresh();
+            }}
+          />
+          <InviteGroupDrawer me={me} group={group} syncOn={inviteGroups.accessSync} outcome={outcome} setOutcome={setOutcome} ask={ask} onClose={closeGroup} onChanged={refresh} />
+        </>
       )}
       <MyProfileDrawer
         open={mine}
