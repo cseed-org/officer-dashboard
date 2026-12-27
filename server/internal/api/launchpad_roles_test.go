@@ -142,7 +142,7 @@ func TestLaunchpadRolesRefusals(t *testing.T) {
 		if scope == "bot:launchpad-roles" {
 			continue
 		}
-		other := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": scope, "scopes": []string{scope}}, e.director()))
+		other := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": scope, "scopes": []string{scope}}, e.owner()))
 		expectStatus(t, "a token for "+scope, e.get(rolesPath, bearer(other.str("plaintext"))), 403)
 	}
 	_, agent := connectAgent(t, e, "user-leadership", "Claude")
