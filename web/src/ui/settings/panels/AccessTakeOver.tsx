@@ -95,7 +95,7 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
                     These removals wait for someone with Approve sign-in changes, or until the hold lapses (within 24 hours for the removal limit). Release them now if you’re not sure.
                   </p>
                   {p.holds.map((h) => (
-                    <p key={h.guard} data-takeover-hold={h.guard}>
+                    <p key={h.guard + h.scope} data-takeover-hold={h.guard}>
                       {h.reason}
                     </p>
                   ))}

@@ -303,7 +303,7 @@ func (c *Ctx) mergeNeeds(accounts []store.User) *string {
 	return &out
 }
 
-// mergeInvites are the open invites with one of these emails, nil for an officer who may not see them.
+// mergeInvites are the open invites with one of these emails, group invites included, nil for an officer who may not see them.
 func (c *Ctx) mergeInvites(ctx context.Context, q *store.Queries, emails []string) ([]mergeAccountDTO, error) {
 	if !c.has(auth.InviteOfficers) {
 		return nil, nil
@@ -317,6 +317,17 @@ func (c *Ctx) mergeInvites(ctx context.Context, q *store.Queries, emails []strin
 		open := i.AcceptedAt == nil && (i.ExpiresAt == nil || *i.ExpiresAt > c.S.nowMs())
 		if open && slices.ContainsFunc(foldEmails(deref(i.SchoolEmail), deref(i.PersonalEmail)), func(e string) bool { return slices.Contains(emails, e) }) {
 			out = append(out, mergeAccountDTO{i.ID, i.Name, firstEmail(i.SchoolEmail, i.PersonalEmail)})
+		}
+	}
+	groups, err := q.InviteGroups(ctx, c.S.nowMs())
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range groups {
+		for _, p := range g.Waiting() {
+			if g.Live(c.S.nowMs()) && slices.ContainsFunc(foldEmails(deref(p.Email)), func(e string) bool { return slices.Contains(emails, e) }) {
+				out = append(out, mergeAccountDTO{p.ID, p.Name, deref(p.Email)})
+			}
 		}
 	}
 	return out, nil

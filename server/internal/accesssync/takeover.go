@@ -77,6 +77,8 @@ type TakeOverCandidate struct {
 	Match   string `json:"match"`
 	Owner   bool   `json:"owner,omitempty"`
 	Outcome string `json:"outcome"`
+
+	group *store.GroupRef // someone waiting in a group invite
 }
 
 // TakenOver is an email an owner took over that the dashboard still records.
@@ -219,7 +221,7 @@ func (s *Service) view(ctx context.Context, q *store.Queries) (*takeOverView, er
 func (v *takeOverView) classify(email string) TakeOverCandidate {
 	c := TakeOverCandidate{Email: email, Owner: v.in.OwnerEmails[email]}
 	if w, ok := v.in.Wanted[email]; ok {
-		c.Name, c.Match, c.Outcome = w.Name, MatchActive, OutcomeStays
+		c.Name, c.Match, c.Outcome, c.group = w.Name, MatchActive, OutcomeStays, w.group()
 		if w.Source == SourceInvite {
 			c.Match = MatchInvite
 		}
@@ -440,7 +442,13 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 		each := []map[string]any{}
 		for _, list := range [][]TakeOverCandidate{p.Stays, p.Removed, p.Kept} {
 			for _, c := range list {
-				each = append(each, map[string]any{"email": c.Email, "name": c.Name, "match": c.Match, "owner": c.Owner, "outcome": c.Outcome})
+				if c.group != nil { // so that their later entries have no email either
+					if err := w.SetAccessMemberGroup(ctx, c.Email, c.group, false); err != nil {
+						return err
+					}
+				}
+				_, entry := EmailEntry(c.Email, c.group, map[string]any{"name": c.Name, "match": c.Match, "owner": c.Owner, "outcome": c.Outcome})
+				each = append(each, entry)
 			}
 		}
 		guards := []string{}
@@ -537,7 +545,8 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		if !ok {
 			return refuse(409, "not_taken_over", "That email isn't one an owner took over.")
 		}
-		return s.auditBy(ctx, w, &actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now.UnixMilli())
+		entity, entry := EmailEntry(email, m.Group, map[string]any{"takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt})
+		return s.auditBy(ctx, w, &actor, "access.released", entity, entry, now.UnixMilli())
 	})
 }
 

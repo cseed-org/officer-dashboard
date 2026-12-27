@@ -88,7 +88,8 @@ func TestMultiTeamsMigrationKeepsEveryTeamAsAMembership(t *testing.T) {
  ('u-owner','team-events','+12065550100','01-15','President','Board'),('u-two','team-design','+12065550101','02-29',NULL,NULL),('u-three','team-build','+12065550102','12-31',NULL,NULL)`)
 	must(`UPDATE club_settings SET org_name='Club', org_setup_completed_at=5 WHERE id=1`)
 	// Everything that hangs off the two tables must survive the column drop.
-	const shape = `SELECT type||' '||name FROM sqlite_master WHERE tbl_name IN ('invites','officer_profiles') AND name NOT LIKE 'sqlite_%' ORDER BY 1`
+	const shape = `SELECT type||' '||name FROM sqlite_master WHERE tbl_name IN ('invites','officer_profiles') AND name NOT LIKE 'sqlite_%'
+ AND name NOT LIKE 'invites_group_email_%' ORDER BY 1` // 0071 adds these
 	before := column(t, db, shape)
 	if !strings.Contains(before, "trigger invites_no_existing_user") || !strings.Contains(before, "index invites_pending_access_email") {
 		t.Fatalf("unexpected starting schema: %s", before)

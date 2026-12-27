@@ -270,6 +270,8 @@ func onboardingOpenPath(method, p string) bool {
 	switch {
 	case p == "/api/me", strings.HasPrefix(p, "/api/me/"), p == "/api/health":
 		return true
+	case p == "/api/join": // a group invite's link, opened by someone who joined through it
+		return true
 	case p == "/api/portal", strings.HasPrefix(p, "/api/portal/"):
 		// Portal handlers never consult the officer identity.
 		return true

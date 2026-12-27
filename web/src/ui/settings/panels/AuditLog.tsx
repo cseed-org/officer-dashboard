@@ -22,7 +22,7 @@ const ENTITY_TYPES: [string, string][] = [
   ['program,program_track', 'Programs'],
   ['buildspace_launchpad_account,buildspace_launchpad_activity,buildspace_launchpad_cohort,buildspace_launchpad_person,buildspace_launchpad_project,buildspace_launchpad_schedule', 'Launchpad'],
   ['user,officer_profile,user_prefs', 'Officers'],
-  ['invite', 'Invites'],
+  ['invite,invite_group', 'Invites'],
   ['subteam', 'Teams'],
   ['access_sync', 'Sign-in list'],
   ['service_token', 'Tokens'],

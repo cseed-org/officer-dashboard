@@ -187,10 +187,11 @@ func (q *Queries) UpdateInviteDetails(ctx context.Context, id, name string, subt
 }
 
 // AccessEmailHolder names who already uses an access email, other than the Discord account
-// discordID: an account (kind "user") or a pending invite (kind "invite"). ErrNotFound when
-// nobody does.
+// discordID: an account (kind "user"), a pending invite (kind "invite") or someone waiting in a
+// group invite (kind "group"). ErrNotFound when nobody does.
 func (q *Queries) AccessEmailHolder(ctx context.Context, email, discordID string) (kind, name string, err error) {
 	err = q.q.QueryRowContext(ctx, `SELECT 'user', name FROM users WHERE access_email=? AND discord_id<>?
- UNION ALL SELECT 'invite', name FROM invites WHERE accepted_at IS NULL AND access_email=? AND discord_id<>? LIMIT 1`, email, discordID, email, discordID).Scan(&kind, &name)
+ UNION ALL SELECT 'invite', name FROM invites WHERE accepted_at IS NULL AND access_email=? AND discord_id<>?
+ UNION ALL SELECT 'group', name FROM invite_group_people WHERE email=? LIMIT 1`, email, discordID, email, discordID, email).Scan(&kind, &name)
 	return kind, name, notFound(err)
 }

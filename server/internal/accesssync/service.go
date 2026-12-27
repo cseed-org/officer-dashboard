@@ -297,26 +297,15 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 					return err
 				}
 			}
-			for _, email := range plan.Claims {
-				prior := in.Members[email].State
-				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
-					return err
-				}
-				action, entry := "access.added", addedEntry(in.Wanted[email], email)
-				if prior == StateMissing {
-					action = "access.readded_by_hand"
-				}
-				entry["was"], entry["confirmedBy"] = prior, "group read"
-				if err := s.audit(ctx, w, action, email, entry, nowMs); err != nil {
-					return err
-				}
+			if err := s.recordLanded(ctx, w, in, plan, nowMs); err != nil {
+				return err
 			}
 			for _, email := range plan.NewMissing {
 				note := "removed in Cloudflare by hand"
 				if err := w.SetAccessMember(ctx, email, StateMissing, nil, &note, nil, nowMs); err != nil {
 					return err
 				}
-				if err := s.audit(ctx, w, "access.drift", email, map[string]any{"email": email, "what": "removed_by_hand"}, nowMs); err != nil {
+				if err := s.auditEmail(ctx, w, "access.drift", email, in.Wanted[email].group(), map[string]any{"what": "removed_by_hand"}, nowMs); err != nil {
 					return err
 				}
 				newMissing++
@@ -346,14 +335,8 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				}
 				quickRemovals += quick
 			}
-			// An invite's email now held by an account (accepted, or carried over from an expired
-			// invite) is an account's from here on (R-4).
-			for email, m := range in.Members {
-				if p, ok := in.Wanted[email]; ok && m.Source != nil && *m.Source == MemberFromInvite && p.Source != SourceInvite {
-					if err := w.SetAccessMemberSource(ctx, email, MemberFromAccount); err != nil {
-						return err
-					}
-				}
+			if err := keepSources(ctx, w, in); err != nil {
+				return err
 			}
 			for _, email := range newUnmanaged {
 				if err := s.audit(ctx, w, "access.unmanaged", email, map[string]any{"email": email, "what": "in the group, not recorded by the dashboard: remove by hand"}, nowMs); err != nil {
@@ -484,11 +467,15 @@ func (s *Service) forgetRead() {
 }
 
 // addedEntry is the access.added audit detail, the same on the normal and the recovery path:
-// an invite grant names the invite and who sent it (F-5, F-6).
-func addedEntry(p Person, email string) map[string]any {
-	entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
+// an invite grant names the invite and who sent it (F-5, F-6). See auditEmail for people of group
+// invites. approved: someone approved the plan that added it, so g3Groups doesn't count it.
+func addedEntry(p Person, approved bool) map[string]any {
+	entry := map[string]any{"source": p.Source, "name": p.Name}
 	if p.Source == SourceInvite {
 		entry["inviteId"], entry["invitedBy"] = p.InviteID, p.InvitedBy
+	}
+	if approved {
+		entry["approved"] = true
 	}
 	if p.UserID != "" {
 		entry["userId"] = p.UserID
@@ -508,7 +495,7 @@ const maxAborts = 3
 // removed audits a confirmed removal and queues its session ending. account marks the email of
 // an account (counted by G3 over 24 hours). It reports 1 for a quick removal.
 func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m store.AccessMember, account bool, now int64, confirmedBy string) (int, error) {
-	entry := map[string]any{"email": email}
+	entry := map[string]any{}
 	if confirmedBy != "" {
 		entry["confirmedBy"] = confirmedBy
 	}
@@ -525,7 +512,12 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 	if err := w.QueueAccessRevocation(ctx, email, now); err != nil {
 		return 0, err
 	}
-	if err := s.audit(ctx, w, "access.removed", email, entry, now); err != nil {
+	if m.Group != nil {
+		if err := w.SetAccessRevocationGroup(ctx, email, m.Group); err != nil {
+			return 0, err
+		}
+	}
+	if err := s.auditEmail(ctx, w, "access.removed", email, m.Group, entry, now); err != nil {
 		return 0, err
 	}
 	if quick {

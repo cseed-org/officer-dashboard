@@ -1,0 +1,9 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import JoinView from '../ui/views/join/JoinView';
+---
+
+{/* Where a group's invite link lands (docs/api.md, "Group invites"). */}
+<AppLayout title="Join" bare description="Join the officer team">
+  <JoinView client:only="preact" />
+</AppLayout>
