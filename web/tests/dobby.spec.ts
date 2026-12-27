@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { fakeDobby } from './fake-dobby';
 import { devLoginSkipTour, devSession, devSignIn, isPhone, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
@@ -189,7 +190,11 @@ test('only this page and Settings may frame anything, and nothing may frame a re
   expect(own).toContain(`; frame-src ${dobby.origin} 'self'`);
   expect(own).toContain("frame-ancestors 'none'");
   expect(await policy('/settings')).toContain(`; frame-src ${dobby.origin} 'self'`);
-  for (const path of ['/', '/events', '/login', '/no-such-page']) expect(await policy(path), path).not.toContain('frame-src');
+  // Every page there is, also one added later.
+  const pages = readdirSync('src/pages', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.astro'));
+  const paths = pages.map((f) => `/${f.replaceAll('\\', '/').replace(/(^|\/)index\.astro$|\.astro$/, '').replace('[section]', 'users')}`);
+  expect(paths).toEqual(expect.arrayContaining(['/', '/events', '/settings', '/dobby']));
+  for (const path of paths.filter((p) => p !== '/settings' && p !== '/dobby')) expect(await policy(path), path).not.toContain('frame-src');
   const refused = await page.request.get('/api/dobby/sign-in?state=short', { maxRedirects: 0 });
   expect(refused.status()).toBe(400);
   expect(refused.headers()['x-frame-options']).toBe('DENY');

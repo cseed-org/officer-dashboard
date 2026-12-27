@@ -70,7 +70,7 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
   // Dobby's own page in a frame: the settings are Dobby's, and only their names are here.
-  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Dobby’s own settings, saved in Dobby.', needs: ['admin'],
+  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Changes apply at once in Dobby; keys and addresses are set on Dobby’s machine.', needs: ['admin'],
     words: [['Who may use Dobby', null], ['Approvals', null], ['Channels Dobby remembers', null], ['Weekly digest', null], ['Late events', null],
       ['Instagram messages', null], ['Welcome for new officers', null], ['Notes in Notion', null], ['Time zone', null]] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
