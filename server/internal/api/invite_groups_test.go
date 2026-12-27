@@ -409,7 +409,7 @@ func TestInviteGroupEnds(t *testing.T) {
 		if n := g.scalar(`SELECT count(*) FROM users WHERE discord_id=? AND active=1 AND access_email='alex@example.edu'`, newDiscord1); n != int64(1) {
 			t.Errorf("%s: the officer who joined changed", how)
 		}
-		if n := g.scalar(`SELECT count(*) FROM audit_log WHERE action=? AND json_extract(after_json,'$.joined')=1 AND json_extract(after_json,'$.removed')=1 AND json_extract(after_json,'$.people[0].name')='Blair'`, "invite_group."+how); n != int64(1) {
+		if n := g.scalar(`SELECT count(*) FROM audit_log WHERE action=? AND json_extract(after_json,'$.joined')=1 AND json_extract(after_json,'$.removed')=1 AND json_array_length(after_json,'$.personIds')=1`, "invite_group."+how); n != int64(1) {
 			t.Errorf("%s audited %v times", how, n)
 		}
 		g.clock = g.clock.Add(inviteGroupShown + time.Second)
@@ -687,7 +687,7 @@ func TestInviteGroupThroughTheAccessSync(t *testing.T) {
 	if n := len(g.fake.Emails()); n != 23 {
 		t.Fatalf("%d emails, want 23", n)
 	}
-	if n := g.scalar(`SELECT count(*) FROM audit_log WHERE action='access.approved' AND actor_user_id='user-leadership' AND json_extract(after_json,'$.inviteGroupId')=? AND json_array_length(after_json,'$.adds')=12`, r.str("group", "id")); n != int64(1) {
+	if n := g.scalar(`SELECT count(*) FROM audit_log WHERE action='access.approved' AND actor_user_id='user-leadership' AND json_extract(after_json,'$.inviteGroupId')=? AND json_array_length(after_json,'$.groupAdds')=12 AND json_array_length(after_json,'$.adds')=0`, r.str("group", "id")); n != int64(1) {
 		t.Errorf("the approval is audited %v times", n)
 	}
 	grants := g.mustOK(g.get("/api/admin/access-sync", g.boss()))

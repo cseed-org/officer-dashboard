@@ -90,8 +90,16 @@ CREATE TRIGGER access_sync_group_person_delete AFTER DELETE ON invite_group_peop
 --> statement-breakpoint
 CREATE TRIGGER access_sync_group_expiry AFTER UPDATE OF expires_at, ended_at ON invite_groups BEGIN UPDATE access_sync_state SET generation=generation+1 WHERE id=1; END;
 --> statement-breakpoint
--- The group invite the sync added an email for, and whether someone approved it. Kept from before the
--- write, so one that lands without an answer still counts toward the daily limit of group invites.
+-- The group invite the sync added an email for, who that is in it (invite_group_people.id), and
+-- whether someone approved it. Kept from before the write, so one that lands without an answer still
+-- counts toward the daily limit of group invites. No foreign keys: the person is deleted before their
+-- email leaves, and the audit log then names them by these ids, never by name or email.
 ALTER TABLE access_sync_members ADD COLUMN invite_group_id TEXT;
+--> statement-breakpoint
+ALTER TABLE access_sync_members ADD COLUMN invite_person_id TEXT;
+--> statement-breakpoint
+ALTER TABLE access_sync_revocations ADD COLUMN invite_group_id TEXT;
+--> statement-breakpoint
+ALTER TABLE access_sync_revocations ADD COLUMN invite_person_id TEXT;
 --> statement-breakpoint
 ALTER TABLE access_sync_members ADD COLUMN group_approved INTEGER NOT NULL DEFAULT 0 CHECK(group_approved IN (0,1));

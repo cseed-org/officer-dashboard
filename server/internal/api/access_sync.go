@@ -421,14 +421,11 @@ func (c *Ctx) accessSyncApprove() error {
 		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{ApprovedFingerprint: store.Set(fingerprint)}); err != nil {
 			return err
 		}
-		adds, removes := []string{}, []string{}
-		for _, it := range h.Plan.Adds {
-			adds = append(adds, it.Email)
+		entry, err := accesssync.ApprovedEntry(ctx, w, h.Plan, map[string]any{"fingerprint": fingerprint, "preview": h.Plan.Preview})
+		if err != nil {
+			return err
 		}
-		for _, it := range h.Plan.Removes {
-			removes = append(removes, it.Email)
-		}
-		return c.audit(ctx, w, "access.approved", "access_sync", "group", nil, map[string]any{"fingerprint": fingerprint, "preview": h.Plan.Preview, "adds": adds, "removes": removes})
+		return c.audit(ctx, w, "access.approved", "access_sync", "group", nil, entry)
 	})
 	if err != nil {
 		return err
@@ -546,6 +543,10 @@ func (c *Ctx) accessSyncRestore() error {
 		} else if !errors.Is(err, store.ErrNotFound) { // not found: an invite's email, or nobody's
 			return err
 		}
+		refs, err := w.GroupRefs(ctx)
+		if err != nil {
+			return err
+		}
 		ok, err := w.DeleteMissingAccessMember(ctx, email)
 		if err != nil {
 			return err
@@ -553,7 +554,8 @@ func (c *Ctx) accessSyncRestore() error {
 		if !ok {
 			return conflict("That email isn't marked as removed in Cloudflare by hand.")
 		}
-		return c.audit(ctx, w, "access.restore_requested", "access_sync", email, nil, map[string]any{"email": email})
+		entity, entry := accesssync.EmailEntry(email, refs[email], map[string]any{})
+		return c.audit(ctx, w, "access.restore_requested", "access_sync", entity, nil, entry)
 	})
 	if err != nil {
 		return err

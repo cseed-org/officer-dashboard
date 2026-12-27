@@ -211,11 +211,11 @@ func (q *Queries) GroupEmailTaken(ctx context.Context, email, exceptID string) (
 // accessGroupPeople are the waiting people of the open groups, as the Access sync reads invites.
 func (q *Queries) accessGroupPeople(ctx context.Context) ([]AccessInvite, error) {
 	out := []AccessInvite{}
-	err := iter(q.q.QueryContext(ctx, `SELECT g.id, p.name, p.email, g.created_by, u.name, g.expires_at, p.created_at
+	err := iter(q.q.QueryContext(ctx, `SELECT g.id, p.id, p.name, p.email, g.created_by, u.name, g.expires_at, p.created_at
  FROM invite_group_people p JOIN invite_groups g ON g.id=p.group_id LEFT JOIN users u ON u.id=g.created_by
  WHERE p.joined_at IS NULL AND g.ended_at IS NULL ORDER BY p.created_at, p.id`)).each(func(rows *sql.Rows) error {
 		var i AccessInvite
-		err := rows.Scan(&i.GroupID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &i.ExpiresAt, &i.CreatedAt)
+		err := rows.Scan(&i.GroupID, &i.PersonID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &i.ExpiresAt, &i.CreatedAt)
 		out = append(out, i)
 		return err
 	})

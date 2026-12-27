@@ -142,7 +142,7 @@ func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) 
 		if i.InvitedByName != nil {
 			by = *i.InvitedByName
 		}
-		in.Wanted[i.Email] = Person{Email: i.Email, Name: i.Name, Source: SourceInvite, InviteID: i.InviteID, GroupID: i.GroupID, InvitedBy: i.InvitedBy, InvitedByName: by}
+		in.Wanted[i.Email] = Person{Email: i.Email, Name: i.Name, Source: SourceInvite, InviteID: i.InviteID, GroupID: i.GroupID, PersonID: i.PersonID, InvitedBy: i.InvitedBy, InvitedByName: by}
 	}
 	// An owner's email is never removed, and that covers the address an owner had before
 	// changing it: a mistyped new address must not cost the owner the one that worked. It

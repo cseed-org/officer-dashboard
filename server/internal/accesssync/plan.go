@@ -55,7 +55,7 @@ const SetupPlaceholderEmail = "nobody@officer-dashboard.invalid"
 type Person struct {
 	Email, Name, Source      string
 	UserID, InviteID         string
-	GroupID                  string // the group invite they wait in
+	GroupID, PersonID        string // the group invite they wait in, and who they are in it
 	InvitedBy, InvitedByName string
 	Owner                    bool
 }
@@ -333,11 +333,11 @@ func Build(in *Input) *Plan {
 		}
 		m, recorded := in.Members[email]
 		w, wanted := in.Wanted[email]
-		inGroup := w.GroupID != "" || !wanted && m.InviteGroupID != nil && !FromAccount(m)
+		inGroup := w.GroupID != "" || !wanted && m.Group != nil && !FromAccount(m)
 		if g1Ours(m, recorded) && !inGroup {
 			managed++
 		}
-		if m.State == StateAdding && m.InviteGroupID != nil && !m.GroupApproved {
+		if m.State == StateAdding && m.Group != nil && !m.GroupApproved {
 			p.groupLanded++
 		}
 		if wanted {

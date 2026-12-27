@@ -364,7 +364,7 @@ func addInList(in *Input, prefix string, n int, groupID string) {
 	src, emails := MemberFromInvite, []string{}
 	for i := range n {
 		e := fmt.Sprintf("%s%d@x.org", prefix, i)
-		in.Members[e] = store.AccessMember{Email: e, State: StateAdded, Source: &src, InviteGroupID: &groupID}
+		in.Members[e] = store.AccessMember{Email: e, State: StateAdded, Source: &src, Group: &store.GroupRef{GroupID: groupID, PersonID: e}}
 		emails = append(emails, e)
 	}
 	in.Group, _ = ParseGroup(in.Group.WithInclude(in.Group.Change(emails, nil)))

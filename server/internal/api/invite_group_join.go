@@ -118,7 +118,7 @@ func (s *Server) joinGroup(ctx context.Context, q *store.Queries, discordID stri
 		"schoolEmail": email, "accessEmail": email, "subteamIds": g.SubteamIDs, "via": "invite group", "inviteGroupId": g.ID, "inviteId": inv.ID}); err != nil {
 		return "", "", err
 	}
-	return id, "", auditGroup(ctx, q, &id, now, "invite_group.joined", "invite_group", g.ID, map[string]any{"userId": id, "name": person.Name, "email": email, "waiting": len(g.Waiting()) - 1})
+	return id, "", auditGroup(ctx, q, &id, now, "invite_group.joined", "invite_group", g.ID, map[string]any{"userId": id, "personId": person.ID, "waiting": len(g.Waiting()) - 1})
 }
 
 // auditGroup audits what happens outside a signed-in request: actor is who joined, nil for the server.
@@ -146,7 +146,7 @@ func (s *Server) endOverdueGroups(ctx context.Context, q *store.Queries) (int, e
 			return 0, err
 		}
 		waiting := g.Waiting()
-		if err := auditGroup(ctx, q, nil, now, "invite_group.expired", "invite_group", g.ID, map[string]any{"joined": len(g.People) - len(waiting), "removed": len(waiting), "people": groupPeopleAudit(waiting)}); err != nil {
+		if err := auditGroup(ctx, q, nil, now, "invite_group.expired", "invite_group", g.ID, map[string]any{"joined": len(g.People) - len(waiting), "removed": len(waiting), "personIds": personIDs(waiting)}); err != nil {
 			return 0, err
 		}
 	}

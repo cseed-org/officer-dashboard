@@ -108,8 +108,11 @@ func (s *Service) groupInvitePlan(ctx context.Context, groupID string, emails []
 			HeldAt: store.Set(now), ApprovedFingerprint: store.Set(plan.Fingerprint)}); err != nil {
 			return err
 		}
-		return s.auditBy(ctx, w, &actor, "access.approved", "group", map[string]any{"fingerprint": plan.Fingerprint, "preview": false,
-			"adds": itemEmails(plan.Adds), "removes": []string{}, "inviteGroupId": groupID}, now)
+		entry, err := ApprovedEntry(ctx, w, plan, map[string]any{"fingerprint": plan.Fingerprint, "preview": false, "inviteGroupId": groupID})
+		if err != nil {
+			return err
+		}
+		return s.auditBy(ctx, w, &actor, "access.approved", "group", entry, now)
 	})
 	return state, again, err
 }
@@ -120,12 +123,4 @@ func onlyTheseAdded(p *Plan, held []Hold, emails []string) bool {
 	return len(held) == 1 && held[0].Guard == "G3" && held[0].Scope == "group_adds" && held[0].Approvable &&
 		!p.Drift && len(p.Removes) == 0 && len(p.Adds) > 0 &&
 		!slices.ContainsFunc(p.Adds, func(it Item) bool { return it.GroupID == "" || !slices.Contains(emails, it.Email) })
-}
-
-func itemEmails(items []Item) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = it.Email
-	}
-	return out
 }

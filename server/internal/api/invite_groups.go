@@ -265,7 +265,7 @@ func (c *Ctx) inviteGroupCreate() error {
 			return err
 		}
 		return c.audit(ctx, q, "invite_group.created", "invite_group", g.ID, nil, map[string]any{"subteamIds": g.SubteamIDs, "expiresAt": isoMs(g.ExpiresAt),
-			"added": len(fresh), "skipped": len(skipped), "people": groupPeopleAudit(fresh)})
+			"added": len(fresh), "skipped": len(skipped), "personIds": personIDs(fresh)})
 	})
 	if err != nil {
 		return err
@@ -364,10 +364,12 @@ func addGroupPeople(ctx context.Context, q *store.Queries, groupID string, peopl
 	return nil
 }
 
-func groupPeopleAudit(people []store.GroupPerson) []map[string]any {
-	out := []map[string]any{}
+// personIDs is how the audit log names people of a group. Whoever never joins is deleted, and audit
+// entries stay, so those of a group have ids and counts, never a name or an email.
+func personIDs(people []store.GroupPerson) []string {
+	out := []string{}
 	for _, p := range people {
-		out = append(out, map[string]any{"name": p.Name, "email": p.Email})
+		out = append(out, p.ID)
 	}
 	return out
 }
@@ -460,7 +462,7 @@ func (c *Ctx) inviteGroupAddPeople() error {
 		if err := addGroupPeople(ctx, q, g.ID, fresh); err != nil {
 			return err
 		}
-		return c.audit(ctx, q, "invite_group.people_added", "invite_group", g.ID, nil, map[string]any{"added": len(fresh), "skipped": len(skipped), "people": groupPeopleAudit(fresh)})
+		return c.audit(ctx, q, "invite_group.people_added", "invite_group", g.ID, nil, map[string]any{"added": len(fresh), "skipped": len(skipped), "personIds": personIDs(fresh)})
 	})
 	if err != nil {
 		return err
@@ -549,7 +551,14 @@ func (c *Ctx) inviteGroupPersonUpdate() error {
 		if err := q.UpdateGroupPerson(ctx, g.ID, p.ID, after.Name, after.Email); err != nil {
 			return err
 		}
-		return c.audit(ctx, q, "invite_group.person_updated", "invite_group", g.ID, map[string]any{"name": p.Name, "email": p.Email}, map[string]any{"name": after.Name, "email": after.Email})
+		changed := []string{}
+		if after.Name != p.Name {
+			changed = append(changed, "name")
+		}
+		if after.Email != deref(p.Email) {
+			changed = append(changed, "email")
+		}
+		return c.audit(ctx, q, "invite_group.person_updated", "invite_group", g.ID, nil, map[string]any{"personId": p.ID, "changed": changed})
 	}); err != nil {
 		return err
 	}
@@ -576,7 +585,7 @@ func (c *Ctx) inviteGroupPersonRemove() error {
 		if err := q.RemoveGroupPerson(ctx, g.ID, p.ID); err != nil {
 			return err
 		}
-		return c.audit(ctx, q, "invite_group.person_removed", "invite_group", g.ID, map[string]any{"name": p.Name, "email": p.Email}, nil)
+		return c.audit(ctx, q, "invite_group.person_removed", "invite_group", g.ID, nil, map[string]any{"personId": p.ID})
 	}); err != nil {
 		return err
 	}
@@ -589,7 +598,7 @@ func (c *Ctx) inviteGroupEnd() error {
 		if err := q.EndInviteGroup(ctx, g.ID, "turned_off", c.S.nowMs()); err != nil {
 			return err
 		}
-		return c.audit(ctx, q, "invite_group.turned_off", "invite_group", g.ID, nil, map[string]any{"joined": len(g.People) - len(waiting), "removed": len(waiting), "people": groupPeopleAudit(waiting)})
+		return c.audit(ctx, q, "invite_group.turned_off", "invite_group", g.ID, nil, map[string]any{"joined": len(g.People) - len(waiting), "removed": len(waiting), "personIds": personIDs(waiting)})
 	}); err != nil {
 		return err
 	}

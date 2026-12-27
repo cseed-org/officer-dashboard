@@ -650,7 +650,8 @@ no link. Everything here needs `invite_officers` in the browser. Agents and serv
   Removing someone and turning the link off don't.
 - **The end.** When the time is over or the link is turned off, everyone who hasn't joined is deleted, and their
   emails leave the Access group. Officers who joined keep their accounts. An ended group is listed for 7 days with
-  who joined and `neverJoined`.
+  who joined and `neverJoined`. Audit entries about people of a group, the Access sync's included, therefore have
+  only ids and counts, never a name or email; whoever joined is named as any officer.
 
 **Joining.** The link leads through Cloudflare Access, then `/join`, then Discord (`/auth/login?group=<token>`).
 The email comes only from the verified Access assertion of the request that comes back from Discord, also in

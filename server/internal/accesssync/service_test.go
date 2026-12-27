@@ -835,6 +835,9 @@ func TestGroupAdditionsOfALostAnswerAreCounted(t *testing.T) {
 			if got := e.scalar(`SELECT count(*) FROM audit_log WHERE action='access.added' AND json_extract(after_json,'$.groupId')='g1' AND json_extract(after_json,'$.approved')=1`); (got != int64(0)) != c.approved {
 				t.Errorf("%v of them recorded as approved", got)
 			}
+			if got := e.scalar(`SELECT count(*) FROM audit_log WHERE instr(coalesce(entity_id,'')||coalesce(before_json,'')||coalesce(after_json,''),'@example.org')>0 AND action='access.added' AND json_extract(after_json,'$.groupId') IS NOT NULL`); got != int64(0) {
+				t.Errorf("%v entries about the group's people have an email", got)
+			}
 		})
 	}
 }
