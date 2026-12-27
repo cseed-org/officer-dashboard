@@ -252,7 +252,8 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
             open={groupParam === 'new'}
             setup={inviteGroups}
             subteams={subteams}
-            onClose={closeGroup}
+            // It closes once the link is made too, and the address then names the group.
+            onClose={() => currentParams().get('group') === 'new' && setParams({ group: null }, { replace: true })}
             onCreated={(r) => {
               const g = r.group!;
               groupsState.set((d) => ({ ...d, groups: [g, ...d.groups.filter((x) => x.id !== g.id)] }));
