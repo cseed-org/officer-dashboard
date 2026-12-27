@@ -7,6 +7,7 @@ import AdminTokensView from './panels/AdminTokensView';
 import AdminUsersView from './panels/AdminUsersView';
 import { AgentsPanel } from './panels/AgentsPanel';
 import AuditLog from './panels/AuditLog';
+import { BotsPanel } from './panels/BotsPanel';
 import { CalendarInvitesPanel } from './panels/CalendarInvitesPanel';
 import { ClubLinksPanel } from './panels/ClubLinksPanel';
 import { DiscordPanel } from './panels/DiscordPanel';
@@ -49,6 +50,7 @@ export function SettingsPanelBody({ id, me, status, sync, attention, onReplayInt
     // The sync's install step changes with it, for someone who has both panels.
     case 'sign-in-list': return <SignInListPanel isOwner={me.isOwner} sync={sync} onChanged={() => can(me, 'manage_connections') && status.reload()} />;
     case 'service-tokens': return <AdminTokensView />;
+    case 'bots': return <BotsPanel />;
     case 'audit-log': return <AuditLog />;
     case 'connections': return <ConnectionsSettings me={me} status={status} sync={sync} attention={attention} />;
     case 'google-accounts': return <GoogleAccountsSettings status={status} />;

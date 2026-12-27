@@ -184,7 +184,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
           const fe = flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>;
           setErrors({
             ...(fe.name ? { name: 'Name it after what will use it.' } : {}),
-            ...(fe.scopes ? { scopes: 'Pick at least one permission.' } : {}),
+            ...(fe.scopes ? { scopes: scopes.length ? fe.scopes[0]! : 'Pick at least one permission.' } : {}),
           });
           document.querySelector<HTMLElement>(fe.name ? '#tk-name' : '#tk-scopes input:not(:disabled)')?.focus();
           return;

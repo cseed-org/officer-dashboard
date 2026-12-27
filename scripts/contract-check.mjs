@@ -1145,14 +1145,30 @@ await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 // The Discord bot's role list: only its own scope reads it, and a read leaves no trace on the token.
 const rolesToken = await call('adminTokenCreate', {who: directorA, body: {name: 'Discord roles', scopes: ['bot:launchpad-roles'], expiresInDays: 30}});
 const rolesWho = {bearer: rolesToken.json.plaintext};
+await call('adminTokenCreate', {who: directorA, body: {name: 'Mixed', scopes: ['bot:launchpad-roles', 'ingest:luma']}, expect: 400});
 const lpRoles = await call('launchpadRoles', {who: rolesWho});
 must(lpRoles.json.roles.some(r => r.kind === 'builder') && lpRoles.json.roles.some(r => r.kind === 'mentor'), 'The role list has the seeded builder and mentor');
-must((await call('adminTokens', {who: directorA})).json.tokens.find(t => t.id === rolesToken.json.token.id).lastUsedAt === null, 'Reading the role list does not stamp the token');
+// Both bots' sign of life, with what the dashboard doesn't know in it, and Settings > Bots.
+{
+ const status = {version: '1.0.0', startedAt: '2026-12-27T18:00:00Z', practiceMode: false, checks: [{name: 'discord', ok: true}, {name: 'model', ok: false}]};
+ const bots = async () => Object.fromEntries((await call('settingsBots', {who: directorA})).json.bots.map(b => [b.bot, b]));
+ must((await bots()).public.state === 'never', 'a bot that never called');
+ const said = (await call('botStatus', {who: rolesWho, body: {...status, newer: 'x', checks: status.checks.map(c => ({...c, newer: 1}))}})).json;
+ must(JSON.stringify(said.features) === '["launchpad-roles","dobby"]' && said.key.expiresAt === rolesToken.json.token.expiresAt, 'what the dashboard tells a bot', said);
+ const now = await bots();
+ must(now.public.state === 'degraded' && now.public.keyId === rolesToken.json.token.id && now.public.keys.find(k => k.id === now.public.keyId).lastUsedAt, 'the bot is in Settings, with its key in use', now.public);
+ await call('botStatus', {who: rolesWho, body: {...status, version: 'v'.repeat(51)}, expect: 400});
+ await call('botStatus', {body: status, expect: 401});
+ await call('botStatus', {who: officer, body: status, expect: 401});
+ await call('settingsBots', {who: officer, expect: 403});
+ await call('settingsBots', {expect: 401});
+}
 await call('launchpadRoles', {expect: 401});
 await call('launchpadRoles', {who: officer, expect: 401});
 await call('buildspaceIngest', {who: rolesWho, body: bsUpdate, expect: 403});
 const lumaOnly = await call('adminTokenCreate', {who: directorA, body: {name: 'Another scope', scopes: ['ingest:luma'], expiresInDays: 30}});
 await call('launchpadRoles', {who: {bearer: lumaOnly.json.plaintext}, expect: 403});
+await call('botStatus', {who: {bearer: lumaOnly.json.plaintext}, body: {version: '1', startedAt: '2026-12-27T18:00:00Z', checks: []}, expect: 403});
 await call('adminTokenRevoke', {who: directorA, params: {id: lumaOnly.json.token.id}});
 await call('adminTokenRevoke', {who: directorA, params: {id: rolesToken.json.token.id}});
 await call('launchpadRoles', {who: rolesWho, expect: 401});

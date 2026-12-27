@@ -1,0 +1,107 @@
+import { useEffect } from 'preact/hooks';
+import { useApi } from '../../../lib/api/useApi';
+import { BOTS, checkLines, keyHints, keyStopped, STATES } from '../../../lib/bots';
+import type { BotKey, BotView } from '../../../lib/contracts';
+import { fmtDate, fmtDateTime, relative } from '../../../lib/format';
+import { Badge } from '../../components/kit';
+import { Async, Loading } from '../../components/states';
+import { PanelHeading, SettingFold } from '../parts';
+import './bots-panel.css';
+
+/** Settings > Bots: is each bot running, what does it say about itself, and which keys does it have. */
+export function BotsPanel() {
+  const state = useApi('settingsBots');
+  const { reload } = state;
+  // The bots report every minute.
+  useEffect(() => {
+    const timer = setInterval(() => document.visibilityState === 'visible' && reload(), 60_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+  return (
+    <div data-bots>
+      <Async state={state} loading={<Loading rows={4} label="Loading the bots" />}>
+        {(d) => (
+          <>
+            {d.bots.map((b) => <BotSection key={b.bot} bot={b} />)}
+            <div class="folds"><ReplaceKey /></div>
+            <p class="snote">
+              After 15 minutes of silence the club’s Discord channel gets one message, and one when the bot is back. The messages the dashboard itself sends come from another bot, set up in Connections.
+            </p>
+          </>
+        )}
+      </Async>
+    </div>
+  );
+}
+
+function BotSection({ bot }: { bot: BotView }) {
+  const { name, about } = BOTS[bot.bot];
+  const state = STATES[bot.state];
+  const heard = bot.lastSeenAt !== null;
+  return (
+    <section class="bot" aria-labelledby={`bot-${bot.bot}`} data-bot={bot.bot} data-bot-state={bot.state}>
+      <PanelHeading id={`bot-${bot.bot}`} aside={<Badge tone={state.tone}>{state.label}</Badge>}>{name}</PanelHeading>
+      <p class="snote">{about}</p>
+      <p class="bot-says">{state.says}</p>
+      {heard && (
+        <dl class="st-facts">
+          <div><dt>Last seen</dt><dd title={fmtDateTime(bot.lastSeenAt)}>{relative(bot.lastSeenAt)}</dd></div>
+          <div><dt>Version</dt><dd>{bot.version}, started {fmtDateTime(bot.startedAt)}</dd></div>
+          {bot.practiceMode !== null && <div><dt>Practice mode</dt><dd>{bot.practiceMode ? 'On: it sends no messages and changes no roles' : 'Off'}</dd></div>}
+        </dl>
+      )}
+      {heard && (
+        <ul class="bot-checks" aria-label={`What ${name} reports`}>
+          {checkLines(bot).map((c) => (
+            <li key={c.name} data-check={c.name}>
+              <span>{c.label}</span>
+              <Badge tone={c.ok === null ? 'neutral' : c.ok ? 'positive' : 'negative'}>{c.ok === null ? 'Not known yet' : c.ok ? 'Works' : 'Doesn’t work'}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4 class="bot-keys">Keys</h4>
+      {bot.keys.length ? (
+        <ul class="sl" aria-label={`Keys of ${name}`}>
+          {bot.keys.map((k) => <KeyRow key={k.id} bot={bot} value={k} />)}
+        </ul>
+      ) : (
+        <p class="st-empty">No key, so it can’t use the dashboard.</p>
+      )}
+    </section>
+  );
+}
+
+function KeyRow({ bot, value: k }: { bot: BotView; value: BotKey }) {
+  const stopped = keyStopped(k) !== null;
+  return (
+    <li class={stopped ? 'is-inactive' : undefined} data-bot-key={k.name}>
+      <span class="sl-m">
+        <b>
+          {k.name} {stopped ? <Badge tone="negative">Stopped</Badge> : bot.keyId === k.id && <Badge tone="positive">In use</Badge>}
+        </b>
+        <span><span class="mono">{k.prefix}…</span> made by {k.createdBy}, {fmtDate(k.createdAt)}.{!stopped && ` Stops working if ${k.createdBy} leaves.`}</span>
+        {keyHints(bot, k).map((hint) => <span class="bot-hint" key={hint}>{hint}</span>)}
+      </span>
+      <span class="sl-t">
+        <span title={k.lastUsedAt ? fmtDateTime(k.lastUsedAt) : undefined}>{k.lastUsedAt ? `Used ${relative(k.lastUsedAt)}` : 'Never used'}</span>
+        <br />
+        {k.expiresAt ? `${new Date(k.expiresAt) <= new Date() ? 'Ended' : 'Ends'} ${fmtDate(k.expiresAt)}` : 'Never ends'}
+      </span>
+    </li>
+  );
+}
+
+function ReplaceKey() {
+  return (
+    <SettingFold title="Replace a key" sub="Before whoever made it leaves, before it ends, or when someone else may have seen it" level={3} data-replace-key>
+      <ol class="bot-steps">
+        <li><b>Make a new key.</b> Someone who stays an officer does this, because a key stops as soon as the person who made it leaves. In <a href="/settings?new=1#service-tokens">Service tokens</a>, create a token with the same permissions as the old one. Copy it: it is shown only once.</li>
+        <li><b>Give it to the bot.</b> Whoever looks after the bot’s computer puts the new key on that computer, then restarts the bot. It reads the key only when it starts.</li>
+        <li><b>Check it here.</b> Within a few minutes the new key says “In use”. Both keys work until then, so nothing stops.</li>
+        <li><b>Revoke the old key</b> in <a href="/settings#service-tokens">Service tokens</a>. If someone else may have seen it, do this first: the bot then stops until it has the new key.</li>
+      </ol>
+      <p class="snote">If Cloudflare guards the dashboard, the bot has a second key there, with its own end date. That one is replaced in Cloudflare.</p>
+    </SettingFold>
+  );
+}

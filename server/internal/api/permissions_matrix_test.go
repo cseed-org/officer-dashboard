@@ -125,6 +125,7 @@ GET /api/admin/audit
 GET /api/admin/tokens
 POST /api/admin/tokens
 DELETE /api/admin/tokens/missing
+GET /api/settings/bots
 `},
 		{auth.ManageConnections, `
 GET /api/settings/org-google/status

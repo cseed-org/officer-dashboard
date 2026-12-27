@@ -1,0 +1,10 @@
+@layer features {
+.st .bot + .bot { margin-top: 32px; }
+.st .bot-says { margin: 6px 0 12px; }
+.st .bot .st-facts > div { grid-template-columns: 112px minmax(0, 1fr); }
+.bot-checks { display: grid; margin: 12px 0 0; padding: 0; list-style: none; }
+.bot-checks > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.st .bot-keys { margin: 18px 0 2px; font-size: var(--fs-13); font-weight: 500; color: var(--muted); }
+.st .sl-m > .bot-hint { margin-top: 2px; color: var(--text); }
+.bot-steps { display: grid; gap: 10px; margin: 4px 0 0; padding-left: 20px; }
+}

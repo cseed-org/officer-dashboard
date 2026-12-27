@@ -201,7 +201,7 @@ const PAGES: Record<string, Pages> = {
   },
   settings: {
     before: (page) => devLoginSkipTour(page, 'owner'),
-    states: [['list', '/settings'], ...settingsPanels(['profile', 'time-zone', 'agents', 'tour', 'appearance', 'calendar', 'organization', 'teams', 'club-links', 'welcome-pictures', 'discord', 'luma', 'officer-calendars', 'accounts', 'service-tokens', 'audit-log'])],
+    states: [['list', '/settings'], ...settingsPanels(['profile', 'time-zone', 'agents', 'tour', 'appearance', 'calendar', 'organization', 'teams', 'club-links', 'welcome-pictures', 'discord', 'luma', 'officer-calendars', 'accounts', 'service-tokens', 'bots', 'audit-log'])],
   },
   'settings-server': {
     mock: (page) => mockAdvanced(page, 'owner'),

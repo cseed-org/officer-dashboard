@@ -78,14 +78,14 @@ func (c *Ctx) dobbyCountWrite() error {
 	return nil
 }
 
-// dobbyUsedEvery is how often reads record that the token was used.
-const dobbyUsedEvery = 5 * time.Minute
+// tokenUsedEvery is how often reads record that the token was used.
+const tokenUsedEvery = 5 * time.Minute
 
-// dobbyUsed records that the token was used, so that one used only to read doesn't look unused in
+// tokenUsed records that a bot's token was used, so that one used only to read doesn't look unused in
 // Settings. It doesn't hold up the request: with the writer busy, it waits in the background.
-func (c *Ctx) dobbyUsed(t *store.ServiceToken) {
+func (c *Ctx) tokenUsed(t *store.ServiceToken) {
 	s, now := c.S, c.S.nowMs()
-	if t.LastUsedAt != nil && now-*t.LastUsedAt < dobbyUsedEvery.Milliseconds() || !s.dobbyLimit.touching.CompareAndSwap(false, true) {
+	if t.LastUsedAt != nil && now-*t.LastUsedAt < tokenUsedEvery.Milliseconds() || !s.dobbyLimit.touching.CompareAndSwap(false, true) {
 		return
 	}
 	s.bg.Go(func() {
@@ -93,7 +93,7 @@ func (c *Ctx) dobbyUsed(t *store.ServiceToken) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := s.db.Write(ctx, func(w *store.Queries) error { return w.TouchToken(ctx, t.ID, now) }); err != nil {
-			s.log.Warn("could not record that Dobby's token was used", "error", err)
+			s.log.Warn("could not record that a bot's token was used", "error", err)
 		}
 	})
 }
@@ -105,7 +105,7 @@ func (c *Ctx) dobbyRead(scope string, needsOfficer bool) error {
 	if err != nil {
 		return err
 	}
-	c.dobbyUsed(t)
+	c.tokenUsed(t)
 	if ok, wait := c.S.dobbyLimit.reads.allow(t.ID); !ok {
 		return c.dobbyLimited(wait, "Too many requests; try again in a minute")
 	}

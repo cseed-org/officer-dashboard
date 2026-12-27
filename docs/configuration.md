@@ -274,6 +274,8 @@ dashboard and the host services send, each with a switch. Changes take effect at
   [Troubleshooting](deploy/troubleshooting.md#a-discord-message-is-missing).
 - Nobody gets a direct message about a change they made. A muted alert is still logged, with
   `muted=true`.
+- **Bot offline and back** is sent once when one of the [club's own bots](integrations.md#bots) has been silent for 15
+  minutes, and once when it is back.
 - If a setting cannot be read, the message's default applies, so alerts are still sent.
 - The backup service and the updater read the settings without the dashboard running. The backup service
   passes the Worker's to it every minute, with a lease of 150 seconds, so a change takes up to a minute

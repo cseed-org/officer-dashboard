@@ -27,7 +27,7 @@ test('each permission adds the panels it can use, and no others', () => {
   expect(added('manage_connections', false)).not.toContain('officer-calendars');
   for (const p of ['edit_officers', 'deactivate_accounts', 'invite_officers'] as const) expect(added(p), p).toEqual(['accounts']);
   expect(added('approve_sign_in_changes')).toEqual(['sign-in-list']);
-  expect(added('audit_log_and_tokens')).toEqual(['service-tokens', 'audit-log']);
+  expect(added('audit_log_and_tokens')).toEqual(['service-tokens', 'bots', 'audit-log']);
   for (const p of ['approve_purchases', 'manage_launchpad', 'handles_design'] as const) expect(added(p), p).toEqual([]);
 });
 
@@ -91,7 +91,7 @@ test('every address Settings has ever had opens the panel that holds it now', ()
     'cloudflare-access-sync': ['connections', 'cloudflare-access-sync'], 'access-verification': ['connections', 'access-verification'], 'cloudflare-tokens': ['connections', 'cloudflare-tokens'],
     drive: ['google-accounts', 'drive'], 'org-calendar': ['google-accounts', 'org-calendar'], 'org-google': ['google-accounts', 'org-calendar'],
     backups: ['backups', null], 'sign-in-list': ['sign-in-list', null], 'install-steps': ['install-steps', null], 'step-owner': ['install-steps', 'step-owner'],
-    accounts: ['accounts', null], 'service-tokens': ['service-tokens', null], 'audit-log': ['audit-log', null],
+    accounts: ['accounts', null], 'service-tokens': ['service-tokens', null], bots: ['bots', null], 'audit-log': ['audit-log', null],
     nonsense: ['profile', null], 
   };
   for (const [target, want] of Object.entries(cases)) expect(at(target), target || '(none)').toEqual(want);

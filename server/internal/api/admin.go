@@ -356,6 +356,9 @@ func (c *Ctx) adminTokenCreate() error {
 			uniq = append(uniq, s)
 		}
 	}
+	if mixesBots(uniq) {
+		return badRequest("A bot's token can't hold other permissions as well. Create one token for each.")
+	}
 	plaintext := "cseed_" + auth.RandomToken(32)
 	id := auth.UUID()
 	ctx := c.Context()

@@ -68,6 +68,7 @@ limiter tracks at most 10,000 clients. Direct loopback requests without the head
 | `permission_key` | An officer who holds that [permission](roles-and-permissions.md#permissions) through a team, or an owner. The handler checks it (`c.can`) and the write transaction checks it again (`c.canIn`); others get 403. |
 | owner | An active owner (`isOwner=true`). No permission replaces it. |
 | token:&lt;scope&gt; | `Authorization: Bearer <service token>` with that scope. No session. |
+| token:bot | The same with any token that holds only one [bot's](integrations.md#bots) scopes. |
 | portal, portal:builder, portal:mentor | A [Launchpad portal](launchpad-cohorts.md) session (`cseed_launchpad` cookie, `__Host-` over HTTPS). Officer cookies get 401 here, and portal cookies get 401 on every officer endpoint. |
 
 `/api/settings/*`, `/api/setup/status` and `/api/admin/agents` also need a browser session: agents and
@@ -133,6 +134,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/analytics/people` | officer | query `AnalyticsPeopleQuery` | `AnalyticsPeopleResponse` |  |
 | GET | `/api/attachments/:id` | officer |  | binary | requester, uploader or `approve_purchases` |
 | GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
+| POST | `/api/bot/status` | token:bot | `BotStatusRequest` | `BotStatusResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
@@ -312,6 +314,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/search` | officer | query `SearchQuery` | `SearchResponse` |  |
 | GET | `/api/settings/backups` | `manage_connections` |  | `BackupSettings` |  |
 | PUT | `/api/settings/backups` | `manage_connections` | `BackupSettingsPut` | `BackupSettings` |  |
+| GET | `/api/settings/bots` | `audit_log_and_tokens` |  | `SettingsBotsResponse` |  |
 | GET | `/api/settings/connections` | owner |  | `ConnectionsResponse` |  |
 | PUT | `/api/settings/connections/:name` | owner | `ConnectionPutBody` | `ConnectionSaved` |  |
 | DELETE | `/api/settings/connections/:name` | owner | query `ConnectionDeleteQuery` | `ConnectionCleared` |  |
