@@ -545,6 +545,13 @@ with **Handles design requests** (`handles_design`); without such a team there a
 
 Every officer can create, edit and delete events and set the cover.
 
+- **Two texts**, both Markdown. `description` is the officers' internal **notes** (20,000 characters): it never goes to
+  Luma, and service tokens don't get it from `/api/orgcal/events`. `lumaDescription` is the **public** text on Luma (5,000
+  characters), sent only on Luma Plus: `null` when nobody ever wrote one, `""` when it was cleared.
+- **A newer text isn't overwritten.** Send the text yours was made from as `descriptionWas` or `lumaDescriptionWas`.
+  When the event holds another by now, the answer is 409 `conflict` with `details.fieldErrors`, and nothing is saved.
+  Without it, the text is replaced.
+
 - **Status** is `draft`, `published`, `completed` or `cancelled`. New events are drafts; a Luma import or
   ingest creates published ones, and importing a guest list for a draft publishes it
   (`reason: luma_import`); a dry run or a reflections file doesn't. A sparse guest import keeps the fields

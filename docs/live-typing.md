@@ -41,6 +41,9 @@ posting too fast 429.
 **Saves.**
 
 - After a successful write, the form calls `presence.saved(text)`. A failed or cancelled save sends nothing.
+- An event's two texts can change without a form: by an agent, by Luma, or by the dashboard. So the event form sends a
+  text only when it changed, with the text it started from (`descriptionWas`, `lumaDescriptionWas`). When the event
+  holds another by then, nothing is saved (409), and the form calls `presence.refresh()`, which reads the record and asks.
 - Peers are told who saved, never the text. Each tab reads the record through its own endpoint, so the record decides
   which save is newest.
 - A tab without edits takes the saved text. A tab with edits shows a warning, and saving there asks first: **Keep yours**

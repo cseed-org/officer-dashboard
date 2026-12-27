@@ -333,7 +333,7 @@ export const auditKind = (e: Entry): string =>
 /** What officers call the fields that a change may touch. One that isn't here goes unsaid: never its code name. */
 const FIELDS: Record<string, string> = {
   name: 'name', title: 'title', status: 'status', stage: 'stage', role: 'role', startTerm: 'start term', subteamIds: 'teams',
-  startsAt: 'start', endsAt: 'end', tentativeFrom: 'dates', tentativeTo: 'dates', location: 'place', capacity: 'capacity', description: 'description',
+  startsAt: 'start', endsAt: 'end', tentativeFrom: 'dates', tentativeTo: 'dates', location: 'place', capacity: 'capacity', description: 'description', lumaDescription: 'Luma description',
   hostUserId: 'host', hostSubteamId: 'team', hostTeamIds: 'teams', hostOfficerIds: 'hosts', designNeed: 'design need',
   vendor: 'vendor', quantity: 'quantity', unitCostCents: 'cost', taxShipCents: 'tax and shipping', neededBy: 'needed-by date', justification: 'reason',
   expenseAccountId: 'kind of cost', fundId: 'fund', eventId: 'event', itemUrl: 'link',
@@ -354,7 +354,8 @@ export function auditChange(e: Entry): string | null {
     return [say('added', has.filter((p) => !had.includes(p))), say('removed', had.filter((p) => !has.includes(p)))].filter(Boolean).join('; ') || null;
   }
   const changed = Object.keys(after).filter((k) => Object.hasOwn(before, k) && Object.hasOwn(FIELDS, k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
-  return [...new Set(changed.map((k) => FIELDS[k]!))].join(', ') || null;
+  // An event's description is its notes.
+  return [...new Set(changed.map((k) => (k === 'description' && e.entityType === 'event' ? 'notes' : FIELDS[k]!)))].join(', ') || null;
 }
 
 /**

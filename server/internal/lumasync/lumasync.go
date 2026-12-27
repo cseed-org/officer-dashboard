@@ -51,10 +51,10 @@ type Event struct {
 	EndsAt        time.Time // zero: StartsAt plus two hours
 	TimeZone      string
 	Location      string
-	DescriptionMD string
-	Capacity      *int64 // 0 in an Update: an officer took the limit off
-	LumaURL       string // the link pasted on Free
-	LumaID        string // evt- id from an import, when known
+	DescriptionMD *string // the event's Luma description, never its notes. nil: nobody wrote one, so leave Luma's
+	Capacity      *int64  // 0 in an Update: an officer took the limit off
+	LumaURL       string  // the link pasted on Free
+	LumaID        string  // evt- id from an import, when known
 	Cover         func(ctx context.Context) (mime string, body []byte, err error)
 	CoverAt       int64 // when the cover was saved: a new one is a new upload
 	// Created saves the id of the Luma event Publish just made. Publish calls it before

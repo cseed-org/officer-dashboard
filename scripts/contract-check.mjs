@@ -687,12 +687,14 @@ await call('contactsList', { who: officer });
 // V0.3: a draft with the handoff fields, a cover, the pasted Luma link, then delete.
 const evDraft = await call('eventCreate', {
   who: officer,
-  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Kit copy', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
+  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Internal notes', lumaDescription: 'Public text', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
 });
 const draftId = evDraft.json.event.id;
 must(evDraft.json.event.status === 'draft', 'new events start as drafts');
 const draftDetail = await call('eventDetail', { who: officer, params: { id: draftId } });
 must(draftDetail.json.event.notion.placeholder === true, 'the Notion stub stores a placeholder');
+must(draftDetail.json.event.description === 'Internal notes' && draftDetail.json.event.lumaDescription === 'Public text', 'the notes and the Luma description are apart');
+await call('eventUpdate', { who: officer, params: { id: draftId }, body: { description: 'Newer', descriptionWas: 'Older' }, expect: 409 });
 await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/discover' }, expect: 400 });
 const linked = await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/contract-draft', status: 'published' } });
 must(linked.json.event.lumaUrl === 'https://lu.ma/contract-draft', 'Luma link saved');

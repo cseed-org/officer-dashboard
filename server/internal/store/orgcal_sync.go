@@ -265,9 +265,11 @@ func (q *Queries) OrgInviteePeopleOf(ctx context.Context, ids []string) (map[str
 		for _, x := range extra {
 			id, email := x[0], x[1]
 			a := OrgAttendee{Email: email}
-			if o, ok := index[email]; ok {
+			o, ok := index[email]
+			if ok {
 				a.UserID, a.Name = &o.UserID, &o.Name
 			}
+			a.Outside = !ok || !o.Active
 			byEmail[id][email] = a
 		}
 	}

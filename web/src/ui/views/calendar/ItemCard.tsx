@@ -288,7 +288,7 @@ function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCa
           </Prop>
         )}
         {(e.description || typing) && (
-          <Prop icon="textLines" label="Description">
+          <Prop icon="textLines" label={e.sourceKind === 'event' ? 'Notes' : 'Description'}>
             <RichTextView class="orgcal-desc oc-desc" value={e.description} presence={descLive} />
           </Prop>
         )}

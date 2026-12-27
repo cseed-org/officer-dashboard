@@ -22,15 +22,17 @@ type Event struct {
 	Location      *string
 	URL           *string
 	HostUserID    *string
-	Status        string // draft | published | completed | cancelled
-	Description   *string
-	Capacity      *int64
-	HostSubteamID *string
-	LumaURL       *string
-	NotionURL     *string
-	DesignNeed    string // unknown | needed | not_needed (empty stores unknown)
-	CreatedAt     Ms
-	UpdatedAt     Ms
+	Status        string  // draft | published | completed | cancelled
+	Description   *string // the officers' notes: internal, never sent to Luma
+	// LumaDescription is the public text on Luma: nil when nobody ever wrote one, "" when it was cleared.
+	LumaDescription *string
+	Capacity        *int64
+	HostSubteamID   *string
+	LumaURL         *string
+	NotionURL       *string
+	DesignNeed      string // unknown | needed | not_needed (empty stores unknown)
+	CreatedAt       Ms
+	UpdatedAt       Ms
 	// CoverUpdatedAt is read from event_covers (nil when the event has no cover).
 	CoverUpdatedAt *int64
 }
@@ -41,16 +43,16 @@ var EventStatuses = []string{"draft", "published", "completed", "cancelled"}
 // DesignNeeds are the values events.design_need accepts. Unknown counts as needed.
 var DesignNeeds = []string{"unknown", "needed", "not_needed"}
 
-const eventCols = `id, luma_id, name, starts_at, ends_at, location, url, host_user_id, status, description, capacity, host_subteam_id, luma_url, notion_url, design_need, created_at, updated_at, tentative_from, tentative_to`
+const eventCols = `id, luma_id, name, starts_at, ends_at, location, url, host_user_id, status, description, capacity, host_subteam_id, luma_url, notion_url, design_need, created_at, updated_at, tentative_from, tentative_to, luma_description`
 
 const eventSelect = `SELECT e.id, e.luma_id, e.name, coalesce(e.starts_at,''), e.ends_at, e.location, e.url, e.host_user_id, e.status, e.description, e.capacity,
-	e.host_subteam_id, e.luma_url, e.notion_url, e.design_need, e.created_at, e.updated_at, c.updated_at, e.tentative_from, e.tentative_to
+	e.host_subteam_id, e.luma_url, e.notion_url, e.design_need, e.created_at, e.updated_at, c.updated_at, e.tentative_from, e.tentative_to, e.luma_description
 	FROM events e LEFT JOIN event_covers c ON c.event_id = e.id`
 
 func scanEvent(s interface{ Scan(...any) error }) (*Event, error) {
 	var e Event
 	if err := s.Scan(&e.ID, &e.LumaID, &e.Name, &e.StartsAt, &e.EndsAt, &e.Location, &e.URL, &e.HostUserID, &e.Status, &e.Description, &e.Capacity,
-		&e.HostSubteamID, &e.LumaURL, &e.NotionURL, &e.DesignNeed, &e.CreatedAt, &e.UpdatedAt, &e.CoverUpdatedAt, &e.TentativeFrom, &e.TentativeTo); err != nil {
+		&e.HostSubteamID, &e.LumaURL, &e.NotionURL, &e.DesignNeed, &e.CreatedAt, &e.UpdatedAt, &e.CoverUpdatedAt, &e.TentativeFrom, &e.TentativeTo, &e.LumaDescription); err != nil {
 		return nil, err
 	}
 	if e.StartsAt != "" { // the date counts; rows saved before UpdateEvent ended the range can have both
@@ -125,29 +127,30 @@ func (q *Queries) InsertEvent(ctx context.Context, e Event) error {
 	if e.DesignNeed == "" {
 		e.DesignNeed = "unknown"
 	}
-	_, err := q.q.ExecContext(ctx, `INSERT INTO events (`+eventCols+`, starts_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := q.q.ExecContext(ctx, `INSERT INTO events (`+eventCols+`, starts_at_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ID, e.LumaID, e.Name, nz(e.StartsAt), e.EndsAt, e.Location, e.URL, e.HostUserID, e.Status, e.Description, e.Capacity, e.HostSubteamID,
-		e.LumaURL, e.NotionURL, e.DesignNeed, int64(e.CreatedAt), int64(e.UpdatedAt), e.TentativeFrom, e.TentativeTo, eventSortMillis(e.StartsAt, e.TentativeFrom))
+		e.LumaURL, e.NotionURL, e.DesignNeed, int64(e.CreatedAt), int64(e.UpdatedAt), e.TentativeFrom, e.TentativeTo, e.LumaDescription, eventSortMillis(e.StartsAt, e.TentativeFrom))
 	return err
 }
 
 // EventPatch lists the event fields that can change.
 type EventPatch struct {
-	TentativeFrom Opt[string]
-	TentativeTo   Opt[string]
-	Name          Opt[string]
-	StartsAt      Opt[string]
-	EndsAt        Opt[string]
-	Location      Opt[string]
-	URL           Opt[string]
-	LumaID        Opt[string]
-	HostUserID    Opt[string]
-	Status        Opt[string]
-	Description   Opt[string]
-	Capacity      Opt[int64]
-	HostSubteamID Opt[string]
-	LumaURL       Opt[string]
-	DesignNeed    Opt[string]
+	TentativeFrom   Opt[string]
+	TentativeTo     Opt[string]
+	Name            Opt[string]
+	StartsAt        Opt[string]
+	EndsAt          Opt[string]
+	Location        Opt[string]
+	URL             Opt[string]
+	LumaID          Opt[string]
+	HostUserID      Opt[string]
+	Status          Opt[string]
+	Description     Opt[string]
+	LumaDescription Opt[string]
+	Capacity        Opt[int64]
+	HostSubteamID   Opt[string]
+	LumaURL         Opt[string]
+	DesignNeed      Opt[string]
 }
 
 // UpdateEvent applies a patch and stamps updated_at. Setting the date ends the tentative range.
@@ -193,6 +196,7 @@ func (q *Queries) UpdateEvent(ctx context.Context, id string, p EventPatch, now 
 	str("host_user_id", p.HostUserID)
 	str("status", p.Status)
 	str("description", p.Description)
+	str("luma_description", p.LumaDescription)
 	add("capacity", p.Capacity.Set, p.Capacity.val())
 	str("host_subteam_id", p.HostSubteamID)
 	str("luma_url", p.LumaURL)
