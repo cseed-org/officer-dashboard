@@ -203,7 +203,8 @@ test('every way out of a project asks before notes being typed are lost', async 
       ['Edit project', () => page.getByRole('button', { name: 'Edit project' }).click()],
       ['another tab', () => page.getByRole('tab', { name: 'Requests' }).click()],
       ['Close', () => openDialog(page).getByRole('button', { name: 'Close', exact: true }).first().click()],
-      ['Escape', () => page.keyboard.press('Escape')],
+      // In the text the editor keeps Escape to itself and nothing closes: ask from a button.
+      ['Escape', () => section(page).getByRole('button', { name: 'Save notes' }).press('Escape')],
     ];
     for (const [name, go] of ways) {
       await go();
