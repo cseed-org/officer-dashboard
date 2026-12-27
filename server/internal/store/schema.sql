@@ -7,7 +7,7 @@ CREATE TABLE access_sync_members (
  added_at INTEGER,
  changed_at INTEGER NOT NULL,
  note TEXT
-, source TEXT CHECK(source IS NULL OR source IN ('account','invite')), taken_over_at INTEGER, taken_over_by TEXT);
+, source TEXT CHECK(source IS NULL OR source IN ('account','invite')), taken_over_at INTEGER, taken_over_by TEXT, invite_group_id TEXT, group_approved INTEGER NOT NULL DEFAULT 0 CHECK(group_approved IN (0,1)));
 
 CREATE TABLE access_sync_revocations (
  email TEXT PRIMARY KEY CHECK(email = lower(trim(email)) AND instr(email, '@') > 1),

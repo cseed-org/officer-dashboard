@@ -767,6 +767,78 @@ func TestApprovedGroupAdditionsDoNotCountTowardTheNext(t *testing.T) {
 	}
 }
 
+// A group invite's people whose write landed without an answer are counted as they were added, also
+// when they joined, or the group was turned off, before the next read, and before that read is recorded.
+func TestGroupAdditionsOfALostAnswerAreCounted(t *testing.T) {
+	join := func(e *env) {
+		for i := range HoldAdditions + 1 {
+			n := strconv.Itoa(i)
+			e.exec(`UPDATE invite_group_people SET joined_at=1, name=NULL, email=NULL WHERE id=?`, "first"+n)
+			e.exec(`INSERT INTO users(id,discord_id,name,access_email,school_email) SELECT 'new-'||?1,'9000000000000000'||?1,'New','first'||?1||'@example.org','first'||?1||'@example.org' WHERE EXISTS (SELECT 1 FROM invite_group_people WHERE id='first'||?1)`, n)
+		}
+	}
+	turnOff := func(e *env) {
+		e.exec(`DELETE FROM invite_group_people WHERE group_id='g1'`)
+		e.exec(`UPDATE invite_groups SET ended_at=1, end_reason='turned_off', sealed_token=NULL WHERE id='g1'`)
+	}
+	for _, c := range []struct {
+		name     string
+		approved bool
+		between  func(e *env)
+		read     bool // a pass reads the group before the next batch
+	}{
+		{"joined", false, join, true},
+		{"turned off", false, turnOff, true},
+		{"nothing else", false, func(*env) {}, true},
+		{"joined, the next batch first", false, join, false},
+		{"turned off, the next batch first", false, turnOff, false},
+		{"approved, then joined", true, join, true},
+		{"approved, then turned off", true, turnOff, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.started(five)
+			group := func(id, prefix string, n int) {
+				e.exec(`INSERT INTO invite_groups(id,created_by,token_hash,sealed_token,expires_at,created_at) VALUES(?,'user-director',?,'sealed',?,?)`, id, id, e.clock.Add(48*time.Hour).UnixMilli(), e.clock.UnixMilli())
+				for i := range n {
+					p := prefix + strconv.Itoa(i)
+					e.exec(`INSERT INTO invite_group_people(id,group_id,name,email,created_at) VALUES(?,?,'New',?,?)`, p, id, p+"@example.org", e.clock.UnixMilli())
+				}
+			}
+			n := HoldAdditions
+			if c.approved {
+				n++
+			}
+			group("g1", "first", n)
+			if c.approved {
+				_ = e.pass()
+				e.approve()
+			}
+			e.fake.Fail(accessfake.Failure{Op: "put", ApplyThenFail: true})
+			if e.pass() == nil || len(e.fake.Emails()) != 5+n {
+				t.Fatalf("setup: the write should land without an answer: %v", e.fake.Emails())
+			}
+			e.later(2 * time.Minute)
+			c.between(e)
+			if c.read {
+				_ = e.pass()
+			}
+			group("g2", "next", HoldAdditions)
+			_ = e.pass()
+			_ = e.pass()
+			if in := has(e.fake.Emails(), "next0@example.org"); in != c.approved {
+				t.Errorf("the next ten are in: %v, held %v", in, e.heldGuards())
+			}
+			if got := e.scalar(`SELECT count(*) FROM audit_log WHERE action='access.added' AND json_extract(after_json,'$.groupId')='g1'`); got != int64(n) {
+				t.Errorf("%v additions of the first group in the audit log, want %d", got, n)
+			}
+			if got := e.scalar(`SELECT count(*) FROM audit_log WHERE action='access.added' AND json_extract(after_json,'$.groupId')='g1' AND json_extract(after_json,'$.approved')=1`); (got != int64(0)) != c.approved {
+				t.Errorf("%v of them recorded as approved", got)
+			}
+		})
+	}
+}
+
 // An approval given while a pass replaces the plan it names is never left for a later pass.
 func TestAnApprovalGivenDuringAPassIsNotKeptForAnotherPlan(t *testing.T) {
 	during := func(e *env, change string) {

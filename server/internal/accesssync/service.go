@@ -297,19 +297,8 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 					return err
 				}
 			}
-			for _, email := range plan.Claims {
-				prior := in.Members[email].State
-				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
-					return err
-				}
-				action, entry := "access.added", addedEntry(in.Wanted[email], email, landedApproved(st, plan))
-				if prior == StateMissing {
-					action = "access.readded_by_hand"
-				}
-				entry["was"], entry["confirmedBy"] = prior, "group read"
-				if err := s.audit(ctx, w, action, email, entry, nowMs); err != nil {
-					return err
-				}
+			if err := s.recordLanded(ctx, w, in, plan, nowMs); err != nil {
+				return err
 			}
 			for _, email := range plan.NewMissing {
 				note := "removed in Cloudflare by hand"
@@ -351,6 +340,12 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			for email, m := range in.Members {
 				if p, ok := in.Wanted[email]; ok && m.Source != nil && *m.Source == MemberFromInvite && p.Source != SourceInvite {
 					if err := w.SetAccessMemberSource(ctx, email, MemberFromAccount); err != nil {
+						return err
+					}
+				}
+				// An email in the list whose person joined, or left the group for an invite of their own.
+				if p, ok := in.Wanted[email]; ok && p.GroupID == "" && m.InviteGroupID != nil && m.State == StateAdded {
+					if err := w.SetAccessMemberGroup(ctx, email, nil, false); err != nil {
 						return err
 					}
 				}
@@ -490,13 +485,14 @@ func addedEntry(p Person, email string, approved bool) map[string]any {
 	entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
 	if p.Source == SourceInvite {
 		entry["invitedBy"] = p.InvitedBy
-		if p.GroupID != "" {
-			entry["groupId"] = p.GroupID
-			if approved {
-				entry["approved"] = true
-			}
-		} else {
+		if p.InviteID != "" || p.GroupID == "" {
 			entry["inviteId"] = p.InviteID
+		}
+	}
+	if p.GroupID != "" {
+		entry["groupId"] = p.GroupID
+		if approved {
+			entry["approved"] = true
 		}
 	}
 	if p.UserID != "" {

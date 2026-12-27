@@ -182,12 +182,7 @@ func (c *Ctx) accessSyncStatus() error {
 			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}
 	if h := accesssync.ParseHeld(st.HeldPlan); h != nil {
-		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: true, HeldAt: isoPtr(st.HeldAt)}
-		for _, x := range h.Holds {
-			if !x.Approvable {
-				d.Approvable = false
-			}
-		}
+		d := &AccessHeldDTO{Plan: h.Plan, Holds: h.Holds, Fingerprint: h.Plan.Fingerprint, Approvable: h.Refused() == "", HeldAt: isoPtr(st.HeldAt)}
 		out.Held = d
 	}
 	revs, err := q.AccessRevocations(ctx)
@@ -420,10 +415,8 @@ func (c *Ctx) accessSyncApprove() error {
 		if h == nil || h.Plan.Fingerprint != fingerprint {
 			return conflict("The held changes are different from the ones you reviewed. Look at them again before approving.")
 		}
-		for _, x := range h.Holds {
-			if !x.Approvable {
-				return conflict(x.Reason)
-			}
+		if reason := h.Refused(); reason != "" {
+			return conflict(reason)
 		}
 		if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{ApprovedFingerprint: store.Set(fingerprint)}); err != nil {
 			return err

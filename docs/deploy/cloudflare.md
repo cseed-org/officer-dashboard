@@ -386,20 +386,23 @@ How it stays safe:
   | --- | --- |
   | One pass would remove over 3 officers' emails or over a quarter of the dashboard's emails, or add over 10 (people from group invites have their own limit, below) | Everything, additions too |
   | The group would be left empty (or with only the setup placeholder), or the database has no active owner or no active accounts | Everything, additions too |
-  | The group would grow past 900 rules (Cloudflare allows 1,000) | Everything, and nobody can approve it: remove rules by hand first |
+  | The group would grow past 900 rules (Cloudflare allows 1,000) | Everything, and nobody can approve it: remove rules by hand first. When only the people from group invites would take it past, only they wait |
   | More than 10 people from group invites, those added in the last 24 hours without an approval included | Only the people from group invites |
   | The same removal limits, reached over 24 hours | Only removals of officers' emails; they go through on their own once earlier ones are 24 hours old |
   | The group is not as the dashboard last recorded it: someone edited it, or a restored database holds an older record | All removals; additions go on, unless a row above holds everything |
 
   A restore alone holds nothing: when the group still matches the restored record, the next pass removes
-  emails as usual. The quarter is taken of at least four emails. Clearing or changing an officer's email counts as a removal;
+  emails as usual. The quarter is taken of at least four emails, without the people from group invites
+  who haven't joined. Clearing or changing an officer's email counts as a removal;
   an expired or revoked invite does not. Neither does the end of a group invite.
 - **Group invites** may add 10 people in 24 hours without an approval, counted together for every group,
   batch and inviter. Above that, the new people wait; single invites, officers and removals go on. When the
   person adding them, or fixing an email, has **Approve sign-in changes**, that approves exactly the emails of
   that step, and only if nothing else is waiting. Otherwise everything waits to be looked through in the panel.
   People who wait go through on their own once enough of the earlier ones are 24 hours old, if they are 10 or
-  fewer. Additions that somebody approved don't count.
+  fewer. Additions that somebody approved don't count. As with any approval, it ends if the list or what is
+  waiting changes before the emails are written: then they wait in the panel again, although the screen said
+  they were approved.
 - **An email the dashboard has no record of** is never removed on its own. The panel lists it under **Still in
   the group, not managed by the dashboard**, the Officers page marks the person **Still in Cloudflare:
   remove by hand**, and an alert is sent. Remove it in Cloudflare, or take it over.

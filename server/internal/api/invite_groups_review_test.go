@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"officerdashboard/internal/accesssync"
 )
 
 // inviter makes Priya someone who may invite and give the Events team, but not approve sign-in changes.
@@ -137,6 +139,37 @@ func TestInviteGroupApproverPassesTheDailyLimit(t *testing.T) {
 		t.Errorf("access %q, want approved", r.str("access"))
 	}
 	g.wantInGroup("two more", 14)
+}
+
+// Near Cloudflare's rule limit the people of a group stay out, and what waits next to them can still
+// be approved without letting them in.
+func TestInviteGroupNearTheRuleLimit(t *testing.T) {
+	t.Parallel()
+	g := newGroupSyncEnv(t)
+	for i := range accesssync.MaxRules - 13 {
+		g.fake.HandAdd(fmt.Sprintf(`{"ip":{"ip":"10.0.%d.%d/32"}}`, i/250, i%250))
+	}
+	g.pass()
+	r := g.mustOK(g.post("/api/invite-groups", groupBody(several("Late", 20)), g.boss()))
+	if r.str("access") != "held" || g.approvals() != 0 {
+		t.Fatalf("access %q, %d approvals", r.str("access"), g.approvals())
+	}
+	g.pass()
+	st := g.mustOK(g.get("/api/admin/access-sync", g.boss()))
+	if st.at("held", "approvable") != false { // it would let nobody in
+		t.Fatalf("the held plan: %s", st.Raw)
+	}
+	res := g.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": st.str("held", "fingerprint")}, g.boss())
+	expectStatus(t, "approving only the group", res, 409)
+	for i := range 11 {
+		g.mustOK(g.post("/api/invites", map[string]any{"name": "Single", "discordId": fmt.Sprintf("2000000000000001%02d", i), "subteamIds": []string{"team-events"}, "schoolEmail": fmt.Sprintf("single%d@example.edu", i)}, g.boss()))
+	}
+	g.pass()
+	g.approve()
+	got := strings.Join(g.fake.Emails(), " ")
+	if !strings.Contains(got, "single10@") || strings.Contains(got, "late") {
+		t.Errorf("after approving next to a group that doesn't fit: %s", got)
+	}
 }
 
 // Lowering turns two letters that aren't ASCII into ASCII ones, so such an email is refused as it came.

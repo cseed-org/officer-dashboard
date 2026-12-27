@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -233,8 +234,9 @@ var scenarios = map[string]func() error{
 	},
 }
 
-// People who wait don't fill the group: a pass that removes everyone else is still held.
-func TestG4DoesNotCountGroupPeopleWhoWait(t *testing.T) {
+// People of group invites don't fill the group: a pass that removes everyone else is still held,
+// whether they wait, go in or are in it.
+func TestG4DoesNotCountGroupPeople(t *testing.T) {
 	in := planInput()
 	in.OwnerEmails, in.Wanted = map[string]bool{}, map[string]Person{}
 	src := MemberFromInvite
@@ -243,45 +245,138 @@ func TestG4DoesNotCountGroupPeopleWhoWait(t *testing.T) {
 		in.Members[e] = m
 	}
 	addWanted(in, "g", 3, "group-1")
-	if p := Build(in); has(holdsOf(p), "G4") {
-		t.Fatalf("three people would come in: %v", p.Holds)
-	}
-	in.RecentGroupAdds = HoldAdditions
-	p := Build(in)
-	if _, remove, _ := p.Decide(nil); !has(holdsOf(p), "G4") || len(remove) != 0 {
-		t.Fatalf("the group would be emptied while three people wait: removes %v, holds %v", remove, p.Holds)
+	for _, step := range []string{"they go in", "they wait", "some are in it"} {
+		switch step {
+		case "they wait":
+			in.RecentGroupAdds = HoldAdditions
+		case "some are in it":
+			addInList(in, "gin", 2, "group-1")
+		}
+		p := Build(in)
+		if _, remove, _ := p.Decide(nil); !has(holdsOf(p), "G4") || len(remove) != 0 {
+			t.Fatalf("%s: everybody else would leave: removes %v, holds %v", step, remove, p.Holds)
+		}
 	}
 }
 
-// Whatever a group invite adds, the others in a plan are decided as if it weren't there, which is
-// how they are decided without group invites.
+// People of group invites in the list don't make a quarter of it larger.
+func TestGroupPeopleDoNotCountInTheQuarter(t *testing.T) {
+	in := planInput()
+	addInList(in, "g", 10, "group-1")
+	delete(in.Wanted, "d@x.org")
+	delete(in.Wanted, "e@x.org") // 2 of the 5 others
+	if !g3HoldsAll(Build(in)) {
+		t.Fatalf("2 of 5 officers' emails left without an approval: %v", Build(in).Holds)
+	}
+}
+
+// People of group invites who wait, or would go past the 900 rules, stop nobody else.
+func TestGroupPeopleWhoWaitDoNotCountTowardTheRules(t *testing.T) {
+	for _, recent := range []int{0, HoldAdditions} { // room for them by their own limit, and none
+		in := planInput(ipRules(MaxRules - 7)...)
+		in.RecentGroupAdds = recent
+		in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+		delete(in.Wanted, "e@x.org")
+		addWanted(in, "g", 5, "group-1")
+		p := Build(in)
+		for _, approved := range []*string{nil, &p.Fingerprint} {
+			add, remove, held := p.Decide(approved)
+			if !slices.Equal(add, []string{"new@x.org"}) || !slices.Equal(remove, []string{"e@x.org"}) || len(held) == 0 {
+				t.Errorf("recent %d, approved %v: adds %v, removes %v, held %v", recent, approved != nil, add, remove, held)
+			}
+		}
+	}
+}
+
+// Whatever a group invite does, everybody else in a plan is decided as if it weren't there, which is
+// how main decides without group invites: the same changes, the same holds, the same words.
 func TestGroupInvitesChangeNothingForOthers(t *testing.T) {
 	r := rand.New(rand.NewSource(11))
+	others := func(emails []string) []string {
+		return slices.DeleteFunc(emails, func(e string) bool { return strings.HasPrefix(e, "g") })
+	}
+	type outcome struct{ Add, Remove, AddApproved, RemoveApproved, Holds []string }
 	for round := range 2000 {
-		seed, singles, removals, group := r.Intn(7), r.Intn(14), r.Intn(5), 1+r.Intn(14)
-		build := func(withGroup bool) (add, remove []string) {
-			in := planInput(string(EmailRule("hand@x.org")))
+		seed, recent, singles, removals := r.Intn(7), r.Intn(12), r.Intn(14), r.Intn(6)
+		waiting, inList, leaving := r.Intn(15), r.Intn(15), r.Intn(4)
+		var rules []string
+		full := round%10 == 0
+		if full { // near the 900 rules, where people already in the list do take a place
+			rules, inList, leaving = ipRules(MaxRules-5-r.Intn(16)), 0, 0
+		}
+		build := func(withGroup bool) outcome {
+			in := planInput(rules...)
 			in.RecentRemovals = seed % 4
+			if seed == 0 {
+				in.OwnerEmails = map[string]bool{}
+			}
+			addWanted(in, "s", singles, "")
+			for _, e := range []string{"b@x.org", "c@x.org", "d@x.org", "e@x.org", "a@x.org"}[:removals] {
+				delete(in.Wanted, e)
+			}
+			if seed%3 == 1 { // invited on their own
+				src := MemberFromInvite
+				in.Members["b@x.org"] = store.AccessMember{Email: "b@x.org", State: StateAdded, Source: &src}
+			}
+			if withGroup {
+				addInList(in, "gin", inList, "group-1")
+				addLeaving(in, "gout", leaving, "group-2")
+				addWanted(in, "gwait", waiting, "group-1")
+				in.RecentGroupAdds = recent
+			}
 			if seed > 4 { // edited by hand
 				other := "changed-by-hand"
 				in.State.GroupFingerprint = &other
 			}
-			addWanted(in, "s", singles, "")
-			for _, e := range []string{"b@x.org", "c@x.org", "d@x.org", "e@x.org"}[:removals] {
-				delete(in.Wanted, e)
+			p := Build(in)
+			var o outcome
+			o.Add, o.Remove, _ = p.Decide(nil)
+			o.AddApproved, o.RemoveApproved, _ = p.Decide(&p.Fingerprint)
+			for _, l := range []*[]string{&o.Add, &o.Remove, &o.AddApproved, &o.RemoveApproved} {
+				*l = others(append([]string{}, *l...))
 			}
-			if withGroup {
-				addWanted(in, "g", group, "group-1")
-				in.RecentGroupAdds = seed
+			for _, h := range p.Holds {
+				// A hold on what only the group does isn't about the others.
+				mine := removals+singles == 0 || h.Guard == "G5" && len(o.RemoveApproved) == 0
+				if h.Scope != "group_adds" && !mine {
+					o.Holds = append(o.Holds, fmt.Sprintf("%+v", h))
+				}
 			}
-			add, remove, _ = Build(in).Decide(nil)
-			return slices.DeleteFunc(add, func(e string) bool { return strings.HasPrefix(e, "g") }), remove
+			return o
 		}
-		a1, r1 := build(false)
-		a2, r2 := build(true)
-		if !slices.Equal(a1, a2) || !slices.Equal(r1, r2) {
-			t.Fatalf("round %d: %d singles, %d removals, a group of %d: adds %v, was %v; removes %v, was %v", round, singles, removals, group, a2, a1, r2, r1)
+		if a, b := build(false), build(true); !reflect.DeepEqual(a, b) {
+			t.Fatalf("round %d (seed %d, full %v): %d singles, %d removals; group %d waiting, %d in the list, %d leaving\nwith    %+v\nwithout %+v", round, seed, full, singles, removals, waiting, inList, leaving, b, a)
 		}
+	}
+}
+
+func ipRules(n int) []string {
+	rules := []string{}
+	for i := range n {
+		rules = append(rules, fmt.Sprintf(`{"ip":{"ip":"10.0.%d.%d/32"}}`, i/250, i%250))
+	}
+	return rules
+}
+
+// addInList puts n people of a group invite in the Access group, as the dashboard's last write did.
+func addInList(in *Input, prefix string, n int, groupID string) {
+	addWanted(in, prefix, n, groupID)
+	src, emails := MemberFromInvite, []string{}
+	for i := range n {
+		e := fmt.Sprintf("%s%d@x.org", prefix, i)
+		in.Members[e] = store.AccessMember{Email: e, State: StateAdded, Source: &src, InviteGroupID: &groupID}
+		emails = append(emails, e)
+	}
+	in.Group, _ = ParseGroup(in.Group.WithInclude(in.Group.Change(emails, nil)))
+	fp := in.Group.Fingerprint()
+	in.State.GroupFingerprint = &fp
+}
+
+// addLeaving is addInList for a group that was turned off since.
+func addLeaving(in *Input, prefix string, n int, groupID string) {
+	addInList(in, prefix, n, groupID)
+	for i := range n {
+		delete(in.Wanted, fmt.Sprintf("%s%d@x.org", prefix, i))
 	}
 }
 

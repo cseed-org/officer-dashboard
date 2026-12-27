@@ -141,6 +141,10 @@ type Plan struct {
 	GroupFingerprint string `json:"groupFingerprint"`
 	// Fingerprint names this exact plan; the approval quotes it.
 	Fingerprint string `json:"fingerprint"`
+	// People of group invites, whom the limits of everybody else leave out: those in the Access group
+	// who stay, the removals among Removes, and those the last write added without an approval, but
+	// whose access.added entry isn't written yet.
+	groupStay, groupRemoves, groupLanded int
 	// NonEmailRules counts the include rules that aren't plain emails, which no list here names.
 	NonEmailRules int `json:"nonEmailRules"`
 }
@@ -192,28 +196,33 @@ var (
 	// G3 for group invites: one person can add many with them, so their additions are also counted
 	// over the last 24 hours, across groups and inviters. Only they wait.
 	g3Groups = func(in *Input, p *Plan) *Hold {
-		n := groupAdds(p)
-		if n == 0 || n+in.RecentGroupAdds <= HoldAdditions {
+		n, recent := groupAdds(p), in.RecentGroupAdds+p.groupLanded
+		if n == 0 || n+recent <= HoldAdditions {
 			return nil
 		}
 		reason := countNoun(n, "person", "people") + " from group invites " + pick(n, "waits", "wait") + " for someone with Approve sign-in changes: "
-		if in.RecentGroupAdds == 0 {
+		if recent == 0 {
 			reason += "more than " + strconv.Itoa(HoldAdditions) + " at once need an approval."
 		} else {
-			reason += "with the " + strconv.Itoa(in.RecentGroupAdds) + " added without an approval in the last 24 hours, that is over the limit of " + strconv.Itoa(HoldAdditions) + "."
+			reason += "with the " + strconv.Itoa(recent) + " added without an approval in the last 24 hours, that is over the limit of " + strconv.Itoa(HoldAdditions) + "."
 		}
 		return &Hold{Guard: "G3", Scope: "group_adds", Approvable: true, Reason: reason}
 	}
 	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
 		left := p.RulesAfter
-		if g3Groups(in, p) != nil {
+		if limit := gLimit(in, p); g3Groups(in, p) != nil || limit != nil && limit.Scope == "group_adds" {
 			left -= groupAdds(p) // they wait, so they don't fill the group
 		}
 		if in.Group.Emails()[SetupPlaceholderEmail] {
 			left--
 		}
-		if len(p.Removes) > 0 && left == 0 {
+		// Nor do people of group invites when it would lose everybody else.
+		others := p.RulesAfter - groupAdds(p) - p.groupStay
+		if in.Group.Emails()[SetupPlaceholderEmail] {
+			others--
+		}
+		if len(p.Removes) > 0 && left == 0 || len(p.Removes) > p.groupRemoves && others == 0 {
 			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "This pass would leave the dashboard's Access group empty."}
 		}
 		if len(p.Adds)+len(p.Removes) > 0 && (in.ActiveOwners == 0 || in.ActiveUsers == 0) {
@@ -257,6 +266,11 @@ var (
 		return nil
 	}
 	gLimit = func(in *Input, p *Plan) *Hold {
+		n := groupAdds(p)
+		if n > 0 && p.RulesAfter > MaxRules && (p.RulesAfter-n <= MaxRules || len(p.Adds) == n) {
+			return &Hold{Guard: "limit", Scope: "group_adds", Approvable: false,
+				Reason: "The people from group invites who aren't in the Access group yet would take it past " + strconv.Itoa(MaxRules) + " rules (Cloudflare's limit is 1,000), so they wait. Remove rules by hand first."}
+		}
 		if p.RulesAfter > MaxRules && len(p.Adds) > 0 {
 			return &Hold{Guard: "limit", Scope: "all", Approvable: false,
 				Reason: "This would take the Access group past " + strconv.Itoa(MaxRules) + " rules (Cloudflare's limit is 1,000). Remove rules by hand first."}
@@ -318,10 +332,18 @@ func Build(in *Input) *Plan {
 			continue
 		}
 		m, recorded := in.Members[email]
-		if g1Ours(m, recorded) {
+		w, wanted := in.Wanted[email]
+		inGroup := w.GroupID != "" || !wanted && m.InviteGroupID != nil && !FromAccount(m)
+		if g1Ours(m, recorded) && !inGroup {
 			managed++
 		}
-		if _, wanted := in.Wanted[email]; wanted {
+		if m.State == StateAdding && m.InviteGroupID != nil && !m.GroupApproved {
+			p.groupLanded++
+		}
+		if wanted {
+			if inGroup {
+				p.groupStay++
+			}
 			continue
 		}
 		switch {
@@ -335,6 +357,9 @@ func Build(in *Input) *Plan {
 		default:
 			it := item(email)
 			it.Account = FromAccount(in.Members[email])
+			if inGroup {
+				p.groupRemoves++
+			}
 			it.TakenOver = m.TakenOverAt != nil
 			p.Removes = append(p.Removes, it)
 		}
@@ -452,6 +477,26 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 type HeldPlan struct {
 	Plan  *Plan  `json:"plan"`
 	Holds []Hold `json:"holds"`
+}
+
+// Refused is why nobody can approve this plan ("" when someone can). People of group invites who
+// can't go in don't keep the rest from being approved: they stay out.
+func (h *HeldPlan) Refused() string {
+	reason := ""
+	for _, x := range h.Holds {
+		if !x.Approvable && x.Scope != "group_adds" {
+			return x.Reason
+		}
+		if !x.Approvable {
+			reason = x.Reason
+		}
+	}
+	add, remove, _ := h.Plan.Decide(nil)
+	add2, remove2, _ := h.Plan.Decide(&h.Plan.Fingerprint)
+	if h.Plan.Preview || len(add2)+len(remove2) > len(add)+len(remove) {
+		return ""
+	}
+	return reason
 }
 
 // ParseHeld reads a stored held plan: nil for none, or one it can't read.

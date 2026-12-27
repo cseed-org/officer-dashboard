@@ -41,6 +41,10 @@ type AccessMember struct {
 	// already in the group with no record (migration 0042); nil otherwise.
 	TakenOverAt *int64
 	TakenOverBy *string
+	// InviteGroupID is the group invite the email was last added for, and GroupApproved whether
+	// someone approved that; nil for any other email.
+	InviteGroupID *string
+	GroupApproved bool
 }
 
 // AccessRevocation is a session revoke still to send.
@@ -176,9 +180,9 @@ func (q *Queries) AccessSnapshot(ctx context.Context, since int64) (*AccessSnaps
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	out := []AccessMember{}
-	err := iter(q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by,invite_group_id,group_approved FROM access_sync_members ORDER BY email`)).each(func(rows *sql.Rows) error {
 		var m AccessMember
-		err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy)
+		err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy, &m.InviteGroupID, &m.GroupApproved)
 		out = append(out, m)
 		return err
 	})
@@ -197,6 +201,12 @@ func (q *Queries) SetAccessMember(ctx context.Context, email, state string, adde
 // email becomes an account's). It does nothing when the email isn't recorded.
 func (q *Queries) SetAccessMemberSource(ctx context.Context, email, source string) error {
 	return q.Exec(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
+}
+
+// SetAccessMemberGroup records the group invite an email is added for (nil: none), and whether
+// someone approved that.
+func (q *Queries) SetAccessMemberGroup(ctx context.Context, email string, groupID *string, approved bool) error {
+	return q.Exec(ctx, `UPDATE access_sync_members SET invite_group_id=?, group_approved=? WHERE email=?`, groupID, approved, email)
 }
 
 // TakeOverAccessMember records an email an owner took over as the dashboard's own: added, from an
