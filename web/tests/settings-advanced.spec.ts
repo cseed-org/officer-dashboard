@@ -336,7 +336,7 @@ test('Approve sign-in changes without Manage connections still reaches the panel
   const requests = await mockAdvanced(page, 'manager', { overrides: {
     '/api/me': {
       user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: false, avatarUrl: null, discordId: '100000000000000001', title: null },
-      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false,
+      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false, dobbyUrl: null,
     },
     '/api/admin/access-sync': syncOn({ paused: true, pausedReason: 'owner' }),
   } });
@@ -358,7 +358,7 @@ test('a hand edit of the group is a red item for Approve sign-in changes alone, 
   const requests = await mockAdvanced(page, 'manager', { overrides: {
     '/api/me': {
       user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: false, avatarUrl: null, discordId: '100000000000000001', title: null },
-      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false,
+      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false, dobbyUrl: null,
     },
     '/api/admin/access-sync': syncOn({ drift: true }),
   } });

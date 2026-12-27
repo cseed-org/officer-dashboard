@@ -57,6 +57,8 @@ export const NOTES = {
   memberMergeFound: 'browser only; also `edit_officers`',
   memberMergeLookAgain: 'browser only; also `edit_officers`, and `deactivate_accounts` for a member with an officer account',
   memberMergePreview: 'browser only',
+  dobbySignIn: 'browser only; without a session it redirects with an error; 404 without `DOBBY_URL`',
+  dobbySignInKey: '404 without `DOBBY_URL`',
   dobbyEventUpdate: 'for the officer in `X-Dobby-Officer`; `Idempotency-Key` required',
   dobbyProjectUpdate: 'for the officer in `X-Dobby-Officer`; `Idempotency-Key` required',
   dobbyMeetingCreate: 'for the officer in `X-Dobby-Officer`; `Idempotency-Key` required',

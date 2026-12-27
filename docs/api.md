@@ -50,6 +50,7 @@ contract and the routes.
 | Webhooks | 120 per IP | `/api/hooks/google-calendar`, `/api/hooks/luma` |
 | Uploads | 30 per IP | receipts, design files, event covers, link icons, welcome pictures, `POST /api/events/import`, `POST /api/ingest/luma` |
 | Connection tests | 20 per person | saves and tests under `/api/settings` |
+| Dobby's page | 30 per IP | `GET /api/dobby/sign-in` ([details](integrations.md#dobbys-page)) |
 | MCP | 120 per agent connection | `/mcp` ([details](mcp.md)) |
 | Dobby | 120 reads and 20 writes per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
 
@@ -124,6 +125,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/agent/dobby/purchase-requests/:id/attachments` | token:dobby:requests | multipart | `DobbyAttachmentResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | POST | `/api/agent/dobby/purchase-requests/:id/submit` | token:dobby:requests |  | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | GET | `/api/agent/dobby/request-options` | token:dobby:requests |  | `DobbyRequestOptionsResponse` | for the officer in `X-Dobby-Officer` |
+| GET | `/api/agent/dobby/sign-in-key` | token:dobby:read |  | `DobbySignInKeyResponse` | 404 without `DOBBY_URL` |
 | GET | `/api/agent/jobs` | token:agent:jobs | query `AgentJobsQuery` | `AgentJobsResponse` |  |
 | POST | `/api/agent/jobs/:id/claim` | token:agent:jobs |  | `AgentJobResponse` |  |
 | POST | `/api/agent/jobs/:id/complete` | token:agent:jobs | `AgentJobCompleteRequest` | `AgentJobResponse` |  |
@@ -185,6 +187,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/design-requests/:id/comments` | officer | `DesignCommentRequest` | `DesignRequestResponse` |  |
 | POST | `/api/design-requests/:id/files` | officer | multipart | `DesignRequestResponse` |  |
 | POST | `/api/design-requests/:id/move` | officer | `DesignMoveRequest` | `DesignRequestResponse` | `handles_design` or an owner; the requester for some moves |
+| GET | `/api/dobby/sign-in` | officer | query `DobbySignInQuery` | redirect | browser only; without a session it redirects with an error; 404 without `DOBBY_URL` |
 | GET | `/api/events` | officer | query `EventsListQuery` | `EventsListResponse` |  |
 | POST | `/api/events` | officer | `EventUpsertRequest` | `EventUpsertResponse` |  |
 | GET | `/api/events/:id` | officer |  | `EventDetailResponse` |  |

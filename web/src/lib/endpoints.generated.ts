@@ -243,6 +243,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   agentJobClaim: { method: 'POST', path: '/api/agent/jobs/:id/claim' },
   agentJobComplete: { method: 'POST', path: '/api/agent/jobs/:id/complete' },
   dobbyChanges: { method: 'GET', path: '/api/agent/dobby/changes' },
+  dobbySignInKey: { method: 'GET', path: '/api/agent/dobby/sign-in-key' },
+  dobbySignIn: { method: 'GET', path: '/api/dobby/sign-in' },
   dobbyOfficers: { method: 'GET', path: '/api/agent/dobby/officers' },
   dobbyEvents: { method: 'GET', path: '/api/agent/dobby/events' },
   dobbyEvent: { method: 'GET', path: '/api/agent/dobby/events/:id' },

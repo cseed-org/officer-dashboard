@@ -16,7 +16,7 @@ import TourHost from '../ui/tour/TourHost';
 import { helloMedia } from '../ui/onboarding/helloMedia';
 import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
 
-export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design';
+export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design' | 'dobby';
 interface Props {
   title: string;
   page?: PageKey;
@@ -183,6 +183,13 @@ const NAVSCRIPT = `(function () {
                     }
                   </ul>
                 </div>
+              </li>
+              {/* Dobby's page needs its address (DOBBY_URL), which /api/me gives: lib/session.ts shows this. */}
+              <li data-dobby-only={page === 'dobby' ? undefined : ''}>
+                <a class="nav-link" href="/dobby" aria-current={page === 'dobby' ? 'page' : undefined} title="Dobby" data-nav="dobby">
+                  <Icon name="message" />
+                  <span class="nav-label">Dobby</span>
+                </a>
               </li>
             </ul>
             <div class="sidebar-foot">

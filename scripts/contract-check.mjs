@@ -18,7 +18,7 @@
  * Needs `npm ci` (zod, esbuild). Go is only needed when --bin is not given.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -93,7 +93,9 @@ mkdirSync(managedDir, { mode: 0o700 });
 // The server reads it from a file only.
 const sealingKeyFile = join(work, 'token-sealing-key');
 writeFileSync(sealingKeyFile, 'c0'.repeat(32) + '\n', { mode: 0o400 });
-const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base, MANAGED_SECRETS_DIR: managedDir, TOKEN_SEALING_KEY_FILE: sealingKeyFile }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
+// Dobby's page. Nothing listens there: the check reads where the sign-in would go.
+const dobbyUrl = 'http://localhost:1';
+const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base, MANAGED_SECRETS_DIR: managedDir, TOKEN_SEALING_KEY_FILE: sealingKeyFile, DOBBY_URL: dobbyUrl }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
 server.on('error', (error) => resources.abort(new Error(`server spawn failed: ${error.message}`)));
 server.on('exit', (code) => code && console.error(`server exited with ${code}`));
 for (let i = 0; ; i++) {
@@ -508,6 +510,25 @@ await call('agentJobs', { who: officer, expect: 401 });
   const start = (await call('dobbyChanges', { who: dobby })).json;
   must(start.reset && !start.items.length && start.cursor, 'the first changes answer is only a cursor', start);
   await call('dobbyOfficers', { who: dobby });
+  // Its page: the public key, and a code that this key checks.
+  const { publicKey } = (await call('dobbySignInKey', { who: reader })).json;
+  await call('dobbySignInKey', { who: officer, expect: 401 });
+  await call('dobbySignInKey', { who: agent, expect: 403 });
+  const state = createHash('sha256').update('contract check').digest('base64url');
+  const signIn = async (who) => {
+    const { headers } = await call('dobbySignIn', { who, query: { state }, expect: 302 });
+    const to = new URL(headers.get('location'));
+    must(to.origin + to.pathname === `${dobbyUrl}/sign-in` && to.searchParams.get('state') === state && headers.get('cache-control') === 'no-store', 'the sign-in goes back to Dobby, uncached');
+    return to.searchParams;
+  };
+  const [payload, signature] = (await signIn(officer)).get('code').split('.');
+  const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' });
+  must(verify(null, Buffer.from(`dobby-sign-in-v1.${payload}`), key, Buffer.from(signature, 'base64url')), "the key checks the code's signature");
+  const code = JSON.parse(Buffer.from(payload, 'base64url'));
+  must(Object.keys(code).sort().join() === 'admin,aud,discordId,exp,iat,jti,state' && code.aud === dobbyUrl && code.discordId === '100000000000000002' && code.admin === false, 'the code names the officer', { ...code, jti: '' });
+  for (const who of [anon, dobby]) must((await signIn(who)).get('error') === 'signed_out', 'without a session, Dobby gets an error and no code');
+  await call('dobbySignIn', { who: officer, query: { state: 'short' }, expect: 400 });
+  await call('dobbySignIn', { who: officer, expect: 400 });
   await call('dobbyEvents', { who: dobby, query: { when: 'upcoming', limit: '10' } });
   await call('dobbyPrograms', { who: dobby });
   await call('dobbyCalendar', { who: dobby, query: { from: '2026-10-01', to: '2027-01-01' } });

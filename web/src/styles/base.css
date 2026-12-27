@@ -31,5 +31,7 @@ button, a, input, select, textarea {-webkit-tap-highlight-color: transparent;}
 
 /* Ownership is confirmed by /api/me before owner navigation appears. */
 html:not([data-manage-connections="true"]) [data-manage-connections-only] { display: none; }
+/* So is whether there is a page for Dobby. */
+html:not([data-dobby="true"]) [data-dobby-only] { display: none; }
 /* Programmatic focus targets (headings, status regions): no decorative ring or accent. */
 [tabindex="-1"]:focus {outline:none;box-shadow:none;}

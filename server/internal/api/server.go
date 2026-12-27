@@ -100,6 +100,8 @@ type Config struct {
 	TrustedProxies []*net.IPNet
 	// Access is optional verification of the Cloudflare edge assertion.
 	Access *AccessVerifier
+	// Dobby is the page of the club's Discord bot (DOBBY_URL); nil when unset, and then none of it exists.
+	Dobby *DobbyPage
 	// LumaProvider replaces the Luma plan's provider (tests); LumaPlusBase points Luma Plus
 	// at another API (the mock server). Both nil/empty in production.
 	LumaProvider func(plan string) lumasync.Provider
@@ -141,6 +143,7 @@ type Server struct {
 	registerIPLimit             *rateLimiter
 	mcpLimit                    *rateLimiter // keyed by OAuth grant id
 	dobbyLimit                  dobbyLimits
+	dobbySignInLimit            *rateLimiter
 	mcpInFlight                 chan struct{} // global upload/body memory budget
 	mcpGrantMu                  sync.Mutex
 	mcpGrantInFlight            map[string]int // per-grant fairness within the global budget
@@ -251,6 +254,7 @@ func New(cfg Config) *Server {
 	s.orgHookDebounce = 3 * time.Second
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
 	s.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, cfg.Now)
+	s.dobbySignInLimit = newRateLimiter(dobbySignInsPerMinute, cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}
 	secret := ""

@@ -751,7 +751,7 @@ test.describe('home', () => {
   /** Home's grid in the page gate, in edit mode when `edit`. `allow` changes the person's permissions. */
   async function home(page: Page, edit = true) {
     let permissions: string[] = [];
-    await page.route('**/api/me', (r) => r.fulfill({ json: { user, onboarding: null, orgSetupRequired: false, permissions }, headers: { 'x-perm-version': permissions.join() || 'none' } }));
+    await page.route('**/api/me', (r) => r.fulfill({ json: { user, onboarding: null, orgSetupRequired: false, dobbyUrl: null, permissions }, headers: { 'x-perm-version': permissions.join() || 'none' } }));
     await mount(page, 'Home');
     await expect(page.locator('[data-widget]')).toHaveCount(3);
     if (edit) await page.getByRole('button', { name: 'Edit home' }).click();

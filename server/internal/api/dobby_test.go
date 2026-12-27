@@ -79,8 +79,8 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 	t.Parallel()
 	e := newDobbyEnv(t)
 	routes := dobbyRoutes(e)
-	if len(routes) != 21 {
-		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 21", len(routes))
+	if len(routes) != 22 {
+		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 22", len(routes))
 	}
 	issue := func(scopes ...string) string { _, secret := e.dobbyToken(scopes...); return secret }
 	all := issue(dobbyScopes...)

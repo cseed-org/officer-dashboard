@@ -101,7 +101,7 @@ async function open(page: Page, { query = '', theme = 'light' as Theme, events =
       return route.fulfill({ json: { event: { ...e, url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: NOW.toISOString(), hostProfiles: [], luma: { noLuma: false, url: null, registered: null, capacity: null, registration: null, approvalRequired: null, phase: null, checkedAt: null, okAt: null, unavailable: false, syncError: null, guestsError: null, guests: null, ...server.luma } }, requests: [], spentCents: 0, designRequests: [] } });
     }
     const usual: Record<string, unknown> = {
-      '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false },
+      '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false, dobbyUrl: null },
       '/api/lookups': { expenseAccounts: [], funds: [], events: server.events.map(({ id, name, startsAt, tentativeFrom, tentativeTo }) => ({ id, name, startsAt, tentativeFrom, tentativeTo })), subteams: [], hosts: [], currentFiscalYear: 2027, lumaPlan: 'none' },
     };
     return route.fulfill({ json: usual[url.pathname] ?? { items: [], nextCursor: null } });

@@ -23,6 +23,8 @@ type Options struct {
 	// The front end decides what it is: 404.html answers 404, an SPA shell answers 200.
 	Fallback       string
 	FallbackStatus int
+	// Dobby is the origin that Dobby's page may frame; without one there is no such page.
+	Dobby string
 }
 
 // Handler serves files from root. A directory serves its index.html, a path without an
@@ -35,7 +37,7 @@ func Handler(root fs.FS, opt Options) http.Handler {
 	if opt.FallbackStatus == 0 {
 		opt.FallbackStatus = http.StatusNotFound
 	}
-	pc := &policies{}
+	pc := &policies{dobby: opt.Dobby}
 	assets := prepareAssets(root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -124,6 +126,9 @@ func notFound(w http.ResponseWriter, r *http.Request, pc *policies, root fs.FS, 
 }
 
 func serveFile(w http.ResponseWriter, r *http.Request, pc *policies, root fs.FS, name string, status int, assets map[string]asset) bool {
+	if name == dobbyPage && pc.dobby == "" {
+		return false
+	}
 	f, err := root.Open(name)
 	if err != nil {
 		return false

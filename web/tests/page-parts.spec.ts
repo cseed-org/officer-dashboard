@@ -21,7 +21,7 @@ const gate = () => {
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop' && !info.tags.includes('@size'), 'one viewport is enough');
-  await page.route(/^https?:\/\/[^/]+\/api\//, (r) => (new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: { user: me, onboarding: null, orgSetupRequired: false, permissions: [] } }) : refuse(r)));
+  await page.route(/^https?:\/\/[^/]+\/api\//, (r) => (new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: { user: me, onboarding: null, orgSetupRequired: false, dobbyUrl: null, permissions: [] } }) : refuse(r)));
   await page.route('**/__parts*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><div id="fixture"></div></body></html>' }));
 });
 

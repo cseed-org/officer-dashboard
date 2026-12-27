@@ -262,6 +262,21 @@ This token does not go in `dashboard.env`. If the secret leaks: delete the token
 in the `Service token` policy, and update the bots. If only the Discord role bot's token leaks, replace that
 one; the other bots are not affected.
 
+### Dobby's page
+
+Only when the dashboard shows [Dobby's page](../integrations.md#dobbys-page). Dobby then has a public hostname of
+its own, on the same domain as the dashboard, such as `dobby.<your-domain>`.
+
+**Leave Cloudflare Access off that hostname.** Officers get in through the dashboard, which is behind Access, and
+Dobby shows nothing without that sign-in. Dobby's own guide says the same. With Access in front, its sign-in page
+would open inside the dashboard's frame, where the dashboard's security policy blocks it, and the frame stays empty.
+
+If the club wants Access there anyway, add Dobby's hostname to the **same** Access application as the dashboard, not
+to a new one, so that one sign-in counts for both. Cloudflare [then sets its cookie on both
+hostnames](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/).
+This is untested. `scripts/setup` also reports the extra hostname as `drift`. Before you rely on it, sign out of
+Access, sign in at the dashboard only, and open **Dobby** from the menu.
+
 ## 6. Turn off bot checks for agents
 
 *Partly automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it adds the skip rule (6.2) first in its phase. Bot Fight Mode (6.1) is zone-wide, so it turns it off only with `--allow-bot-fight-mode-off`; Under Attack Mode (6.3) and AI bot settings (6.4) stay manual, and so does ticking **All rate limiting rules**, which it prints when the zone has such rules.*

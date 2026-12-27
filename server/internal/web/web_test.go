@@ -60,6 +60,36 @@ func get(h http.Handler, method, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// Dobby's page is the only one that may frame anything, and there is none without Dobby.
+func TestOnlyDobbysPageFramesDobby(t *testing.T) {
+	fsys := site()
+	fsys["dobby/index.html"] = &fstest.MapFile{Data: []byte("<h1>dobby</h1>")}
+	const dobby = "https://dobby.example.org"
+	off, on := Handler(fsys, Options{}), Handler(fsys, Options{Dobby: dobby})
+	policy := func(h http.Handler, path string) string { return get(h, "GET", path).Header().Get("Content-Security-Policy") }
+	for _, path := range []string{"/dobby", "/dobby/", "/dobby/index.html"} {
+		if rec := get(off, "GET", path); rec.Code != 404 || strings.Contains(rec.Body.String(), "dobby") {
+			t.Errorf("%s without Dobby: %d %q", path, rec.Code, rec.Body)
+		}
+		rec := get(on, "GET", path)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "dobby") {
+			t.Errorf("%s: %d %q", path, rec.Code, rec.Body)
+		}
+		// All else is as on every other page.
+		if got, want := policy(on, path), policy(off, "/events")+"; frame-src "+dobby+" 'self'"; got != want {
+			t.Errorf("%s has the policy %q, want %q", path, got, want)
+		}
+		if h := rec.Header(); h.Get("Permissions-Policy") != get(off, "GET", "/events").Header().Get("Permissions-Policy") {
+			t.Errorf("%s has the headers %v", path, h)
+		}
+	}
+	for _, path := range []string{"/", "/events", "/login", "/nowhere", "/dobby/more"} {
+		if got := policy(on, path); got != policy(off, path) || strings.Contains(got, "frame-src") || !strings.Contains(got, "frame-ancestors 'none'") {
+			t.Errorf("%s has the policy %q with Dobby", path, got)
+		}
+	}
+}
+
 func TestServesFilesIndexesAndExtensionlessPages(t *testing.T) {
 	h := Handler(site(), Options{})
 	cases := map[string]string{"/": "home", "/events": "events", "/events/": "events", "/login": "login", "/favicon.svg": "<svg/>"}

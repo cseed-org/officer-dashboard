@@ -64,6 +64,7 @@ Each is off until set, unless its default says otherwise.
 | `ORG_CALENDAR_PERSONAL_MODE` | off | `1` offers officers the [CSEED calendar](org-calendar.md#officer-delivery-modes) delivery mode. Leave it off until the [live check](org-calendar.md#operator-live-check-before-enabling) passes |
 | `LIVE_TYPING` | on | `off` turns off [live typing](live-typing.md#live-typing); the editor works without it |
 | `MEMBER_MERGING` | on | `off` stops officers from [merging two member records](members.md). Merges that were made can still be undone. One that is part of the way is still finished, so its other record can still be deleted after the restart. Any other value than `on` or `off` stops startup |
+| `DOBBY_URL` | – | the address of [Dobby's page](integrations.md#dobbys-page), such as `https://dobby.example.org`: `https`, on the same domain as `APP_URL`, without a path. It adds **Dobby** to the menu. Needs the [token sealing key](#token-sealing-key). A wrong address, or none of that key, stops startup |
 | `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder everything is filed under. Usually chosen in Settings → Google accounts → Google Drive; set here, it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures against; it alerts at 70 % |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | a Google service-account key, used while no Google account is connected for Drive. Only as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE`; a direct value stops startup. Needs `DRIVE_ROOT_FOLDER_ID` |
@@ -257,6 +258,10 @@ If the original key is lost, `docker compose … exec dashboard /app/dashboard a
 many stored sign-ins the current key cannot open. Run it again with `--yes` to accept the current key,
 recreate the container, and connect those accounts again.
 
+**The key that signs officers in to [Dobby's page](integrations.md#dobbys-page) is derived from this one,** so it
+is backed up and restored with it. With another token sealing key, Dobby refuses every sign-in until someone
+runs `dobby setup dashboard` on Dobby's server.
+
 ## Discord messages
 
 Settings → **Discord messages** (for people with **Manage connections**) lists every message the
@@ -288,7 +293,8 @@ dashboard and the host services send, each with a switch. Changes take effect at
 - A write with a session cookie and a foreign `Origin` is refused (403), on top of `SameSite=Lax`.
 - HTML pages get a `Content-Security-Policy` that allows this origin's scripts, the page's own inline
   scripts by hash, avatars from `cdn.discordapp.com`, and form posts to this origin, Discord and Google.
-  Framing is refused. Every other response gets `default-src 'none'`.
+  Framing is refused. Only [Dobby's page](integrations.md#dobbys-page) may hold a frame, of `DOBBY_URL` and this
+  origin. Every other response gets `default-src 'none'`.
 - Static files are served without a session outside `/api/` and `/auth/`: the pages are shells, and the
   API protects the data.
 

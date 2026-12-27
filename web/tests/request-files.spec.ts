@@ -19,7 +19,7 @@ const design = {
   permissions: { canEdit: true, canDelete: true, canAssign: false, canAssignSelf: false, moveTo: [], canApprove: false, canRequestChanges: false, uploadKinds: ['reference'] },
 };
 const usual: Record<string, unknown> = {
-  '/api/me': { user: { ...ada, isOwner: false, discordId: '1', role: 'officer', title: null }, permissions: [], onboarding: null, orgSetupRequired: false },
+  '/api/me': { user: { ...ada, isOwner: false, discordId: '1', role: 'officer', title: null }, permissions: [], onboarding: null, orgSetupRequired: false, dobbyUrl: null },
   '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', dashboardTutorialSeen: true, widgetLayout: [] },
   '/api/club/settings': { clubTimezone: 'America/Los_Angeles', location: 'Hall', orgName: 'Club' },
   '/api/subteams': { subteams: [] },

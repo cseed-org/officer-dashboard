@@ -35,6 +35,7 @@ func TestRequiresOfficerSession(t *testing.T) {
 		{"/api/ingest/luma", false}, {"/api/agent/jobs", false}, {"/api/bot/launchpad-roles", false}, {"/api/bots", true}, {"/api/orgcal/events", false},
 		{"/api/portal/me", false}, {"/api/portalized", true},
 		{"/api/hooks/google-calendar", false}, {"/api/hooks/google-calendar-x", true}, {"/api/hooks", true},
+		{"/api/dobby/sign-in", false}, {"/api/dobby/sign-in-key", true}, {"/api/dobby", true},
 	} {
 		if got := RequiresOfficerSession(tc.path); got != tc.want {
 			t.Errorf("RequiresOfficerSession(%q) = %t, want %t", tc.path, got, tc.want)

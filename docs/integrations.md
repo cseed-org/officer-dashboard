@@ -227,7 +227,7 @@ the headers and what each bot's maintainer sets. A 401 or redirect without a JSO
 ### Dobby
 
 [Dobby](https://github.com/cseed-org/dobby) is the club's Discord bot. It uses `/api/agent/dobby/*` and nothing
-else, with one service token that holds three scopes:
+else, with one service token that holds three scopes. [Its page](#dobbys-page) is separate:
 
 | Scope | Dobby can |
 | --- | --- |
@@ -288,6 +288,45 @@ A calendar item with a `sourceKind` of `event` or `program` is listed as that ev
 answer is 429 `rate_limited` with the seconds to wait in `Retry-After`; nothing was saved, so retry with the same
 `Idempotency-Key`. A repeat of a write that was made, and a write refused before it is tried, count as reads. One
 that is tried and fails counts as a write. Receipts also count toward the [upload limit](api.md#rate-limits).
+
+### Dobby's page
+
+Dobby has a page of its own, with its status for every officer and its settings for admins. Set `DOBBY_URL` to its
+address in [`dashboard.env`](configuration.md#optional-features) and restart the dashboard. **Dobby** then appears in
+the menu of every officer and shows that page in a frame. Without `DOBBY_URL` there is no link, page or route.
+
+1. Give Dobby an address on the **same domain** as the dashboard, such as `dobby.example.org` beside
+   `dashboard.example.org`. On another domain the browser doesn't send the dashboard's cookie from the frame, and
+   people look signed out after 10 minutes. [Cloudflare](deploy/cloudflare.md#dobbys-page) has what to do about Access.
+2. Set `DOBBY_URL=https://dobby.example.org` and recreate the dashboard container. It needs the [token sealing
+   key](configuration.md#token-sealing-key), which `scripts/setup` has made already.
+3. On Dobby's server, run `dobby setup dashboard`. It fetches the key that checks sign-ins.
+
+**Signing in** takes no password and no click. Dobby sends the browser to `GET /api/dobby/sign-in?state=…`, and the
+dashboard sends it back to `DOBBY_URL` with a signed code that says who the officer is and whether they have
+**Admin**. Both are read from the database for each code. A code lasts 60 seconds, works once, and is not in any log.
+Dobby asks again after an hour, and after 10 minutes for admin pages. So someone who stops being an officer can see
+Dobby's status page for up to an hour, and someone who loses **Admin** can change its settings for up to 10 minutes.
+
+| Dobby gets | When |
+| --- | --- |
+| `code` | An active officer with a Discord ID is signed in |
+| `error=signed_out` | Nobody is signed in, or the account was deactivated |
+| `error=not_officer` | The officer hasn't finished onboarding |
+| `error=no_discord` | The account has no Discord ID |
+
+A `state` that isn't 43 characters of base64url gets a 400, and more than 30 sign-ins a minute from one IP address a
+429. Those two are not redirects, and no page can frame them. An API token or a connected agent gets no code.
+
+**The key** is Ed25519, derived from the token sealing key, so there is nothing more to make or back up. Dobby's
+token reads the public half at `GET /api/agent/dobby/sign-in-key` (`dobby:read`). It can check codes but not make
+them. After the token sealing key changes, run `dobby setup dashboard` again.
+
+**Signing out of the dashboard doesn't sign you out of Dobby.** On a shared computer, also press **Sign out of
+Dobby** at the bottom of its page. Its recorder needs the microphone, which the dashboard gives to no page or frame,
+so it opens in a tab of its own.
+
+The exact format of the state and the code is in Dobby's `docs/architecture.md`. Change both sides together.
 
 ### Agent settlement tolerance
 

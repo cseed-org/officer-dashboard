@@ -16,7 +16,7 @@ const keyOf = (item: Item) => `${item.kind}-${item.id}`;
 const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts' };
 const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact'];
 
-const pages = (accessTab: AdminTab | null): Item[] => [
+const pages = (accessTab: AdminTab | null, dobby: boolean): Item[] => [
   { kind: 'page', id: 'design', title: 'Design', subtitle: 'creative requests', href: '/design' },
   { kind: 'page', id: 'officers', title: 'Officers', subtitle: 'board, officers, directory', href: '/officers' },
   { kind: 'page', id: 'members', title: 'Members', subtitle: 'member directory', href: '/members' },
@@ -32,6 +32,7 @@ const pages = (accessTab: AdminTab | null): Item[] => [
   ...(accessTab ? [{ kind: 'page' as const, id: 'access', title: 'Officer access', subtitle: 'permissions, ownership, tokens, audit log', href: href.admin(accessTab) }] : []),
   { kind: 'page', id: 'analytics', title: 'Analytics', subtitle: 'attendance, growth and events', href: '/analytics' },
   { kind: 'page', id: 'contacts', title: 'External Contacts', subtitle: 'speakers, mentors and outreach', href: '/contacts' },
+  ...(dobby ? [{ kind: 'page' as const, id: 'dobby', title: 'Dobby', subtitle: 'the Discord bot', href: '/dobby' }] : []),
   { kind: 'page', id: 'settings', title: 'Settings', subtitle: 'theme, density, sign out', href: href.settings },
 ];
 

@@ -21,6 +21,7 @@ const (
 	dobbyReadsPerMinute         = 120 // per token
 	dobbyWritesPerMinute        = 20  // per token
 	dobbyOfficerWritesPerMinute = 10  // per officer it acts for
+	dobbySignInsPerMinute       = 30  // per client IP, apart from the dashboard's own sign-ins
 	// maxLimiterKeys bounds each limiter's memory: past it, an arbitrary bucket is dropped
 	// for each new client (at worst that client starts over with a full bucket).
 	maxLimiterKeys = 10_000
@@ -219,6 +220,9 @@ func limitedRoute(r *http.Request) string {
 	if p == orgHookPath || p == lumasync.HookPath {
 		return "hook" // Google's push messages: their own budget, so sign-in never shares it
 	}
+	if p == dobbySignInPath {
+		return "dobby"
+	}
 	if p == "/oauth/register" && r.Method == http.MethodPost {
 		return "register"
 	}
@@ -271,6 +275,9 @@ func (s *Server) allowRoute(kind string, client *http.Request) (bool, time.Durat
 	}
 	if kind == "hook" {
 		l = s.hookLimit
+	}
+	if kind == "dobby" {
+		l = s.dobbySignInLimit
 	}
 	return l.allow(ip)
 }

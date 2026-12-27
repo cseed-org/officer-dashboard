@@ -70,6 +70,13 @@ jobs:
         run: |
           docker compose up -d --no-deps --wait --force-recreate app
           $RUN -e E2E_SETUP=d1 e2e npx playwright test --project=${{ matrix.project }} || test -s $REPORTS/d1.json
+      - name: A stand-in for Dobby
+        if: matrix.shard == 4
+        env:
+          COMPOSE_FILE: compose.dev.yaml:compose.e2e-dobby.yaml
+        run: |
+          docker compose up -d --no-deps --wait --force-recreate app
+          $RUN -e E2E_SETUP=dobby e2e npx playwright test --project=${{ matrix.project }} || test -s $REPORTS/dobby.json
       - name: Server log on failure
         if: failure()
         run: docker compose logs --tail 100

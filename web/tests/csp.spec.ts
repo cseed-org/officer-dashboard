@@ -58,6 +58,17 @@ for (const as of ['officer', 'coordinator', 'owner'] as const) {
   });
 }
 
+test('there is no page for Dobby, and no link to one, until its address is set', async ({ page }) => {
+  test.skip(!!process.env.E2E_FAKE_DOBBY, 'this server has the address');
+  await devSignIn(page, { as: 'officer' }, '/events');
+  await settle(page);
+  await expect(page.locator('html')).toHaveAttribute('data-dobby', 'false');
+  await expect(page.locator('#sidebar [data-nav="dobby"]')).toBeHidden();
+  const missing = await page.request.get('/dobby');
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['content-security-policy']).not.toContain('frame-src');
+});
+
 // L-17: the hello intro (fonts, data: fruit sprites, the inline early-input script, the logo images)
 // runs under the page policy too. The seeded officers are sent past /onboarding, so this uses a fresh invitee.
 test('an invitee on /onboarding plays the hello intro to the end without violations', async ({ page }) => {

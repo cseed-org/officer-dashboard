@@ -20,7 +20,7 @@ test('P2-1: a 401 from any API call during a session goes to /login', async ({ p
 
 /** The API as one officer sees it, without a server: signed in or out. */
 async function mockSession(page: import('@playwright/test').Page, session: { signedIn: boolean }) {
-  const me = { user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: true, avatarUrl: null, discordId: '100000000000000001', title: null }, permissions: [], onboarding: null, orgSetupRequired: false };
+  const me = { user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: true, avatarUrl: null, discordId: '100000000000000001', title: null }, permissions: [], onboarding: null, orgSetupRequired: false, dobbyUrl: null };
   await page.route((url) => url.pathname.startsWith('/api/'), (r) => {
     if (!session.signedIn) return r.fulfill({ status: 401, json: { error: { code: 'unauthenticated', message: 'Sign in first' } } });
     return new URL(r.request().url()).pathname === '/api/me' ? r.fulfill({ json: me }) : r.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Not mocked' } } });

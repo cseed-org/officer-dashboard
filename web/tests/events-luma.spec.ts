@@ -25,7 +25,7 @@ async function open(page: Page, query: string, answers: Record<string, Answer> =
     const url = new URL(route.request().url());
     const own = answers[url.pathname]?.(url, route.request().method());
     if (own === 500) return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Temporary failure' } } });
-    const usual: Record<string, unknown> = { '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false }, '/api/lookups': lookups, '/api/events/ev-1/metrics': { eventId: 'ev-1', totals: item('x').metrics, registrationsByDay: [], reflectionsByDay: [] }, '/api/events/ev-1/luma/guests': { guests: [], counts: { registered: 0, approved: 0, pending: 0, waitlist: 0, declined: 0, checkedIn: 0 } } };
+    const usual: Record<string, unknown> = { '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false, dobbyUrl: null }, '/api/lookups': lookups, '/api/events/ev-1/metrics': { eventId: 'ev-1', totals: item('x').metrics, registrationsByDay: [], reflectionsByDay: [] }, '/api/events/ev-1/luma/guests': { guests: [], counts: { registered: 0, approved: 0, pending: 0, waitlist: 0, declined: 0, checkedIn: 0 } } };
     return route.fulfill({ json: own ?? usual[url.pathname] ?? { items: [], nextCursor: null, deliveredTotal: 0 } });
   });
   await page.route('**/__events*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en" data-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="fixture" style="padding:16px"></main></body></html>` }));
