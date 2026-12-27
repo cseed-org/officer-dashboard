@@ -108,7 +108,7 @@ func TestAddKeepsMeetingsInOrder(t *testing.T) {
 	notes = Add(notes, part("middle", "M"), func(id string) bool { return id == "newest" })
 	notes = Add(notes, part("oldest", "O"), func(id string) bool { return id != "oldest" })
 	n, m, o, old := strings.Index(notes, "id=newest"), strings.Index(notes, "id=middle"), strings.Index(notes, "id=oldest"), strings.Index(notes, "Old text")
-	if !(0 < n && n < m && m < o && o < old) {
+	if n <= 0 || m <= n || o <= m || old <= o {
 		t.Errorf("%d %d %d %d\n%s", n, m, o, old, notes)
 	}
 	if strings.Count(notes, "## Updates\n") != 1 || strings.Count(notes, "---") != 1 {

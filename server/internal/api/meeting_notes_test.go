@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,112 @@ func (e *testEnv) resave(id string, who actor, kv ...any) reply {
 	return e.do("PUT", "/api/meeting-notes/"+id, with(body, kv...), who)
 }
 
+// meetingAccess asks for one meeting on every way there is.
+type meetingAccess struct {
+	env        *testEnv
+	id, status string
+	token      string // Dobby's
+	agent      actor  // Priya's
+}
+
+func (a meetingAccess) officer(t *testing.T, user, role string, want bool) {
+	t.Helper()
+	e, id, status := a.env, a.id, a.status
+	who, label := e.as(user), status+" for "+role
+	for _, path := range []string{"/api/meeting-notes/" + id, "/api/meeting-notes", "/api/search?q=quokka"} {
+		r := e.get(path, who)
+		if shown := strings.Contains(strings.ToLower(string(r.Raw)), "quokka"); shown != want || r.Status != 200 && want || r.Status >= 500 {
+			t.Errorf("%s: GET %s shows it: %v, want %v (%d)", label, path, shown, want, r.Status)
+		}
+	}
+	if !want {
+		expectStatus(t, label+" detail", e.get("/api/meeting-notes/"+id, who), 404)
+		expectStatus(t, label+" save", e.do("PUT", "/api/meeting-notes/"+id, meetingBody("version", 1), who), 404)
+		a.recorderOnly(t, label, who, 404)
+	} else if user != "user-priya" {
+		a.recorderOnly(t, label, who, 403)
+	}
+	if got, err := e.srv.liveAllow(context.Background(), user, "note:"+id); err != nil || got != want {
+		t.Errorf("%s: live typing %v %v, want %v", label, got, err, want)
+	}
+	r := e.get("/api/meeting-notes/events", who)
+	if shown := strings.Contains(string(r.Raw), "quokka"); shown != (status == "shared") {
+		t.Errorf("%s: the events list shows it: %v", label, shown)
+	}
+}
+
+// recorderOnly: the ways that only the recorder has all answer status.
+func (a meetingAccess) recorderOnly(t *testing.T, label string, who actor, status int) {
+	t.Helper()
+	path := "/api/meeting-notes/" + a.id
+	expectStatus(t, label+" parts", a.env.get(path+"/parts", who), status)
+	for _, what := range []string{"share", "private", "delete"} {
+		expectStatus(t, label+" "+what, a.env.post(path+"/"+what, map[string]any{"version": 1, "preview": "x"}, who), status)
+	}
+}
+
+func (a meetingAccess) outsiders(t *testing.T) {
+	t.Helper()
+	e, id, status, token := a.env, a.id, a.status, a.token
+	for label, who := range map[string]actor{"nobody": anon, "a builder": e.portalLogin("lp-account-alex"), "a mentor": e.portalLogin("lp-account-maya"), "Dobby's token": dobby(token, discordPriya, "")} {
+		for _, path := range []string{"/api/meeting-notes/" + id, "/api/meeting-notes", "/api/meeting-notes/events", "/api/meeting-notes/" + id + "/parts"} {
+			expectStatus(t, status+": "+path+" for "+label, e.get(path, who), 401)
+		}
+	}
+}
+
+func (a meetingAccess) mcp(t *testing.T) {
+	t.Helper()
+	e, status, agent := a.env, a.status, a.agent
+	// Priya's own agent finds nothing, on MCP or in a search.
+	for _, tool := range []string{"search", "list_events", "calendar_feed"} {
+		args := map[string]any{}
+		if tool == "search" {
+			args["q"] = "quokka"
+		}
+		r := e.post("/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}}, agent)
+		if r.Status != 200 || strings.Contains(strings.ToLower(strings.ReplaceAll(string(r.Raw), `\"q\":\"quokka\"`, "")), "quokka") {
+			t.Errorf("%s: MCP %s: %d %s", status, tool, r.Status, r.Raw)
+		}
+	}
+}
+
+func (a meetingAccess) dobby(t *testing.T) {
+	t.Helper()
+	e, id, status, token := a.env, a.id, a.status, a.token
+	// Dobby learns the title of its officer's draft, and never the text.
+	for discord, own := range map[string]bool{discordPriya: true, discordAva: false, discordOwner: false} {
+		r := e.get(dobbyBase+"/meeting-notes/"+id, dobby(token, discord, ""))
+		if own {
+			e.mustOK(r)
+			if strings.Contains(string(r.Raw), secretText) || strings.Contains(string(r.Raw), "summary") || (r.at("meeting", "draft") != nil) != (status == "draft") {
+				t.Errorf("%s: Dobby reads %s", status, r.Raw)
+			}
+		} else {
+			expectStatus(t, status+": Dobby for another officer", r, 404)
+		}
+	}
+}
+
+func (a meetingAccess) records(t *testing.T) {
+	t.Helper()
+	e, id, status := a.env, a.id, a.status
+	// The audit log never has its text or title, and a draft isn't in it at all.
+	var log string
+	if err := e.db.R.QueryRow(`SELECT coalesce(group_concat(coalesce(before_json,'') || coalesce(after_json,'')), '') FROM audit_log WHERE entity_type IN ('meeting_note', 'event')`).Scan(&log); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(log), "quokka") {
+		t.Errorf("%s: the audit log says %s", status, log)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE entity_id = ? OR after_json LIKE '%' || ? || '%'`, id, id); (n != int64(0)) != (status != "draft") {
+		t.Errorf("%s: %v audit entries", status, n)
+	}
+	if out := exported(t, e); strings.Contains(strings.ToLower(out), "quokka") {
+		t.Errorf("%s: the readable export has it", status)
+	}
+}
+
 // Who reads each state, on every way there is to a meeting. Priya wrote it, Ava was there, Marcus is
 // another officer, and the owner and a holder of every permission are nobody special.
 func TestMeetingNotesWhoReadsWhat(t *testing.T) {
@@ -104,81 +211,14 @@ func TestMeetingNotesWhoReadsWhat(t *testing.T) {
 	readers := map[string]string{"user-priya": "recorder", "user-ava": "attendee", "user-marcus": "officer", "user-leadership": "owner", "user-all": "every permission"}
 	check := func(id, status string, may ...string) {
 		t.Helper()
+		a := meetingAccess{e, id, status, token, agent}
 		for user, role := range readers {
-			want := false
-			for _, m := range may {
-				want = want || m == user
-			}
-			who, label := e.as(user), status+" for "+role
-			for _, path := range []string{"/api/meeting-notes/" + id, "/api/meeting-notes", "/api/search?q=quokka"} {
-				r := e.get(path, who)
-				if shown := strings.Contains(strings.ToLower(string(r.Raw)), "quokka"); shown != want || r.Status != 200 && want || r.Status >= 500 {
-					t.Errorf("%s: GET %s shows it: %v, want %v (%d)", label, path, shown, want, r.Status)
-				}
-			}
-			if !want {
-				expectStatus(t, label+" detail", e.get("/api/meeting-notes/"+id, who), 404)
-				expectStatus(t, label+" parts", e.get("/api/meeting-notes/"+id+"/parts", who), 404)
-				expectStatus(t, label+" save", e.do("PUT", "/api/meeting-notes/"+id, meetingBody("version", 1), who), 404)
-				for _, what := range []string{"share", "private", "delete"} {
-					expectStatus(t, label+" "+what, e.post("/api/meeting-notes/"+id+"/"+what, map[string]any{"version": 1, "preview": "x"}, who), 404)
-				}
-			} else if user != "user-priya" {
-				expectStatus(t, label+" parts", e.get("/api/meeting-notes/"+id+"/parts", who), 403)
-				for _, what := range []string{"share", "private", "delete"} {
-					expectStatus(t, label+" "+what, e.post("/api/meeting-notes/"+id+"/"+what, map[string]any{"version": 1, "preview": "x"}, who), 403)
-				}
-			}
-			if got, err := e.srv.liveAllow(context.Background(), user, "note:"+id); err != nil || got != want {
-				t.Errorf("%s: live typing %v %v, want %v", label, got, err, want)
-			}
-			r := e.get("/api/meeting-notes/events", who)
-			if shown := strings.Contains(string(r.Raw), "quokka"); shown != (status == "shared") {
-				t.Errorf("%s: the events list shows it: %v", label, shown)
-			}
+			a.officer(t, user, role, slices.Contains(may, user))
 		}
-		for label, who := range map[string]actor{"nobody": anon, "a builder": e.portalLogin("lp-account-alex"), "a mentor": e.portalLogin("lp-account-maya"), "Dobby's token": dobby(token, discordPriya, "")} {
-			for _, path := range []string{"/api/meeting-notes/" + id, "/api/meeting-notes", "/api/meeting-notes/events", "/api/meeting-notes/" + id + "/parts"} {
-				expectStatus(t, status+": "+path+" for "+label, e.get(path, who), 401)
-			}
-		}
-		// Priya's own agent finds nothing, on MCP or in a search.
-		for _, tool := range []string{"search", "list_events", "calendar_feed"} {
-			args := map[string]any{}
-			if tool == "search" {
-				args["q"] = "quokka"
-			}
-			r := e.post("/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}}, agent)
-			if r.Status != 200 || strings.Contains(strings.ToLower(strings.ReplaceAll(string(r.Raw), `\"q\":\"quokka\"`, "")), "quokka") {
-				t.Errorf("%s: MCP %s: %d %s", status, tool, r.Status, r.Raw)
-			}
-		}
-		// Dobby learns the title of its officer's draft, and never the text.
-		for discord, own := range map[string]bool{discordPriya: true, discordAva: false, discordOwner: false} {
-			r := e.get(dobbyBase+"/meeting-notes/"+id, dobby(token, discord, ""))
-			if own {
-				e.mustOK(r)
-				if strings.Contains(string(r.Raw), secretText) || strings.Contains(string(r.Raw), "summary") || (r.at("meeting", "draft") != nil) != (status == "draft") {
-					t.Errorf("%s: Dobby reads %s", status, r.Raw)
-				}
-			} else {
-				expectStatus(t, status+": Dobby for another officer", r, 404)
-			}
-		}
-		// The audit log never has its text or title, and a draft isn't in it at all.
-		var log string
-		if err := e.db.R.QueryRow(`SELECT coalesce(group_concat(coalesce(before_json,'') || coalesce(after_json,'')), '') FROM audit_log WHERE entity_type IN ('meeting_note', 'event')`).Scan(&log); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(strings.ToLower(log), "quokka") {
-			t.Errorf("%s: the audit log says %s", status, log)
-		}
-		if n := e.scalar(`SELECT count(*) FROM audit_log WHERE entity_id = ? OR after_json LIKE '%' || ? || '%'`, id, id); (n != int64(0)) != (status != "draft") {
-			t.Errorf("%s: %v audit entries", status, n)
-		}
-		if out := exported(t, e); strings.Contains(strings.ToLower(out), "quokka") {
-			t.Errorf("%s: the readable export has it", status)
-		}
+		a.outsiders(t)
+		a.mcp(t)
+		a.dobby(t)
+		a.records(t)
 	}
 
 	id := e.draft()
@@ -354,7 +394,7 @@ func TestMeetingShareAddsEachPartOnce(t *testing.T) {
 		e.mustOK(e.step(e.draft("title", m.title, "startsAt", m.at, "endsAt", nil), "share", who))
 	}
 	n := e.eventNotes(hackathonEvent)
-	if a, b, c := strings.Index(n, "[Newest]"), strings.Index(n, "[Quokka planning]"), strings.Index(n, "[Oldest]"); !(0 < a && a < b && b < c) {
+	if a, b, c := strings.Index(n, "[Newest]"), strings.Index(n, "[Quokka planning]"), strings.Index(n, "[Oldest]"); a <= 0 || b <= a || c <= b {
 		t.Errorf("order: %q", n)
 	}
 }
