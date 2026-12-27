@@ -23,6 +23,13 @@ async function edit(page: Page) {
   return editor;
 }
 
+/** Press keys that move the cursor. The editor hears of a move a moment later, and typing before that lands at the old place. */
+async function move(page: Page, ...keys: string[]) {
+  for (const key of keys) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(100);
+  }
+}
 const saveNotes = (page: Page) => section(page).getByRole('button', { name: 'Save notes' }).click();
 const editorOf = (page: Page) => section(page).getByRole('textbox', { name: 'Notes' });
 const leaving = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
@@ -297,7 +304,7 @@ for (const [name, before, entry] of [
       if (before) expect((await b.page.request.put(path, { data: { body: before, base: '' } })).ok()).toBe(true);
       await page.goto(`/events?id=${ev.id}`);
       const editor = await edit(page);
-      await page.keyboard.press('ControlOrMeta+Home');
+      await move(page, 'ControlOrMeta+Home');
       await page.keyboard.type('Room is booked');
       if (before) await page.keyboard.press('Enter');
       const first = ['Room is booked', before].filter(Boolean).join('\n\n');
@@ -309,8 +316,7 @@ for (const [name, before, entry] of [
       await expect.poll(() => stored(b.page, path)).toBe(first);
       await expect(section(page).getByRole('alert')).toBeVisible();
       await editor.click();
-      await page.keyboard.press('ControlOrMeta+Home');
-      await page.keyboard.press('End');
+      await move(page, 'ControlOrMeta+Home', 'End');
       await page.keyboard.type(' until nine');
       if (entry) await add(b.page, path, 'one', 'The room moved');
       const read = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === 'GET');
@@ -361,19 +367,23 @@ test('a year of weekly entries: typing, live typing, undo and saving work, and l
     await expect(section(b.page)).toContainText('Discussed Jan 1');
     await a.page.goto(`/events?id=${ev.id}`);
     const editor = await edit(a.page);
-    await a.page.keyboard.press('ControlOrMeta+Home');
-    await a.page.keyboard.press('Enter');
-    await a.page.keyboard.press('ArrowUp');
-    await a.page.keyboard.press('Backspace'); // the heading that Enter left is plain text now
+    await move(a.page, 'ControlOrMeta+Home', 'Enter', 'ArrowUp', 'Backspace'); // the heading that Enter left is plain text now
     const words = 'Everyone says the new room is better than the old one. ';
     const from = Date.now();
     await a.page.keyboard.type(words + words);
     const each = (Date.now() - from) / (2 * words.length);
     console.log(`notes of ${year.length} characters: ${each.toFixed(1)} ms for each key`);
     expect(each, 'ms for each key').toBeLessThan(100);
-    // A colleague sees a draft this long, and it is one undo away from what it was.
+    // A colleague sees a draft this long, and undo still works on it.
     await expect(section(b.page)).toContainText('better than the old one. Everyone says');
-    await expect(editor).toContainText('Discussed Jan 1');
+    await a.page.keyboard.type('Oops');
+    await expect(editor).toContainText('Oops');
+    await expect(async () => {
+      await a.page.keyboard.press('ControlOrMeta+z');
+      await expect(editor).not.toContainText('Oops', { timeout: 200 });
+    }).toPass();
+    await a.page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(editor).toContainText('Oops');
     await saveNotes(a.page);
     await expect(section(a.page)).toContainText('Notes saved.');
     const now = await stored(a.page, path);

@@ -45,8 +45,9 @@ function savedView(): RecordView {
 }
 
 interface DrawerControl {
-  /** Both ask first when there are unsaved changes: close the panel, or do something else that leaves the form. */
+  /** Close the panel, asking first when there are unsaved changes. */
   close: () => void;
+  /** Do something that leaves the form (follow a link, open another panel), asking first. */
   leave: (go: () => void) => void;
   setDirty: (dirty: boolean) => void;
   setSaving: (saving: boolean) => void;
@@ -57,20 +58,19 @@ const ControlContext = createContext<DrawerControl | null>(null);
 
 /**
  * For a form inside a Drawer: report unsaved changes, and get `close` and `leave`. While there
- * are some, Close, Escape, a click outside, Back and `leave` all ask first. While `saving`, none of
- * them does anything: for a save that cannot be taken back, such as the one that creates the record.
+ * are some, Close, Escape, a click outside, the browser's Back and `leave` all ask first. While
+ * `saving`, none of them does anything: use it for a save that cannot be taken back, such as the
+ * one that creates the record.
  */
 export function useDrawerForm(dirty: boolean, saving = false): Pick<DrawerControl, 'close' | 'leave'> {
   const c = useContext(ControlContext);
   useUnsavedEdits(dirty);
   useLayoutEffect(() => {
-    if (!dirty) return; // another form in the panel may have some
-    c?.setDirty(true);
+    c?.setDirty(dirty);
     return () => c?.setDirty(false);
   }, [c, dirty]);
   useLayoutEffect(() => {
-    if (!saving) return;
-    c?.setSaving(true);
+    c?.setSaving(saving);
     return () => c?.setSaving(false);
   }, [c, saving]);
   return c ?? { close: () => {}, leave: (go) => go() };
