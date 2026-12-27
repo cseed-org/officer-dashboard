@@ -609,9 +609,11 @@ no link. Everything here needs `invite_officers` in the browser. Agents and serv
 - **The link** stays the same until the group ends. `GET /api/invite-groups/:id/link` shows it again. The
   token is looked up by its SHA-256 and kept encrypted for copying; the copy is erased when the group ends. It is
   never in the audit log, a log, an error, search, an export or a live event.
-- **Skipped:** an active officer, an account that is off (`former_officer` only for `edit_officers`), someone with a
-  pending invite, someone in another group or already in this one, and an email that is twice in the list. The
-  others are added.
+- **Skipped:** an active officer, an account that is off (`former_officer` only for `edit_officers`), a member
+  marked as a former officer without an account (`former_member`), someone with a pending invite, someone in
+  another group or already in this one, and an email that is twice in the list. The others are added. An account
+  is found by any of its emails, the old contact `email` included, and a marked member by any email on their record
+  in the directory's copy. `POST /api/invites` still invites a marked member.
 - **While it is open:** `POST …/people` adds people, `PATCH …/people/:personId` fixes a name or email, `DELETE`
   removes someone who hasn't joined (409 once they have), `PATCH /api/invite-groups/:id` changes the end, and
   `DELETE` turns the link off.
@@ -781,9 +783,12 @@ setup](deploy/cloudflare.md).
   recorded without a source, also when the person's address changed; an email added for an invite counts
   only once the invite is accepted. More in [Cloudflare
   setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
-- **Group invites.** Making a group or adding people approves the plan at once when the caller has
-  `approve_sign_in_changes`, more than 10 additions is its only hold, and its changes are exactly this group's
-  additions. Any other change, hold or hand edit leaves everything waiting as usual.
+- **Group invites.** Their additions wait (scope `group_adds`) when a pass has more than 10 of them, together
+  with those added in the last 24 hours without an approval, across groups and inviters; everything else goes on.
+  Those that wait don't count toward the 10 additions of a pass. Making a group, adding people or fixing an email
+  approves the plan at once when the caller has `approve_sign_in_changes`, this is its only hold, and its changes
+  are exactly the additions of that request. Someone who already waits, any other change or a hand edit leaves
+  everything waiting (`access: held`).
 - **`POST /approve`** names the plan's `fingerprint` (409 if it changed) and covers only that plan, until
   its write is verified: a failed write is retried without asking again, and a changed plan needs another
   approval. Going past 900 rules, or a preview on a group named `Officers` or `Launchpad` or with rules that

@@ -157,10 +157,12 @@ test('a working link: add people, fix one, remove one, change the end, turn it o
   await drawer(page).getByRole('button', { name: 'Add people' }).click();
   await fillRow(page, 1, 'Dana Wu', 'dana@example.edu');
   await drawer(page).getByRole('button', { name: 'Add people' }).click();
-  await expect(drawer(page).locator('[data-group-access="held"]')).toContainText('Approve sign-in changes');
+  await expect(drawer(page).locator('[data-group-access="held"]')).toContainText('look through what is waiting');
+  await expect(drawer(page).getByRole('link', { name: 'Open the sign-in list' })).toHaveAttribute('href', '/settings#sign-in-list');
+  await expect(drawer(page).locator('[data-group-outcome]')).not.toContainText('You approved');
   await expect(drawer(page).locator('[data-group-people="waiting"] li')).toHaveCount(3);
 
-  f.answer = () => { set({ ...g, people: g.people.map((p) => (p.id === 'p1' ? waits('p1', 'Alex Kim', 'alexk@example.edu') : p)) }); return { json: changed(g, { access: 'adding' }) }; };
+  f.answer = () => { set({ ...g, people: g.people.map((p) => (p.id === 'p1' ? waits('p1', 'Alex Kim', 'alexk@example.edu') : p)) }); return { json: changed(g, { access: 'approved' }) }; };
   await drawer(page).getByRole('button', { name: 'More for Alex Kim' }).click();
   await page.getByRole('menuitem', { name: 'Edit name or email' }).click();
   await drawer(page).getByLabel('School email').fill('alexk@example.edu');
@@ -170,6 +172,16 @@ test('a working link: add people, fix one, remove one, change the end, turn it o
   await drawer(page).getByRole('button', { name: 'Save' }).click();
   await expect(drawer(page).locator('[data-group-people="waiting"]')).toContainText('alexk@example.edu');
   expect(f.sent.at(-1)).toEqual({ method: 'PATCH', path: '/g1/people/p1', body: { email: 'alexk@example.edu' } });
+  await expect(drawer(page).locator('[data-group-outcome]')).toContainText('Alex Kim saved. You approved their email for sign-in.');
+
+  // Fixed while others wait: nothing was approved, and the screen says so.
+  f.answer = () => ({ json: changed(g, { access: 'held' }) });
+  await drawer(page).getByRole('button', { name: 'More for Alex Kim' }).click();
+  await page.getByRole('menuitem', { name: 'Edit name or email' }).click();
+  await drawer(page).getByLabel('School email').fill('alex.kim@example.edu');
+  await drawer(page).getByRole('button', { name: 'Save' }).click();
+  await expect(drawer(page).locator('[data-group-access="held"]')).toContainText('no sign-in code yet');
+  await expect(drawer(page).locator('[data-group-outcome]')).not.toContainText('You approved');
 
   f.answer = () => { set({ ...g, people: g.people.filter((p) => p.id !== 'p2') }); return { json: changed(g) }; };
   await drawer(page).getByRole('button', { name: 'More for Casey Lin' }).click();

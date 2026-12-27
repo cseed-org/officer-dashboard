@@ -727,6 +727,46 @@ func TestAnApprovalLastsUntilItsWriteIsVerified(t *testing.T) {
 	})
 }
 
+// An approved batch of a group invite is recorded as approved, also when the write landed without an
+// answer and the next read confirms it, so it doesn't count toward the next batch.
+func TestApprovedGroupAdditionsDoNotCountTowardTheNext(t *testing.T) {
+	for _, op := range []accessfake.Failure{{}, {Op: "put", Status: 503}, {Op: "put", ApplyThenFail: true}} {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`INSERT INTO invite_groups(id,created_by,token_hash,sealed_token,expires_at,created_at) VALUES('g1','user-director','hash','sealed',?,?)`, e.clock.Add(48*time.Hour).UnixMilli(), e.clock.UnixMilli())
+		wait := func(prefix string, n int) {
+			for i := range n {
+				id := prefix + strconv.Itoa(i)
+				e.exec(`INSERT INTO invite_group_people(id,group_id,name,email,created_at) VALUES(?,'g1','New',?,?)`, id, id+"@example.org", e.clock.UnixMilli())
+			}
+			_ = e.pass()
+		}
+		wait("first", HoldAdditions+1)
+		if len(e.fake.Emails()) != 5 {
+			t.Fatalf("%+v: a batch over the limit wasn't held: %v", op, e.fake.Emails())
+		}
+		e.approve()
+		if op.Op != "" {
+			e.fake.Fail(op)
+			if e.pass() == nil {
+				t.Fatalf("%+v: no error", op)
+			}
+			e.later(2 * time.Minute)
+		}
+		if err := e.pass(); err != nil {
+			t.Fatal(err)
+		}
+		wait("next", HoldAdditions)
+		if n := len(e.fake.Emails()); n != 5+2*HoldAdditions+1 {
+			t.Errorf("%+v: %d emails after the next batch, held %v", op, n, e.heldGuards())
+		}
+		wait("last", 1)
+		if h := ParseHeld(e.state().HeldPlan); h == nil || h.Holds[0].Scope != "group_adds" {
+			t.Errorf("%+v: one more than ten nobody approved wasn't held", op)
+		}
+	}
+}
+
 // An approval given while a pass replaces the plan it names is never left for a later pass.
 func TestAnApprovalGivenDuringAPassIsNotKeptForAnotherPlan(t *testing.T) {
 	during := func(e *env, change string) {

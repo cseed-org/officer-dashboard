@@ -19,7 +19,7 @@ import { errorMessage } from '../../components/states';
 import { teamNames } from '../../components/TeamPicker';
 import { errText } from './errors';
 import { ExpiryField, newRow, PersonRows, type PersonRow, readRows, rowErrors, typed } from './GroupFields';
-import { accessNotice, addedNote, type Expiry, GROUP_MAX, type GroupOutcome, groupUntil, joinedOf, readExpiry, SKIP_REASON, WEEK_EXPIRY, waitingEmails, waitingOf } from './groups';
+import { accessNotice, addedNote, type Expiry, GROUP_MAX, type GroupOutcome, groupUntil, joinedOf, readExpiry, savedNote, SKIP_REASON, WEEK_EXPIRY, waitingEmails, waitingOf } from './groups';
 import { InviteLink } from './InviteDialog';
 
 type Mode = 'view' | 'add' | 'expiry' | { edit: InviteGroupPerson };
@@ -317,7 +317,7 @@ function EditPerson({ group, person, syncOn, onBack }: { group: InviteGroup; per
     // Only what changed, so a name fix never puts back an email someone else corrected.
     const body = { ...(name.trim() !== person.name ? { name: name.trim() } : {}), ...(moved && now ? { email: now } : {}) };
     const r = await api('inviteGroupPersonUpdate', { params: { id: group.id, personId: person.id }, body });
-    return { note: `${name.trim()} saved.`, skipped: [], access: r.access, removed: moved && !syncOn && person.email ? [person.email] : [] };
+    return { note: savedNote(name.trim(), r.access), skipped: [], access: r.access, removed: moved && !syncOn && person.email ? [person.email] : [] };
   }, onBack);
   const check = () => {
     const errs: Record<string, string> = {};

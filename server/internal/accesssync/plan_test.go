@@ -113,6 +113,41 @@ var scenarios = map[string]func() error{
 		}
 		return nil
 	},
+	"G3 groups": func() error {
+		in := planInput()
+		addWanted(in, "g", 6, "group-1")
+		addWanted(in, "s", 4, "") // invited on their own
+		in.RecentGroupAdds = 4
+		if p := Build(in); len(p.Holds) != 0 {
+			return fmt.Errorf("G3 groups: ten in 24 hours were held: %v", p.Holds)
+		}
+		in.RecentGroupAdds = 5
+		addWanted(in, "t", 5, "") // 15 additions, 9 without the group's
+		delete(in.Wanted, "e@x.org")
+		p := Build(in)
+		add, remove, held := p.Decide(nil)
+		if len(held) != 1 || held[0].Scope != "group_adds" || !held[0].Approvable {
+			return fmt.Errorf("G3 groups: the eleventh in 24 hours wasn't held on its own: %v", held)
+		}
+		if len(add) != 9 || has(add, "g0@x.org") || !has(remove, "e@x.org") {
+			return fmt.Errorf("G3 groups: only the group's people should wait: adds %v, removes %v", add, remove)
+		}
+		if add, _, _ := p.Decide(&p.Fingerprint); len(add) != 15 {
+			return errors.New("G3 groups: an approval of the plan should let everyone in")
+		}
+		// The limit of one pass still counts everything it would write.
+		addWanted(in, "u", 2, "")
+		if add, _, _ := Build(in).Decide(nil); len(add) != 0 {
+			return errors.New("G3 groups: 11 single invites next to a waiting group weren't held")
+		}
+		in = planInput()
+		addWanted(in, "g", 6, "group-1")
+		addWanted(in, "s", 5, "")
+		if !g3HoldsAll(Build(in)) {
+			return errors.New("G3 groups: 11 additions of both kinds in one pass weren't held")
+		}
+		return nil
+	},
 	"G4": func() error {
 		in := planInput()
 		in.ActiveOwners = 0
@@ -195,6 +230,14 @@ var scenarios = map[string]func() error{
 		}
 		return nil
 	},
+}
+
+// addWanted invites n people, in the group invite groupID or ("") each on their own.
+func addWanted(in *Input, prefix string, n int, groupID string) {
+	for i := range n {
+		e := fmt.Sprintf("%s%d@x.org", prefix, i)
+		in.Wanted[e] = Person{Email: e, Source: SourceInvite, GroupID: groupID}
+	}
 }
 
 // g3HoldsAll: a G3 hold of scope "all" (a per-pass trip holds everything, additions too).

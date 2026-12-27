@@ -47,6 +47,8 @@ export function accessNotice(access: InviteGroupAccess | null): string | null {
 export const addedNote = (n: number, access: InviteGroupAccess | null) =>
   `${plural(n, 'person', 'people')} added.${access === 'approved' ? ' You approved their emails for sign-in.' : ''}`;
 
+export const savedNote = (name: string, access: InviteGroupAccess | null) => `${name} saved.${access === 'approved' ? ' You approved their email for sign-in.' : ''}`;
+
 /** Why a group can't be invited on this server, and what to set up. */
 export const MISSING: Record<InviteGroupsResponse['missing'][number], { title: string; text: string; guide: string }> = {
   verification: {
