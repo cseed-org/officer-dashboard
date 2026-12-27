@@ -3,7 +3,7 @@
  * Home's activity says the same. Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
  */
 import type { AuditLogEntry } from '../../../lib/contracts';
-import { fmtDate } from '../../../lib/format';
+import { fmtDate, plural } from '../../../lib/format';
 import { TEAM_PERMISSIONS } from '../../../lib/teamPermissions';
 import { auditActor } from '../../widgets/activity/audit';
 
@@ -17,6 +17,11 @@ type Sentence = string | ((a: About) => string);
 
 const about = (verb: string, words: string): Sentence => (a) => `${verb} ${a.or(words)}`;
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+const people = (n: unknown) => (typeof n === 'number' ? plural(n, 'person', 'people') : 'people');
+
+/** An entry about someone in a group invite has no name or email, only which of the two changed. */
+const groupChange = (v: unknown) => (Array.isArray(v) && v.length ? `someone’s ${v.join(' and ')}` : 'someone');
 
 const SENTENCES: Record<string, Sentence> = {
   'prefs.updated': 'changed their preferences',
@@ -59,6 +64,15 @@ const SENTENCES: Record<string, Sentence> = {
   'invite.revoked': (a) => `revoked ${a.name ? `${a.name}’s` : 'an'} invite`,
   'invite.accepted': 'accepted their invite',
   'invite.dm': (a) => (a.after.status === 'sent' ? 'sent an invite on Discord' : 'could not send an invite on Discord'),
+
+  'invite_group.created': (a) => `invited a group of ${people(a.after.added)}`,
+  'invite_group.people_added': (a) => `added ${people(a.after.added)} to a group invite`,
+  'invite_group.person_updated': (a) => `changed ${groupChange(a.after.changed)} in a group invite`,
+  'invite_group.person_removed': 'removed someone from a group invite',
+  'invite_group.expiry_changed': 'changed when a group invite’s link ends',
+  'invite_group.turned_off': 'turned off a group invite’s link',
+  'invite_group.expired': 'ended a group invite whose time was over',
+  'invite_group.joined': 'joined through a group invite',
 
   'subteam.created': (a) => `added ${a.name ? `the ${a.name} team` : 'a team'}`,
   'subteam.deleted': (a) => `removed ${a.name ? `the ${a.name} team` : 'a team'}`,
@@ -304,11 +318,11 @@ export function auditSentence(e: Entry): { who: string; actor: string; what: str
   // A person's title is their role, not what they are called.
   const title = (f: Fields) => (PERSON.test(e.entityType) ? null : text(f.title));
   const name = text(after.name) ?? title(after) ?? text(before.name) ?? title(before);
-  return { who, actor, what: sentence({ before, after, name, or: (words) => name ?? words, own: !!e.actor && e.actor.id === e.entityId, entity: e.entityId ?? 'someone', id: e.entityId }) };
+  return { who, actor, what: sentence({ before, after, name, or: (words) => name ?? words, own: !!e.actor && e.actor.id === e.entityId, entity: e.entityType === 'access_sync' && text(after.groupId) ? 'a person of a group invite' : e.entityId ?? 'someone', id: e.entityId }) };
 }
 
 /** What an entry names its subject by. The rest (a status, on or off) says what happened. */
-const NAMING = new Set(['name', 'title', 'Name', 'client', 'userName', 'email', 'fiscalYear', 'onDate', 'newStartsAt']);
+const NAMING = new Set(['name', 'title', 'Name', 'client', 'userName', 'email', 'fiscalYear', 'onDate', 'newStartsAt', 'groupId', 'changed']);
 const unnamed = (v: unknown): Fields =>
   Object.fromEntries(Object.entries(fields(v)).filter(([k]) => !NAMING.has(k)).map(([k, x]) => [k, k === 'value' ? unnamed(x) : x]));
 

@@ -20,7 +20,7 @@ const (
 func under(path, prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 
 var (
-	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma"}
+	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma", "/api/join"}
 	serviceTokenPrefixes = []string{"/api/ingest", "/api/bot", "/api/agent", "/api/orgcal"}
 	// The builder/mentor portal authenticates its own cookie in the handlers; it never
 	// accepts or needs an officer session (docs/launchpad-cohorts.md).

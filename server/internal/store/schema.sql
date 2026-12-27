@@ -7,7 +7,7 @@ CREATE TABLE access_sync_members (
  added_at INTEGER,
  changed_at INTEGER NOT NULL,
  note TEXT
-, source TEXT CHECK(source IS NULL OR source IN ('account','invite')), taken_over_at INTEGER, taken_over_by TEXT);
+, source TEXT CHECK(source IS NULL OR source IN ('account','invite')), taken_over_at INTEGER, taken_over_by TEXT, invite_group_id TEXT, invite_person_id TEXT, group_approved INTEGER NOT NULL DEFAULT 0 CHECK(group_approved IN (0,1)));
 
 CREATE TABLE access_sync_revocations (
  email TEXT PRIMARY KEY CHECK(email = lower(trim(email)) AND instr(email, '@') > 1),
@@ -15,7 +15,7 @@ CREATE TABLE access_sync_revocations (
  attempts INTEGER NOT NULL DEFAULT 0,
  next_attempt_at INTEGER NOT NULL DEFAULT 0,
  last_error TEXT
-);
+, invite_group_id TEXT, invite_person_id TEXT);
 
 CREATE TABLE access_sync_state (
  id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -860,6 +860,70 @@ CREATE TABLE import_batches (
 
 CREATE UNIQUE INDEX import_batches_applied ON import_batches(event_id, file_sha256) WHERE status = 'applied';
 
+CREATE TABLE invite_group_people (
+ id TEXT PRIMARY KEY NOT NULL,
+ group_id TEXT NOT NULL REFERENCES invite_groups(id) ON DELETE CASCADE,
+ name TEXT CHECK(name IS NULL OR length(trim(name)) > 0),
+ email TEXT CHECK(email IS NULL OR
+  (email = lower(trim(email)) AND length(email) BETWEEN 3 AND 254 AND instr(email, '@') > 1)),
+ created_at INTEGER NOT NULL,
+ joined_at INTEGER,
+ user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+ CHECK((joined_at IS NULL) = (email IS NOT NULL)),
+ CHECK((joined_at IS NULL) = (name IS NOT NULL)),
+ CHECK(user_id IS NULL OR joined_at IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX invite_group_people_email ON invite_group_people(email) WHERE email IS NOT NULL;
+
+CREATE INDEX invite_group_people_group ON invite_group_people(group_id);
+
+CREATE UNIQUE INDEX invite_group_people_user ON invite_group_people(user_id) WHERE user_id IS NOT NULL;
+
+CREATE TRIGGER access_sync_group_person_delete AFTER DELETE ON invite_group_people BEGIN UPDATE access_sync_state SET generation=generation+1 WHERE id=1; END;
+
+CREATE TRIGGER access_sync_group_person_insert AFTER INSERT ON invite_group_people BEGIN UPDATE access_sync_state SET generation=generation+1 WHERE id=1; END;
+
+CREATE TRIGGER access_sync_group_person_update AFTER UPDATE ON invite_group_people BEGIN UPDATE access_sync_state SET generation=generation+1 WHERE id=1; END;
+
+CREATE TRIGGER invite_group_people_email_insert BEFORE INSERT ON invite_group_people
+WHEN NEW.email IS NOT NULL
+ AND (EXISTS (SELECT 1 FROM users WHERE access_email = NEW.email)
+  OR EXISTS (SELECT 1 FROM invites WHERE accepted_at IS NULL AND access_email = NEW.email))
+BEGIN SELECT RAISE(ABORT, 'access email belongs to an account or a pending invite'); END;
+
+CREATE TRIGGER invite_group_people_email_update BEFORE UPDATE OF email ON invite_group_people
+WHEN NEW.email IS NOT NULL
+ AND (EXISTS (SELECT 1 FROM users WHERE access_email = NEW.email)
+  OR EXISTS (SELECT 1 FROM invites WHERE accepted_at IS NULL AND access_email = NEW.email))
+BEGIN SELECT RAISE(ABORT, 'access email belongs to an account or a pending invite'); END;
+
+CREATE TABLE invite_group_subteams (
+ group_id TEXT NOT NULL REFERENCES invite_groups(id) ON DELETE CASCADE,
+ subteam_id TEXT NOT NULL REFERENCES subteams(id) ON DELETE CASCADE,
+ PRIMARY KEY(group_id, subteam_id)
+) WITHOUT ROWID;
+
+CREATE INDEX invite_group_subteams_team ON invite_group_subteams(subteam_id);
+
+CREATE TABLE invite_groups (
+ id TEXT PRIMARY KEY NOT NULL,
+ created_by TEXT NOT NULL REFERENCES users(id),
+ token_hash TEXT NOT NULL UNIQUE,
+ sealed_token TEXT,
+ expires_at INTEGER NOT NULL,
+ created_at INTEGER NOT NULL,
+ ended_at INTEGER,
+ end_reason TEXT CHECK(end_reason IN ('expired','turned_off')),
+ never_joined INTEGER NOT NULL DEFAULT 0,
+ CHECK((ended_at IS NULL) = (sealed_token IS NOT NULL)),
+ CHECK((ended_at IS NULL) = (end_reason IS NULL))
+);
+
+CREATE INDEX invite_groups_open ON invite_groups(expires_at) WHERE ended_at IS NULL;
+
+CREATE TRIGGER access_sync_group_expiry AFTER UPDATE OF expires_at, ended_at ON invite_groups BEGIN UPDATE access_sync_state SET generation=generation+1 WHERE id=1; END;
+
 CREATE TABLE invite_subteams (
  invite_id TEXT NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
  subteam_id TEXT NOT NULL REFERENCES subteams(id),
@@ -904,6 +968,16 @@ CREATE TRIGGER invites_access_email_update BEFORE UPDATE OF access_email ON invi
 WHEN NEW.access_email IS NOT NULL AND NEW.accepted_at IS NULL
  AND EXISTS (SELECT 1 FROM users WHERE access_email = NEW.access_email AND discord_id <> NEW.discord_id)
 BEGIN SELECT RAISE(ABORT, 'access email belongs to another account'); END;
+
+CREATE TRIGGER invites_group_email_insert BEFORE INSERT ON invites
+WHEN NEW.access_email IS NOT NULL AND NEW.accepted_at IS NULL
+ AND EXISTS (SELECT 1 FROM invite_group_people WHERE email = NEW.access_email)
+BEGIN SELECT RAISE(ABORT, 'access email belongs to a group invite'); END;
+
+CREATE TRIGGER invites_group_email_update BEFORE UPDATE OF access_email ON invites
+WHEN NEW.access_email IS NOT NULL AND NEW.accepted_at IS NULL
+ AND EXISTS (SELECT 1 FROM invite_group_people WHERE email = NEW.access_email)
+BEGIN SELECT RAISE(ABORT, 'access email belongs to a group invite'); END;
 
 CREATE TRIGGER invites_no_existing_user BEFORE INSERT ON invites
 WHEN EXISTS (SELECT 1 FROM users WHERE discord_id = NEW.discord_id)
@@ -1832,6 +1906,14 @@ CREATE TRIGGER users_access_email_update BEFORE UPDATE OF access_email ON users
 WHEN NEW.access_email IS NOT NULL
  AND EXISTS (SELECT 1 FROM invites WHERE accepted_at IS NULL AND access_email = NEW.access_email AND discord_id <> NEW.discord_id)
 BEGIN SELECT RAISE(ABORT, 'access email belongs to a pending invite'); END;
+
+CREATE TRIGGER users_group_email_insert BEFORE INSERT ON users
+WHEN NEW.access_email IS NOT NULL AND EXISTS (SELECT 1 FROM invite_group_people WHERE email = NEW.access_email)
+BEGIN SELECT RAISE(ABORT, 'access email belongs to a group invite'); END;
+
+CREATE TRIGGER users_group_email_update BEFORE UPDATE OF access_email ON users
+WHEN NEW.access_email IS NOT NULL AND EXISTS (SELECT 1 FROM invite_group_people WHERE email = NEW.access_email)
+BEGIN SELECT RAISE(ABORT, 'access email belongs to a group invite'); END;
 
 CREATE TRIGGER users_last_owner BEFORE UPDATE OF is_owner, role, active ON users
 WHEN OLD.is_owner = 1 AND (NEW.is_owner = 0 OR NEW.role <> 'leadership' OR NEW.active <> 1)

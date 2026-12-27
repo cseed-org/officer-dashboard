@@ -19,6 +19,15 @@ test('plain sentences, with the name the entry recorded', () => {
   expect(says('user.updated', { entityId: 'u1', before: { name: 'Priya Shah' }, after: { name: 'Priya Shah' } })).toBe('changed their own account');
   expect(says('token.revoked', { before: { name: 'Luma scraper' }, after: { revoked: true } })).toBe('revoked the service token “Luma scraper”');
   expect(says('access.added', { entityId: 'a@example.org' })).toBe('added a@example.org to the sign-in list');
+  // People of a group invite are in the log by ids alone.
+  const person = { entityType: 'access_sync', entityId: 'p-1', after: { groupId: 'g-1', personId: 'p-1' } };
+  expect(says('access.added', person)).toBe('added a person of a group invite to the sign-in list');
+  expect(says('access.removed', person)).toBe('removed a person of a group invite from the sign-in list');
+  expect(says('access.revoked', person)).toBe('signed out a person of a group invite');
+  expect(says('invite_group.people_added', { after: { added: 3, skipped: 1, personIds: ['p-1', 'p-2', 'p-3'] } })).toBe('added 3 people to a group invite');
+  expect(says('invite_group.person_updated', { after: { personId: 'p-1', changed: ['name', 'email'] } })).toBe('changed someone’s name and email in a group invite');
+  expect(says('invite_group.person_updated', { after: { personId: 'p-1', changed: [] } })).toBe('changed someone in a group invite');
+  expect(says('invite_group.person_removed', { after: { personId: 'p-1' } })).toBe('removed someone from a group invite');
   expect(says('club_settings.link_icon_uploaded', { after: { link: 'drive', icon: 'upload:1' } })).toBe('gave Google Drive a new icon');
   expect(says('buildspace_launchpad.account.deleted', { before: { kind: 'mentor', email: 'mira@example.org' } })).toBe('deleted the Launchpad portal account of mira@example.org');
   expect(says('program_track.updated', { before: { name: 'Desing lab' }, after: { name: 'Design lab' } })).toBe('changed the Design lab track');
