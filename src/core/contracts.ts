@@ -2741,7 +2741,11 @@ export const DobbyMeetingCreateRequest = z.strictObject({
   invitees: z.array(z.union([z.object({ kind: z.enum(['subteam', 'user']), ref: Id }), z.object({ kind: z.literal('all'), ref: z.literal('') })])).max(200).optional(),
 });
 const DobbyGuests = z.array(z.strictObject({ kind: z.enum(['subteam', 'user']), id: Id })).min(1).max(200);
-/** `sendInvites` is required while the meeting emails its guests. Guests by email, and `everyone`, stay as they are. */
+/**
+ * `sendInvites` is required while the meeting emails its guests. `true` emails all of them, addresses outside the club
+ * included, also when one officer is added or removed, and invites them for the first time if the meeting was silent.
+ * `false` stops its emails, about later changes too. Guests by email, and `everyone`, stay as they are.
+ */
 export const DobbyMeetingPatchRequest = z.strictObject({ ...DobbyMeetingFields.partial().shape, addInvitees: DobbyGuests.optional(), removeInvitees: DobbyGuests.optional(), expectedUpdatedAt });
 export const DobbyMeetingDeleteQuery = z.strictObject({ expectedUpdatedAt });
 export const DobbyRequestOptionsResponse = z.object({ expenseAccounts: z.array(DobbyRef), funds: z.array(DobbyRef) });

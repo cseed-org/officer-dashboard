@@ -263,8 +263,12 @@ minutes.
   changed since, the answer is 409: read it again and ask again.
 - A meeting's `updatedAt` also changes when a guest answers in Google Calendar, so a 409 is common just after
   invites go out. Nothing was saved: show the officer the meeting as it is now, and ask again with a new key.
-- Meetings email their guests only with `sendInvites: true`. Repeating meetings, deadlines and invitations from
-  outside have `editable: false` and are changed in the dashboard.
+- Meetings email their guests only with `sendInvites: true`. **Adding or removing one officer with `true` emails
+  all guests of the meeting**, addresses outside the club included. If the meeting was silent so far, this is
+  their first invitation. With `false` the meeting stops emailing altogether, also about later changes and a
+  cancellation. Tell the officer which of the two happens before they confirm.
+- Repeating meetings, deadlines and invitations from outside have `editable: false` and are changed in the
+  dashboard.
 - `addInvitees` and `removeInvitees` on a meeting are lists of `{kind, id}`, with `kind` `user` or `subteam`. Only
   someone invited by name can be removed: an officer who is invited through a team is a 400. Guests invited by
   email, and an invitation to everyone, can't be changed. A meeting's `guests` names officers and teams and has
