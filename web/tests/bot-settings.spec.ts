@@ -55,7 +55,7 @@ async function open(page: Page, saved: object, put?: (body: { revision: number; 
 test('nothing saved yet: every field is empty, and the page says what that means', async ({ page }) => {
   const { panel } = await open(page, NEVER);
   await expect(panel).toContainText('which this page can’t show');
-  await expect(panel).toContainText('takes a few minutes');
+  await expect(panel).toContainText('within about 5 minutes');
   await expect(panel).toContainText('tells the officers in their Discord channel');
   await expect(panel).toContainText('doesn’t show whether the bot refused a change');
   await expect(panel.getByLabel('Member role ID')).toHaveValue('');
@@ -80,7 +80,7 @@ test('a save asks with the old and new values, and sends only what is set', asyn
   expect(sent).toEqual([]);
   await save.click();
   await answer(page);
-  await expect(panel.getByText('The bot picks it up within a few minutes.')).toBeVisible();
+  await expect(panel.getByText('The bot uses this within about 5 minutes.')).toBeVisible();
   expect(sent).toEqual([{ revision: 4, settings: { memberRoleId: id(1), officerRoleId: id(2), mentionChannelIds: [id(3)], practiceMode: true } }]);
   await expect(settingsDialog(page).locator('[data-settings-bar]')).toHaveCount(0);
 });

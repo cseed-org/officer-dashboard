@@ -38,7 +38,7 @@ export function BotSettingsPanel() {
         An empty setting uses the value from the bot’s setup, which this page can’t show. The server and the bot’s keys are part of the setup and can’t be changed here.
       </p>
       <p class="snote">
-        The bot takes a few minutes to pick up a change, and checks it in Discord first. If something isn’t safe there, it refuses the change, keeps the settings it had and tells the officers in their Discord channel. This page doesn’t show whether the bot refused a change or uses it yet.
+        The bot uses a change within about 5 minutes, and checks it in Discord first. If something isn’t safe there, it refuses the change, keeps the settings it had and tells the officers in their Discord channel. This page doesn’t show whether the bot refused a change or uses it yet.
       </p>
       <p class="snote">To copy IDs, turn on Developer Mode in Discord: User Settings → Advanced.</p>
       {note && <Notice tone="positive">{note}</Notice>}
@@ -91,7 +91,7 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
       danger: practiceOff,
       audited: true,
     });
-    if (yes) await send(settings, 'Saved. The bot picks it up within a few minutes.');
+    if (yes) await send(settings, 'Saved. The bot uses this within about 5 minutes.');
   };
 
   const back = async () => {
@@ -102,7 +102,7 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
       danger: true,
       audited: true,
     });
-    if (yes) await send({}, 'Saved. The bot goes back to the values from its setup within a few minutes.');
+    if (yes) await send({}, 'Saved. The bot goes back to the values from its setup within about 5 minutes.');
   };
 
   const idField = (key: IdField) => (
