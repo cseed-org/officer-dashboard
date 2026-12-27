@@ -13,6 +13,7 @@ const SAVED = { revision: 4, settings: { memberRoleId: id(1), mentionChannelIds:
 const SETUP: BotValues = { memberRoleId: id(21), builderRoleId: id(22), mentorRoleId: null, officerRoleId: id(24), officerChannelId: id(25), officerChannelViewerIds: [], mentionChannelIds: [id(27)], practiceMode: false };
 /** The bot uses revision 4, which is SAVED. */
 const NOW: BotCurrent = { appliedRevision: 4, refused: null, settings: { ...SETUP, memberRoleId: id(1), mentionChannelIds: [], practiceMode: true }, setupSettings: SETUP, reportedAt: '2026-12-27T18:03:00.000Z' };
+const LEFT_TO_SETUP = 'This can turn practice mode off, if the bot’s setup says so. The bot then sends messages and changes roles.';
 const NEVER = { revision: 0, settings: {}, updatedAt: null, updatedBy: null, current: null };
 
 test('the form keeps apart “from setup”, “none” and a list, and finds what is wrong', ({}, info) => {
@@ -78,8 +79,10 @@ test('what the bot does with a saved value, and when practice mode goes off', ({
   expect(practiceGoesOff({ practiceMode: true }, {}, null)).toBe(false);
   expect(practiceGoesOff({ memberRoleId: id(1) }, {}, NOW)).toBe(false);
   expect(practiceGoesOff({}, { practiceMode: false }, setupOn)).toBe(true);
-  expect(warnings({ practiceMode: true }, {}, setupOn)).toEqual([]);
-  expect(warnings({ practiceMode: true }, {}, NOW)[0]).toContain('turns practice mode off');
+  for (const now of [null, NOW, setupOn]) expect(warnings({ practiceMode: true }, {}, now)).toEqual([LEFT_TO_SETUP]);
+  expect(warnings({ practiceMode: false }, {}, NOW), 'off is saved, but the bot is still on').toEqual([LEFT_TO_SETUP]);
+  expect(warnings({ practiceMode: false }, {}, null)).toEqual([]);
+  expect(warnings({ memberRoleId: id(1) }, {}, NOW), 'practice mode came from setup before').toEqual([]);
   expect(changes({ memberRoleId: id(1) }, {}, NOW)).toEqual([`Member role: from ${id(1)} to the value from setup (${id(21)})`]);
 });
 
@@ -144,10 +147,18 @@ test('turning practice mode off says what the bot then does', async ({ page }) =
   await expect(panel.getByLabel('Practice mode')).toHaveValue('off');
 });
 
+test('leaving practice mode to the setup says that it can go off', async ({ page }) => {
+  const { panel, sent, save } = await open(page, SAVED);
+  await panel.getByLabel('Practice mode').selectOption('setup');
+  await save.click();
+  expect(await answer(page, false)).toContain(LEFT_TO_SETUP);
+  expect(sent).toEqual([]);
+});
+
 test('going back to setup is a save of its own', async ({ page }) => {
   const { panel, sent } = await open(page, SAVED);
   await panel.getByRole('button', { name: 'Go back to the values from setup' }).click();
-  expect(await answer(page)).toContain('Practice mode then follows the bot’s setup');
+  expect(await answer(page)).toContain(LEFT_TO_SETUP);
   await expect(panel.getByText('The bot goes back to the values from its setup')).toBeVisible();
   expect(sent).toEqual([{ revision: 4, settings: {} }]);
   await expect(panel.getByLabel('Member role ID')).toHaveValue('');
@@ -207,7 +218,7 @@ test('going back to setup says that practice mode goes off by it', async ({ page
   await panel.getByRole('button', { name: 'Go back to the values from setup' }).click();
   const text = await answer(page);
   expect(text).toContain('Practice mode: from on to the value from setup (off)');
-  expect(text).toContain('This turns practice mode off');
+  expect(text).toContain(LEFT_TO_SETUP);
   await expect.poll(() => sent).toEqual([{ revision: 4, settings: {} }]);
   await expect(panel.locator('[data-in-use="practiceMode"]')).toHaveText('In use now: on. From setup: off. Not picked up yet');
 });

@@ -103,10 +103,12 @@ export function practiceGoesOff(before: BotSettings, after: BotSettings, now?: B
 /** What a change means for the server's members, said before it is saved. */
 export function warnings(before: BotSettings, after: BotSettings, now?: BotCurrent | null): string[] {
   const out: string[] = [];
-  if (practiceGoesOff(before, after, now)) {
-    out.push(`${after.practiceMode === undefined ? 'This turns practice mode off, because it is off in the bot’s setup. ' : ''}With practice mode off, the bot sends messages and changes roles in the Discord server.`);
-  } else if (!now && after.practiceMode === undefined && before.practiceMode) {
-    out.push('Practice mode then follows the bot’s setup. If it is off there, the bot sends messages and changes roles in the Discord server.');
+  const goesOff = practiceGoesOff(before, after, now);
+  if (after.practiceMode !== undefined) {
+    if (goesOff) out.push('With practice mode off, the bot sends messages and changes roles in the Discord server.');
+  } else if (before.practiceMode || goesOff) {
+    // Also when the last report said that it is on in the setup: that can be out of date.
+    out.push('This can turn practice mode off, if the bot’s setup says so. The bot then sends messages and changes roles.');
   }
   for (const role of ['memberRoleId', 'builderRoleId', 'mentorRoleId'] as const) {
     if (after[role] && after[role] !== before[role]) out.push(`${LABELS[role]}: ${GIVEN_OUT[role]}`);
