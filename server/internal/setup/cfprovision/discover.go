@@ -602,7 +602,7 @@ func (x *discovery) apps(ctx context.Context, out map[string]plan.App) (map[stri
 			other[host] = append(other[host], got)
 		}
 	}
-	return other, nil
+	return other, x.roleBotToken(ctx, out)
 }
 
 func containsAll(have, want []string) bool {

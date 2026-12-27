@@ -46,6 +46,24 @@ func TestAgentRequestsNeedHTTPS(t *testing.T) {
 	if r := send(secure, "POST", "/mcp", proxy, map[string]string{"X-Forwarded-Proto": "http", "Cf-Visitor": `{"scheme":"http"}`}); !refused(r) {
 		t.Errorf("Cf-Visitor http: %d %s", r.Status, r.Raw)
 	}
+	// Every route that only a service token opens, those added later too; without one it gives nothing over https.
+	tokenRoutes := 0
+	for pattern, n := range secure.srv.routes(http.NewServeMux()) {
+		if n.by != byToken {
+			continue
+		}
+		tokenRoutes++
+		method, path, _ := strings.Cut(pattern, " ")
+		if r := send(secure, method, path, proxy, http1); !refused(r) {
+			t.Errorf("%s over http: %d %s", pattern, r.Status, r.Raw)
+		}
+		if r := send(secure, method, path, proxy, map[string]string{"X-Forwarded-Proto": "https"}); r.Status != http.StatusUnauthorized {
+			t.Errorf("%s over https without a token: %d %s", pattern, r.Status, r.Raw)
+		}
+	}
+	if tokenRoutes < 20 {
+		t.Errorf("only %d service token routes", tokenRoutes)
+	}
 	// Discovery, health and pages carry no token.
 	for _, path := range []string{"/api/health", "/.well-known/oauth-protected-resource", "/robots.txt"} {
 		if r := secure.get(path, actor{remote: proxy + ":41000", headers: http1}); r.Status != http.StatusOK {

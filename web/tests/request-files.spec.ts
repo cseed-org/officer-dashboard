@@ -1,7 +1,8 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { openDialog, openFold } from './helpers';
+import { shotsDir } from './shots';
 
-/** Files in the purchase and design request forms, over made-up API answers: no sign-in, nothing is saved. */
+/** Files in the purchase and design request forms, and who a purchase waits for, over made-up API answers: no sign-in, nothing is saved. */
 const at = '2026-10-20T18:00:00.000Z';
 const ada = { id: 'user-ada', name: 'Ada Lane', avatarUrl: null };
 const account = { id: 'acct-1', code: '5100', name: 'Program supplies', type: 'expense', form990Line: null };
@@ -9,7 +10,7 @@ const fund = { id: 'fund-1', code: 'GEN', name: 'General operating', kind: 'gene
 const purchase = {
   id: 'req-1', number: '2027-0001', title: 'Lanyards', vendor: 'Acme', type: 'reimbursement', status: 'submitted', totalCents: 10_000, requester: ada, expenseAccount: account, fund,
   eventId: null, neededBy: null, submittedAt: at, updatedAt: at, itemUrl: null, quantity: 1, unitCostCents: 10_000, taxShipCents: 0, actualTotalCents: null, functionalClass: 'program',
-  justification: 'For the event.', event: null, decidedAt: null, createdAt: at, approvals: [], attachments: [], journalEntryIds: [], allowedTransitions: [], canEdit: false, maxSettlementCents: null, settlementHold: null,
+  justification: 'For the event.', event: null, decidedAt: null, createdAt: at, approvals: [], attachments: [], journalEntryIds: [], allowedTransitions: [], canEdit: false, maxSettlementCents: null, otherApproverNeeded: false, settlementHold: null,
 };
 const attachment = { id: 'att-1', kind: 'receipt', filename: 'a.png', mimeType: 'image/png', sizeBytes: 1, storage: 'local', url: '/api/attachments/att-1', uploadedBy: ada, createdAt: at };
 const design = {
@@ -145,3 +146,43 @@ for (const f of FORMS) {
     });
   });
 }
+
+test('a request filed by the approver’s own service token says another approver is needed', async ({ page }) => {
+  const shots = shotsDir('other-approver');
+  const approver = { ...ada, id: 'user-priya', name: 'Priya Shah', isOwner: false, discordId: '2', role: 'director', title: null };
+  let request: object = {};
+  let isOwner = false;
+  await page.route(/^https?:\/\/[^/]+\/api\//, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/me') return route.fulfill({ json: { ...(usual[path] as object), user: { ...approver, isOwner }, permissions: ['approve_purchases'] } });
+    if (path === '/api/requests/req-1') return route.fulfill({ json: { request } });
+    // An owner's shell asks for these two; without an answer it shows no badge.
+    if (path === '/api/setup/status' || path === '/api/admin/access-sync') return fail(route, 404);
+    return route.fulfill({ json: usual[path] ?? { items: [], nextCursor: null } });
+  });
+  const notice = page.locator('.notice', { hasText: 'A service token you created filed this request' });
+  for (const [status, allowedTransitions, owner, says] of [
+    ['submitted', ['denied', 'cancelled'], false, 'must approve it. You can still deny or cancel it. If nobody else can, give another officer'],
+    ['approved', [], false, 'must settle or close it. If nobody else can, give another officer'],
+    ['approved', [], true, 'must settle or close it. An amount over the approved estimate needs another owner. If nobody else can, give another officer'],
+  ] as const) {
+    isOwner = owner;
+    request = { ...purchase, status, allowedTransitions, otherApproverNeeded: true };
+    await page.goto('/finance?id=req-1');
+    await expect(notice).toContainText(says);
+    await expect(notice.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/settings#teams');
+    await expect(page.getByRole('button', { name: /^(Approve|Settle|Close request)/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Deny', exact: true })).toHaveCount(status === 'submitted' ? 1 : 0);
+    await page.waitForLoadState('networkidle');
+    await expect(notice).toBeVisible(); // still there once everything has answered
+    for (const theme of shots && (owner || status === 'submitted') ? ['light', 'dark'] : []) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.screenshot({ path: `${shots}/${owner ? 'owner' : 'approver'}-${page.viewportSize()!.width}-${theme}.png`, animations: 'disabled' });
+    }
+  }
+  isOwner = false;
+  request = { ...purchase, allowedTransitions: ['approved', 'denied'] };
+  await page.goto('/finance?id=req-1');
+  await expect(page.getByRole('button', { name: /^Approve \$/ })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});

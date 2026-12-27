@@ -61,12 +61,12 @@ func (q *Queries) DesignRequestsForEvents(ctx context.Context, ids []string) ([]
 	// The rail needs summaries, not briefs/references. Retain all active links and
 	// six delivered links per event; the board's history cursor covers the rest.
 	err := iter(q.query(ctx, `WITH ranked AS (
- SELECT id,title,event_id,stage,assignee_id,created_at,updated_at,
+ SELECT id,title,event_id,stage,assignee_id,due_date,created_at,updated_at,
  row_number() OVER(PARTITION BY event_id,(stage='delivered') ORDER BY updated_at DESC,id) rn
  FROM design_requests WHERE event_id IN (SELECT value FROM json_each(?))
- ) SELECT id,title,event_id,stage,assignee_id,created_at FROM ranked WHERE stage<>'delivered' OR rn<=6 ORDER BY updated_at DESC,id`, jsonList(ids))).each(func(rows *sql.Rows) error {
+ ) SELECT id,title,event_id,stage,assignee_id,due_date,created_at FROM ranked WHERE stage<>'delivered' OR rn<=6 ORDER BY updated_at DESC,id`, jsonList(ids))).each(func(rows *sql.Rows) error {
 		var d DesignRequest
-		err := rows.Scan(&d.ID, &d.Title, &d.EventID, &d.Stage, &d.AssigneeID, &d.CreatedAt)
+		err := rows.Scan(&d.ID, &d.Title, &d.EventID, &d.Stage, &d.AssigneeID, &d.DueDate, &d.CreatedAt)
 		out = append(out, d)
 		return err
 	})

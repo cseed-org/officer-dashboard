@@ -86,9 +86,9 @@ func (q *Queries) RevokeUserTokens(ctx context.Context, userID string, now int64
 	return res.RowsAffected()
 }
 
-// TouchToken records that a token was used.
+// TouchToken records that a token was used. A later use that is recorded already stays.
 func (q *Queries) TouchToken(ctx context.Context, id string, now int64) error {
-	return q.Exec(ctx, `UPDATE service_tokens SET last_used_at = ? WHERE id = ?`, now, id)
+	return q.Exec(ctx, `UPDATE service_tokens SET last_used_at = ?1 WHERE id = ?2 AND coalesce(last_used_at, 0) < ?1`, now, id)
 }
 
 // AuditEntry is an audit_log row.

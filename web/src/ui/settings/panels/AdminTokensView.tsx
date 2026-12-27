@@ -19,10 +19,14 @@ import './admin-tokens.css';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',
+  'bot:launchpad-roles': 'see which Discord accounts are Launchpad builders and mentors (Discord bot)',
   'ingest:luma': 'push Luma events and guests (scraper)',
   'agent:jobs': 'claim and complete approved purchases (buying agent)',
   'calendar:read': 'read the organization calendar (agents)',
   'calendar:write': 'create, edit and delete Internal/External meetings (agents)',
+  'dobby:read': 'read events and what they still need, programs, projects, the club calendar, and officers’ names, teams and Discord IDs (Dobby)',
+  'dobby:write': 'change events, projects and single meetings for the officer who asks Dobby, within what that officer may do',
+  'dobby:requests': 'create, submit and follow the asking officer’s own purchase and design requests; never approve or pay (Dobby)',
 };
 
 const tokenState = (t: ServiceToken) =>

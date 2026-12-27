@@ -11,7 +11,7 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-var serviceScopes = []string{"ingest:luma", "ingest:buildspace", "agent:jobs", "calendar:read", "calendar:write"}
+var serviceScopes = []string{"ingest:luma", "ingest:buildspace", "bot:launchpad-roles", "agent:jobs", "calendar:read", "calendar:write", "dobby:read", "dobby:write", "dobby:requests"}
 
 func (c *Ctx) adminUsers() error {
 	if _, err := c.officer(); err != nil {

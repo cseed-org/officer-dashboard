@@ -211,16 +211,83 @@ stored.
 
 - A token acts with its creator's permissions, read on every call. It answers 401 while the creator is inactive
   or lacks **Audit log and tokens**, and 403 while they lack what the scope needs: **Approve purchases** for
-  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace`. `ingest:luma`, `calendar:read` and
-  `calendar:write` need nothing more.
+  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Admin** for `dobby:write`
+  and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
 - Revoking a token stops it at once. Deactivating its creator revokes all of theirs
   (`token.revoked_with_user`).
 - `agent:jobs` lists, claims and completes purchase jobs. Only the token that claimed a job may complete it. A
   failed job is queued again until its third attempt, then waits for an approver.
+- `bot:launchpad-roles` only reads who is a Launchpad builder or mentor
+  ([Discord roles](launchpad-cohorts.md#discord-roles)). Reads don't change a token's **last used** time.
 
-**Behind Cloudflare Access**, `/api/ingest/*` and `/api/agent/*` need an Access service token
+**Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
 as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
 the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
+
+### Dobby
+
+[Dobby](https://github.com/cseed-org/dobby) is the club's Discord bot. It uses `/api/agent/dobby/*` and nothing
+else, with one service token that holds three scopes:
+
+| Scope | Dobby can |
+| --- | --- |
+| `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar, and officers' names, teams and Discord IDs |
+| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings |
+| `dobby:requests` | Create, submit and follow the officer's own purchase and design requests, and attach receipts |
+
+No scope reaches the ledger, budgets, members, contacts, accounts, tokens or settings, and none can approve, deny
+or settle. The answers have no email addresses. The [endpoint table](api.md#endpoints) has every route.
+
+**Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
+tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
+purchases and isn't the club's only owner: requests filed through the token need [another
+approver](api.md#purchase-requests), and if an owner created it, a purchase that costs well over its approved
+estimate needs another owner.
+Behind Cloudflare Access, Dobby also sends the two headers of the `officer-dashboard services` token
+([step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)); `/api/agent` is on that application already.
+
+**Who it acts for.** `X-Dobby-Officer` holds the Discord ID of the officer who asked. The dashboard finds that
+officer and does what both the scope and the officer's own permissions allow, so Dobby must take the ID from
+Discord's own event, never from what a message says. An unknown or inactive officer is a 403, and one who
+hasn't finished setup is a 403 `onboarding_required`. Only `dobby:read` routes work without the header, for
+digests and countdowns: they show what every officer sees. Requests belong to the officer. The audit log names
+the officer and the token. Reads aren't in it: they update **Used** on the token in Settings, at most every five
+minutes.
+
+**Writes.**
+
+- Each takes an `Idempotency-Key` of 8 to 128 letters, digits or `. _ : -`. Use a new one for each thing an
+  officer confirms, and the same one to retry. A repeat within 30 days changes nothing and answers with the
+  record as it is now. The same key with a different request is a 409.
+- Changing or deleting takes `expectedUpdatedAt`, the `updatedAt` that Dobby showed the officer. If the record
+  changed since, the answer is 409: read it again and ask again.
+- A meeting's `updatedAt` also changes when a guest answers in Google Calendar, so a 409 is common just after
+  invites go out. Nothing was saved: show the officer the meeting as it is now, and ask again with a new key.
+- Meetings email their guests only with `sendInvites: true`. Repeating meetings, deadlines and invitations from
+  outside have `editable: false` and are changed in the dashboard.
+- Publishing or cancelling an event stays in the dashboard.
+
+**What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
+minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
+event is listed when its requests change too. `more: true`
+means ask again at once, and `reset: true` means the cursor is unknown, so read everything again.
+
+The feed doesn't have these changes, so also read on a timer:
+
+| Not in the feed | Read again |
+| --- | --- |
+| Meetings made, changed, cancelled or answered in Google Calendar | `calendar`, every 5 minutes (the dashboard can itself be 5 minutes behind Google), and just before announcing one |
+| RSVP and check-in counts | upcoming `events`, every 15 minutes |
+| A cohort archived, restored, renamed or deleted, which changes the `projects` listed and their `cohort` | `projects`, every hour |
+| A track renamed, which changes a program's `track` | `programs`, every hour |
+| A receipt added, which changes a request's `attachments` | that request, when an officer asks |
+
+A calendar item with a `sourceKind` of `event` or `program` is listed as that event or program, not as a meeting.
+
+**Limits.** Each token has 120 reads and 20 writes a minute, and each officer 10 writes a minute. Over one, the
+answer is 429 `rate_limited` with the seconds to wait in `Retry-After`; nothing was saved, so retry with the same
+`Idempotency-Key`. A repeat of a write that was made, and a write refused before it is tried, count as reads. One
+that is tried and fails counts as a write. Receipts also count toward the [upload limit](api.md#rate-limits).
 
 ### Agent settlement tolerance
 

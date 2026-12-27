@@ -179,6 +179,7 @@ never `api/hooks` or `api/*`. Cloudflare does not log bypassed requests; the das
 | `/api/hooks/google-calendar`, `/robots.txt` | Google Calendar push notifications (`APIs-Google`) | **Bypass** (this step) |
 | `/api/hooks/luma` | Luma Plus webhooks (signed) | **Bypass** (this step, Luma Plus only) |
 | `/api/ingest/…`, `/api/agent/…` | the Discord check-in bot, the Luma import, the purchasing agent | **Service token** (step 5) |
+| `/api/bot/…` | the Discord bot that gives Launchpad roles | **Service token** (step 5, only with that bot) |
 | everything else, including `/oauth/authorize`, `/launchpad/…` and the sign-in callbacks under `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 
 ## 5. Create a service token for bots
@@ -201,6 +202,20 @@ pass Access with a Cloudflare **service token**: two values they send as headers
    - **Access policies:** a new policy named `Service token`, Action **Service Auth** (not
      **Allow**, which would show the bot the sign-in page). **Include** → selector **Service Token** →
      `officer-dashboard services`.
+   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles).
+     First update the dashboard to a version that offers `bot:launchpad-roles` in **Settings → Service tokens**,
+     then add the path and the token: an older `scripts/setup` reports them as `drift`.
+     1. Create a second service token, as in step 1, named exactly `officer-dashboard Discord roles`. Only
+        that bot gets it.
+     2. In this same application (**Applications** → its menu → **Edit**), add a public hostname with the path
+        `api/bot`. Don't make a separate application: the dashboard accepts one services audience. Don't use
+        **Public path overrides**: those skip Access.
+     3. In the `Service token` policy (**Access controls** → **Policies** → **Edit**), add a second **Include** →
+        **Service Token** → `officer-dashboard Discord roles`, and **Save**. Keep the first one: either token is
+        then enough.
+
+     Both tokens pass Access on all three paths; each bot's dashboard token limits what it can do.
+     `scripts/setup` accepts this path and this token, and reports any other as `drift`.
    - Do **not** add `api/orgcal` here. Service tokens with calendar scopes are valid in the dashboard, but at
      `/api/orgcal/` the browser sign-in policy stops an outside script. Changing that needs the owner's approval.
    - In the application's **Additional settings**, turn on **401 Response for Service Auth
@@ -238,11 +253,14 @@ Authorization: Bearer <the dashboard service token for that bot>
 | Bot | Where it lives | What its maintainer sets |
 | --- | --- | --- |
 | Discord check-in bot | its adapter is [`scripts/buildspace-discord-stub.mjs`](../../scripts/buildspace-discord-stub.mjs) | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the bot's environment |
+| Discord role bot | outside this repository | add both headers, with the values of `officer-dashboard Discord roles`, to every request to `/api/bot/launchpad-roles` |
 | Luma import | outside this repository | add both headers to its request |
+| [Dobby](../integrations.md#dobby), the Discord bot | [`cseed-org/dobby`](https://github.com/cseed-org/dobby) | save the Client ID and Client Secret in its setup |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
 This token does not go in `dashboard.env`. If the secret leaks: delete the token, create a new one, select it
-in the `Service token` policy, and update the bots.
+in the `Service token` policy, and update the bots. If only the Discord role bot's token leaks, replace that
+one; the other bots are not affected.
 
 ## 6. Turn off bot checks for agents
 
@@ -270,6 +288,8 @@ Agents and bots can't solve Cloudflare's challenges; in Claude.ai or ChatGPT one
    - **Luma Plus only:** add a second rule for Luma's webhook, with the same action; `scripts/setup` expects
      the first one unchanged. Expression:
      `(http.host eq "<your-hostname>" and http.request.uri.path eq "/api/hooks/luma")`.
+   - **Discord role bot only:** add another rule in the same way. Expression:
+     `(http.host eq "<your-hostname>" and starts_with(http.request.uri.path, "/api/bot/"))`.
 3. **Under Attack Mode: off** ([docs](https://developers.cloudflare.com/fundamentals/reference/under-attack-mode/)).
    On the domain's overview page, in **Quick Actions**, check that **Under Attack Mode** is off.
 4. If **Block AI bots** or **AI Crawl Control** is on (**Security** → **Settings**), leave it for

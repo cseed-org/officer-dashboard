@@ -12,7 +12,9 @@ export function auditHref(e: Pick<AuditLogEntry, 'entityType' | 'entityId'>): st
 }
 /** Who did it. `actor` is the person (or token) alone: filters group an officer with their agents. */
 export function auditActor(e: Pick<AuditLogEntry, 'actor' | 'actorTokenName' | 'actorAgentName'>) {
-  const base = e.actor?.name ?? (e.actorTokenName ? `token “${e.actorTokenName}”` : 'system');
-  // An officer's MCP agent acts as them; say which agent did it.
-  return { who: e.actorAgentName ? `${base} via ${e.actorAgentName}` : base, actor: base };
+  const token = e.actorTokenName ? `token “${e.actorTokenName}”` : null;
+  const base = e.actor?.name ?? token ?? 'system';
+  // An officer's MCP agent acts as them, and so does a token that names them (Dobby's): say which one did it.
+  const via = e.actorAgentName ?? (e.actor ? token : null);
+  return { who: via ? `${base} via ${via}` : base, actor: base };
 }

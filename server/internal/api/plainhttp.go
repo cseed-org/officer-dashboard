@@ -40,10 +40,8 @@ func (s *Server) withHTTPSOnly(next http.Handler) http.Handler {
 // say reduced to a fixed word. Never their text, the caller's address or a token.
 func (s *Server) logPlainHTTP(r *http.Request, p string) {
 	key := p
-	for _, prefix := range []string{"/api/agent", "/api/ingest"} { // the caller picks the rest
-		if strings.HasPrefix(p, prefix) {
-			key = prefix
-		}
+	if root := serviceRoot(p); root != "" {
+		key = root // the caller picks the rest
 	}
 	suppressed, ok := s.plainHTTPRefusals.allow(key, s.now())
 	if !ok {
@@ -62,6 +60,5 @@ func (s *Server) logPlainHTTP(r *http.Request, p string) {
 
 // carriesToken reports whether callers send a bearer token, code or refresh token to p.
 func carriesToken(p string) bool {
-	return p == "/mcp" || p == "/oauth/token" || p == "/oauth/register" ||
-		p == "/api/agent" || strings.HasPrefix(p, "/api/agent/") || p == "/api/ingest" || strings.HasPrefix(p, "/api/ingest/")
+	return p == "/mcp" || p == "/oauth/token" || p == "/oauth/register" || serviceRoot(p) != ""
 }
