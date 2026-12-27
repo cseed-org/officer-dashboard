@@ -127,32 +127,39 @@ test('two officers type in both texts: each draft shows in its own place, and bo
   }
 });
 
-test('notes changed by something that isn’t in the form: the save is refused and the form asks', async ({ browser }, info) => {
-  test.skip(info.project.name !== 'desktop', 'Once.');
-  const { a, id, close } = await pair(browser);
-  try {
-    await a.goto(`/events?edit=${id}`);
-    await expect(notesIn(a)).toHaveAttribute('contenteditable', 'true');
-    await notesIn(a).fill('My own notes');
-    // An agent or the dashboard itself adds to the notes; no live message tells the form.
-    const added = 'Notes to start\n\n## Updates\n\nFrom the meeting';
-    expect((await a.request.patch(`/api/events/${id}`, { data: { description: added } })).ok()).toBe(true);
-    await save(a);
-    const form = openDialog(a);
-    await expect(form.getByText('This text changed while you were editing').first()).toBeVisible();
-    expect((await stored(a, id)).description).toBe(added);
-    await expect(notesIn(a)).toContainText('My own notes');
-    await form.getByRole('button', { name: 'Take theirs' }).click();
-    await expect(notesIn(a)).toContainText('From the meeting');
-    await notesIn(a).click();
-    await a.keyboard.press('ControlOrMeta+End');
-    await a.keyboard.type(' and mine');
-    await save(a);
-    await expect.poll(async () => (await stored(a, id)).description).toBe(`${added} and mine`);
-  } finally {
-    await close();
-  }
-});
+for (const keep of ['Keep yours', 'Take theirs']) {
+  test(`notes changed by something that isn’t in the form: the save is refused, then the form asks (${keep})`, async ({ browser }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Once.');
+    const { a, id, close } = await pair(browser);
+    try {
+      await a.goto(`/events?edit=${id}`);
+      await expect(notesIn(a)).toHaveAttribute('contenteditable', 'true');
+      await notesIn(a).fill('My own notes');
+      // An agent or the dashboard itself adds to the notes; no live message tells the form.
+      const added = 'Notes to start\n\n## Updates\n\nFrom the meeting';
+      expect((await a.request.patch(`/api/events/${id}`, { data: { description: added } })).ok()).toBe(true);
+      await save(a);
+      const form = openDialog(a);
+      await expect(form.getByText('This text changed while you were editing')).toBeVisible();
+      await expect(form.getByText('saved a newer version while you were editing')).toBeVisible();
+      expect((await stored(a, id)).description).toBe(added);
+      await expect(notesIn(a)).toContainText('My own notes');
+      // The next save asks before it sends anything.
+      await save(a);
+      await form.getByRole('button', { name: keep }).click();
+      if (keep === 'Take theirs') {
+        await expect(notesIn(a)).toContainText('From the meeting');
+        expect((await stored(a, id)).description).toBe(added);
+        await a.keyboard.press('ControlOrMeta+End');
+        await a.keyboard.type(' and mine');
+        await save(a);
+      }
+      await expect.poll(async () => (await stored(a, id)).description).toBe(keep === 'Take theirs' ? `${added} and mine` : 'My own notes');
+    } finally {
+      await close();
+    }
+  });
+}
 
 for (const theme of THEMES) {
   test(`side by side on a wide screen, below each other on a phone (${theme})`, async ({ page }, info) => {
