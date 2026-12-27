@@ -10,8 +10,15 @@ import (
 	"officerdashboard/internal/purchases"
 )
 
-const tokenFiledRefusal = "A service token you created filed this request, so another purchase approver must approve, settle or close it. " +
-	"If you are the only one, give another officer Approve purchases in Settings, under Teams."
+// tokenFiledRefusal is what this creator of a token reads. Only owners settle far above the estimate.
+func tokenFiledRefusal(creator string) string {
+	owner := ""
+	if creator == "user-leadership" {
+		owner = "An amount over the approved estimate needs another owner. "
+	}
+	return "A service token you created filed this request, so another purchase approver must approve, settle or close it. " + owner +
+		"If nobody else can, give another officer Approve purchases in Settings, under Teams."
+}
 
 // dobbyTokenOf is a token of this officer, who gets the permissions its scopes need.
 func (e *testEnv) dobbyTokenOf(creator string, scopes ...string) (id, secret string) {
@@ -115,7 +122,7 @@ func (f tokenFiled) refused(t *testing.T, typ, status, action, to string) {
 	id := f.made(typ, status)
 	path, body := "/api/requests/"+id+"/"+action, map[string]any{"to": to, "actualTotalCents": 10_000}
 	before := f.e.purchaseRecords(id)
-	refusedWith(t, typ+"/"+status+" "+action+" "+to, f.e.post(path, body, f.as[f.creator]), 403, tokenFiledRefusal)
+	refusedWith(t, typ+"/"+status+" "+action+" "+to, f.e.post(path, body, f.as[f.creator]), 403, tokenFiledRefusal(f.creator))
 	if f.e.purchaseRecords(id) != before {
 		t.Errorf("%s/%s %s was refused but wrote", typ, status, to)
 	}
@@ -138,7 +145,7 @@ func TestTokenFiledPurchaseOutlivesItsToken(t *testing.T) {
 			e.exec(`PRAGMA foreign_keys = OFF`) // the audit log keeps a used token from being deleted
 			e.exec(change, tokenID)
 			e.exec(`PRAGMA foreign_keys = ON`)
-			refusedWith(t, "approving", e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()), 403, tokenFiledRefusal)
+			refusedWith(t, "approving", e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()), 403, tokenFiledRefusal("user-director"))
 			e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.owner()))
 		})
 	}
@@ -190,8 +197,8 @@ func TestTokenFiledPurchaseKeepsEveryCreator(t *testing.T) {
 	}
 	id := draft("two-tokens-1")
 	e.mustOK(e.post(dobbyBase+"/purchase-requests/"+id+"/submit", nil, dobby(second, discordMarcus, "two-tokens-2")))
-	for _, who := range []actor{e.director(), e.owner()} {
-		refusedWith(t, "either creator", e.post("/api/requests/"+id+"/approve", map[string]any{}, who), 403, tokenFiledRefusal)
+	for _, who := range []string{"user-director", "user-leadership"} {
+		refusedWith(t, "either creator", e.post("/api/requests/"+id+"/approve", map[string]any{}, e.as(who)), 403, tokenFiledRefusal(who))
 	}
 	// The requester's own rule comes first, also when it is their token.
 	own := filings["created and submitted by the token"](e, third, purchases.ClubPurchase, "own-token-1")

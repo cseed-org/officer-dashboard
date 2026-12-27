@@ -867,7 +867,7 @@ func (c *Ctx) lifecycle(action string) error {
 		if move.Refusal == purchases.Allowed && decision && r.Status != "submitted" {
 			move.Refusal = purchases.NoSuchMove // sending a request back is not a decision
 		}
-		if err := moveRefused(move.Refusal, action, r.Status, in.To); err != nil {
+		if err := moveRefused(move.Refusal, u.IsOwner, action, r.Status, in.To); err != nil {
 			return err
 		}
 		if decision {

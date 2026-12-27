@@ -411,7 +411,7 @@ or a `limit` outside 1–50, is a 400.
 - **Requests filed by a service token.** Requester and approver stay separate here too: whoever created a token
   that created or submitted a request can deny or cancel it, but not approve it, send it back to approved,
   settle or close it (403), and nor can a purchasing agent's token they created. Any other approver can. This
-  stays after the token is revoked. `otherApproverNeeded` tells the UI to say so. If there is no other approver,
+  stays after the token is revoked. `otherApproverNeeded` tells the UI to say so. If nobody else can,
   someone with **Admin** gives another officer **Approve purchases** in **Settings** → **Teams**.
 - **Settlement: the actual amount replaces the estimate.** While a request is `approved` or `fulfilling`,
   `totalCents` counts as *committed* in budget figures, but not in those of a fiscal year that has not

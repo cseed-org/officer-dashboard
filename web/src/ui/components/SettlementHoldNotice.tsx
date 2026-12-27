@@ -1,5 +1,6 @@
 import type { PurchaseRequestDetail } from '../../lib/contracts';
 import { formatCents } from '../../lib/format';
+import { useMe } from '../../lib/session';
 import { Notice } from './states';
 
 /**
@@ -28,10 +29,12 @@ export function SettlementHoldNotice({ hold, canSettle, maxCents }: { hold: Purc
 
 /** For an approver whose own service token filed the request: why the next step isn't theirs, and who can take it. */
 export function OtherApproverNotice({ deciding }: { deciding: boolean }) {
+  const me = useMe();
+  const owner = me.status === 'ready' && me.user.isOwner;
   return (
     <Notice tone="attention">
-      A service token you created filed this request, so another approver must {deciding ? 'approve it. You can still deny or cancel it.' : 'settle or close it.'} If you are the only approver,
-      give another officer Approve purchases in <a href="/settings#teams">Teams</a>.
+      A service token you created filed this request, so another approver must {deciding ? 'approve it. You can still deny or cancel it.' : 'settle or close it.'}
+      {owner && ' An amount over the approved estimate needs another owner.'} If nobody else can, give another officer Approve purchases in <a href="/settings#teams">Teams</a>.
     </Notice>
   );
 }

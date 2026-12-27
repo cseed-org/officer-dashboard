@@ -238,8 +238,10 @@ or settle. The answers have no email addresses. The [endpoint table](api.md#endp
 
 **Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
 tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
-purchases: requests filed through the token need [another approver](api.md#purchase-requests). Behind Cloudflare Access, Dobby also sends the
-two headers of the `officer-dashboard services` token
+purchases and isn't the club's only owner: requests filed through the token need [another
+approver](api.md#purchase-requests), and if an owner created it, a purchase that costs well over its approved
+estimate needs another owner.
+Behind Cloudflare Access, Dobby also sends the two headers of the `officer-dashboard services` token
 ([step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)); `/api/agent` is on that application already.
 
 **Who it acts for.** `X-Dobby-Officer` holds the Discord ID of the officer who asked. The dashboard finds that

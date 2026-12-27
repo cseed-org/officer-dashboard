@@ -427,7 +427,7 @@ func decideMove(r *store.Request, u *store.User, approver bool, to string, tol p
 }
 
 // moveRefused is the answer to a move that purchases.Decide refuses.
-func moveRefused(why purchases.Refusal, action, from, to string) error {
+func moveRefused(why purchases.Refusal, owner bool, action, from, to string) error {
 	switch why {
 	case purchases.Allowed:
 		return nil
@@ -443,8 +443,11 @@ func moveRefused(why purchases.Refusal, action, from, to string) error {
 	case purchases.OwnPayout:
 		return forbidden("Another purchase approver must settle or close your request")
 	case purchases.TokenFiled:
-		return forbidden("A service token you created filed this request, so another purchase approver must approve, settle or close it. " +
-			"If you are the only one, give another officer Approve purchases in Settings, under Teams.")
+		say := "A service token you created filed this request, so another purchase approver must approve, settle or close it. "
+		if owner {
+			say += "An amount over the approved estimate needs another owner. "
+		}
+		return forbidden(say + "If nobody else can, give another officer Approve purchases in Settings, under Teams.")
 	}
 	return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", from, to))
 }

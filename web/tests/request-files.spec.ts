@@ -151,28 +151,36 @@ test('a request filed by the approver’s own service token says another approve
   const shots = shotsDir('other-approver');
   const approver = { ...ada, id: 'user-priya', name: 'Priya Shah', isOwner: false, discordId: '2', role: 'director', title: null };
   let request: object = {};
+  let isOwner = false;
   await page.route(/^https?:\/\/[^/]+\/api\//, (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/api/me') return route.fulfill({ json: { ...(usual[path] as object), user: approver, permissions: ['approve_purchases'] } });
+    if (path === '/api/me') return route.fulfill({ json: { ...(usual[path] as object), user: { ...approver, isOwner }, permissions: ['approve_purchases'] } });
     if (path === '/api/requests/req-1') return route.fulfill({ json: { request } });
+    // An owner's shell asks for these two; without an answer it shows no badge.
+    if (path === '/api/setup/status' || path === '/api/admin/access-sync') return fail(route, 404);
     return route.fulfill({ json: usual[path] ?? { items: [], nextCursor: null } });
   });
   const notice = page.locator('.notice', { hasText: 'A service token you created filed this request' });
-  for (const [status, allowedTransitions, says] of [
-    ['submitted', ['denied', 'cancelled'], 'must approve it. You can still deny or cancel it.'],
-    ['approved', [], 'must settle or close it.'],
+  for (const [status, allowedTransitions, owner, says] of [
+    ['submitted', ['denied', 'cancelled'], false, 'must approve it. You can still deny or cancel it. If nobody else can, give another officer'],
+    ['approved', [], false, 'must settle or close it. If nobody else can, give another officer'],
+    ['approved', [], true, 'must settle or close it. An amount over the approved estimate needs another owner. If nobody else can, give another officer'],
   ] as const) {
+    isOwner = owner;
     request = { ...purchase, status, allowedTransitions, otherApproverNeeded: true };
     await page.goto('/finance?id=req-1');
     await expect(notice).toContainText(says);
     await expect(notice.getByRole('link', { name: 'Teams' })).toHaveAttribute('href', '/settings#teams');
     await expect(page.getByRole('button', { name: /^(Approve|Settle|Close request)/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Deny', exact: true })).toHaveCount(status === 'submitted' ? 1 : 0);
-    for (const theme of shots && status === 'submitted' ? ['light', 'dark'] : []) {
+    await page.waitForLoadState('networkidle');
+    await expect(notice).toBeVisible(); // still there once everything has answered
+    for (const theme of shots && (owner || status === 'submitted') ? ['light', 'dark'] : []) {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-      await page.screenshot({ path: `${shots}/request-${page.viewportSize()!.width}-${theme}.png`, animations: 'disabled' });
+      await page.screenshot({ path: `${shots}/${owner ? 'owner' : 'approver'}-${page.viewportSize()!.width}-${theme}.png`, animations: 'disabled' });
     }
   }
+  isOwner = false;
   request = { ...purchase, allowedTransitions: ['approved', 'denied'] };
   await page.goto('/finance?id=req-1');
   await expect(page.getByRole('button', { name: /^Approve \$/ })).toBeVisible();
