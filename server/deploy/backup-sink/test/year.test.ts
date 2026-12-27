@@ -144,19 +144,28 @@ test('large uploads as recent hourly copies push out neither monthly copies nor 
  expect(s.rows().map(r => r.id)).toEqual(expect.arrayContaining(keep));
 });
 
-test('a second monthly copy removed for space within a month is reported, however few copies go', async () => {
- const s = store(), today = Date.parse('2026-12-20T03:00:00Z'), size = 20_200_000;
+test('large snapshots on the daily schedule with a copy before an update every 60 days raise no false alarm', async () => {
+ const s = store();
+ await s.run('daily', 15e6, 0, 0, 760, async h => {
+  if (Math.floor(h / 24) % 60 !== 59) return;
+  s.at(START + h * HOUR + 11.4 * HOUR);
+  await s.backup('daily', 'hourly', 15e6);
+ });
+ expect(s.always()).toEqual([]);
+});
+
+test('a third monthly copy removed for space within four weeks is reported, however few copies go', async () => {
+ const s = store(), today = Date.parse('2026-12-05T03:00:00Z'), size = 20_200_000;
  for (let n = 0; n < 11; n++) { s.at(Date.UTC(2026, n, 1, 3)); await s.put('daily', size, 'month-' + n); }
- s.at(today);
- await s.put('daily', 1000, 'today');
  const left = () => s.rows().filter(r => r.id.startsWith('month-')).length;
- await s.call('/prune', 'POST', { hourly: 48, reserve: 450_000_000 - 10 * allocation(size) - allocation(1000) });
- expect(left()).toBe(10);
- expect(s.always()).toEqual([]); // a full store loses one a month
- await s.put('d1-weekly', size);
- await s.call('/prune', 'POST', { hourly: 48, reserve: 40_000_000 });
- expect(left()).toBe(9);
- expect(s.always()).toHaveLength(1);
+ // Ten days apart: a full store with updates loses two in that time.
+ for (const [i, kind] of (['daily', 'd1-weekly', 'hourly'] as const).entries()) {
+  s.at(today + i * 10 * DAY);
+  await s.put(kind, i ? size : 1000);
+  await s.call('/prune', 'POST', { hourly: 48, reserve: 40_000_000 });
+  expect(left()).toBe(10 - i);
+  expect(s.always()).toHaveLength(i < 2 ? 0 : 1);
+ }
 });
 
 const copy = (id: string, kind: string, at: string, size = 1_000_000): Row => ({ id, kind, created_at: at, allocation: allocation(size) });
@@ -172,4 +181,10 @@ test('a week starts on Monday, as in the backup service', () => {
  const flood = Array.from({ length: 6 }, (_, n) => copy('late-' + n, 'd1-weekly', `2026-06-24T0${9 - n}:00:00.000Z`));
  const kept = [...flood, copy('monday', 'd1-weekly', '2026-06-22T00:00:01.000Z'), copy('sunday-late', 'd1-weekly', '2026-06-21T23:59:00.000Z'), copy('earlier-monday', 'd1-weekly', '2026-06-15T00:00:01.000Z')];
  expect(removals(kept, Date.parse('2026-06-25T00:00:00Z'), 48, true, 0).map(r => r.id)).toEqual(['late-4', 'late-5', 'sunday-late']);
+});
+test('recent hourly copies take the room of one large upload from older daily ones, not more', () => {
+ const now = Date.parse('2026-06-29T12:00:00Z');
+ const days = Array.from({ length: 30 }, (_, n) => copy('day-' + n, 'daily', new Date(now - n * DAY - 9 * HOUR).toISOString(), 5_000_000));
+ const large = Array.from({ length: 5 }, (_, n) => copy('large-' + n, 'hourly', new Date(now - (n + 1) * 60_000).toISOString(), 24_700_000));
+ expect(removals([...large, ...days], now, 48, true, allocation(5_000_000)).map(r => r.id).sort()).toEqual(['large-2', 'large-3', 'large-4']);
 });

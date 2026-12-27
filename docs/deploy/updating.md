@@ -218,8 +218,8 @@ before you go back that far, and do not run `scripts/setup apply` there.
 
 **Across a database change,** do not use the updater. Go back with a backup from before the update
 changed the database, which loses what was entered since. In a full store on `hourly` or `6h`, the updater's
-own copy lasts [about a day, or less for a large database](backups.md#retention-in-the-backup-worker). From
-`server/deploy`:
+own copy lasts [about a day, or less for a large database](backups.md#retention-in-the-backup-worker). One made in
+the first five minutes of an hour counts as a scheduled copy and can be gone after a few hours. From `server/deploy`:
 
 1. On the recovery workstation, restore
    [a snapshot from before the update changed the database](backups.md#find-a-snapshots-id), or the newest Drive

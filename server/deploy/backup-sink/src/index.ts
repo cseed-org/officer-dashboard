@@ -13,8 +13,8 @@ const REJECT_ALERT_INTERVAL = 5 * 60_000;
 const NORMAL_PRUNE_COUNT = 3;
 // Copies removed for space. A full store of steady size loses as many as it gains, seven daily and one
 // weekly copy a week, but unevenly when the sizes differ: at most 12 in seven days, in two simulated
-// years of many sizes. And one monthly copy a month.
-const NORMAL_WEEK = 12, NORMAL_MONTH = 1;
+// years of many sizes. And one monthly copy a month, or two when a copy made before an update needs room.
+const NORMAL_WEEK = 12, NORMAL_MONTH = 2;
 const BYTE_LIMIT = 450_000_000;
 // The reserve trigger stops at 100 rows; this leaves room for the next uploads.
 const MAX_COPIES = 95;
