@@ -1,6 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { devLoginSkipTour, overflow, question, settle, THEMES, useTheme } from './helpers';
+import { devLoginSkipTour, overflow, pastEdge, question, settle, THEMES, useTheme } from './helpers';
 
 /**
  * Invite a group on the Officers page, and where its link lands (/join). The test server has no Cloudflare
@@ -271,8 +270,7 @@ test('nothing is cut off or out of reach, in light and dark', async ({ page }) =
       await settle(page);
       await expect(page.locator(part)).toBeVisible();
       expect(await overflow(page), `${url} in ${theme}`).toEqual([]);
-      const { violations } = await new AxeBuilder({ page }).include(part).analyze();
-      expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`), `${url} in ${theme}`).toEqual([]);
+      expect(await pastEdge(page), `${url} in ${theme}`).toEqual([]);
     }
   }
 });
