@@ -19,6 +19,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/buildspace-launchpad/activity", (*Ctx).buildspaceActivityCreate, officer)
 	h("POST /api/buildspace-launchpad/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve, officer)
 	h("POST /api/ingest/buildspace-launchpad", (*Ctx).buildspaceIngest, serviceToken("ingest:buildspace").andMore())
+	h("GET /api/bot/launchpad-roles", (*Ctx).launchpadRoles, serviceToken("bot:launchpad-roles").andMore())
 	h("PUT /api/buildspace-launchpad/schedule", (*Ctx).buildspaceSchedulePut, holds(auth.OrganizationSettings))
 
 	// Launchpad cohorts, portal accounts, mentor roster (docs/launchpad-cohorts.md). Canonical prefix only.

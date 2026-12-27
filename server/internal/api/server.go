@@ -294,7 +294,7 @@ type Ctx struct {
 	R *http.Request
 	// User is the signed-in user (session cookie); nil for anonymous and service-token calls.
 	User *store.User
-	// Token is the authenticated service token, for /api/ingest and /api/agent.
+	// Token is the authenticated service token, for /api/ingest, /api/bot and /api/agent.
 	Token *store.ServiceToken
 	// SessionID is the sha256 of the session cookie, used by logout.
 	SessionID string

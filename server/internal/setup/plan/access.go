@@ -50,15 +50,16 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action { //nolint:gocognit // 
 			c.notef("named %q (matched by hostname and paths)", app.Name)
 		}
 	case "covers":
-		var extra []string
-		for _, dest := range app.Destinations {
-			if !slices.Contains(spec.Destinations, dest) {
-				extra = append(extra, dest)
-			}
+		extra := extraDestinations(d, spec, app)
+		if len(extra) == 0 {
+			break // only the Discord role bot's path besides the documented ones
 		}
 		c.driftf("%q already covers %s along with %s; docs ask for an application with exactly %s. Setup will not add another application on the same paths", app.Name, list(spec.Destinations), list(extra), list(spec.Destinations))
 	case "name":
 		c.driftf("matched by its name, it covers %s; docs ask for %s", list(app.Destinations), list(spec.Destinations))
+	}
+	if spec.Key == AppServices && HasRoleBotPath(d, app) {
+		c.notef("it also covers %s, for the optional Discord role bot; its policy may include that bot's own service token %q", roleBotDestination(d), RoleBotTokenName(d))
 	}
 	if app.MatchedBy != "name" {
 		prefixCheck(c, d, app.Name, spec.Name)
@@ -97,6 +98,13 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action { //nolint:gocognit // 
 		if p.Decision == spec.Policy.Decision && reflect.DeepEqual(includeKeys(p.Include), want.keys) {
 			matched = i
 			break
+		}
+	}
+	if matched < 0 {
+		if matched = withRoleBot(d, spec, app, want); matched >= 0 {
+			c.notef("policy %q also includes the Discord role bot's service token %q", app.Policies[matched].Name, RoleBotTokenName(d))
+		} else if app.RoleBotToken.Unknown != "" {
+			c.unknownf("the Discord role bot's service token could not be read: %s", app.RoleBotToken.Unknown)
 		}
 	}
 	if matched < 0 {

@@ -48,6 +48,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   buildspaceActivityCreate: { method: 'POST', path: '/api/buildspace-launchpad/activity' },
   buildspaceActivityResolve: { method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve' },
   buildspaceIngest: { method: 'POST', path: '/api/ingest/buildspace-launchpad' },
+  launchpadRoles: { method: 'GET', path: '/api/bot/launchpad-roles' },
   buildspaceSchedulePut: { method: 'PUT', path: '/api/buildspace-launchpad/schedule' },
   launchpadCohortCreate: { method: 'POST', path: '/api/buildspace-launchpad/cohorts' },
   launchpadCohortUpdate: { method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id' },
