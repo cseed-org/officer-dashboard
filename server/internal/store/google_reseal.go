@@ -10,7 +10,8 @@ import (
 // organization calendar account and the Drive account) through reseal and saves the ones
 // it changed. It runs inside the caller's write transaction, so either every token moves
 // to the new key or none does. It returns how many values changed, and how many accounts
-// hold a refresh token reseal could not open (ok false): those accounts must reconnect.
+// hold a refresh token reseal could not open (ok false): those accounts must reconnect. The
+// links of group invites are sealed with the same key and move along, uncounted.
 func (q *Queries) ResealGoogleTokens(ctx context.Context, reseal func(sealed string) (out string, changed, ok bool)) (changed, lost int, err error) {
 	tables := []struct{ table, key, refresh, access string }{
 		{"google_calendar_tokens", "user_id", "sealed_refresh_token", "sealed_access_token"},
@@ -54,7 +55,7 @@ func (q *Queries) ResealGoogleTokens(ctx context.Context, reseal func(sealed str
 			}
 		}
 	}
-	return changed, lost, nil
+	return changed, lost, q.ResealGroupLinks(ctx, reseal)
 }
 
 // sealedColumns are the columns holding sealed Google tokens.

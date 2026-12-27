@@ -276,8 +276,8 @@ minutes.
 **Is this an officer's address?** `POST /api/agent/dobby/officers/check` takes `emails`, 1 to 10 of them, and answers
 `{"active": [true, false]}` in the same order. Only the address an active officer signs in with is a yes. Their
 account, calendar or other email is a no, because officers set some of those themselves. Upper and lower case are
-the same; dots and `+` parts are not left out. It needs `dobby:read` and no `Idempotency-Key`, and it isn't in the
-audit log.
+the same; dots and `+` parts are not left out, and an address with letters outside ASCII is a no. It needs
+`dobby:read` and no `Idempotency-Key`, and it isn't in the audit log.
 
 **What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
 minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An

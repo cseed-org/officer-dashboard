@@ -11,8 +11,8 @@ import (
 // address on record (typed by themself) that an admin confirms or a verified sign-in proves. Kind "conflict": Email could not become their sign-in email, or they
 // signed in to Cloudflare with Email although their sign-in email is another address. Source
 // says where Email came from: "cloudflare_access" (they signed in to Cloudflare with it) or
-// "migration" (it is their school email). HeldByName (an account, or an open invite when
-// HeldBy is "invite") already has it; HeldBy is empty when they signed in with an address
+// "migration" (it is their school email). HeldByName (an account, an open invite when
+// HeldBy is "invite", or someone in a group invite when it is "group") already has it; HeldBy is empty when they signed in with an address
 // that is neither their school nor their personal email.
 type SignInAttentionDTO struct {
 	UserID     string  `json:"userId"`

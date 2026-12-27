@@ -27,7 +27,7 @@ export function signInIssueText(issue: SignInIssue, where: string): { problem: s
   if (issue.kind === 'removed') return { problem: 'Someone removed this person’s sign-in email in Cloudflare by hand, so they get no sign-in code.', fix: `Restore access ${where}.` };
   if (issue.kind === 'unconfirmed')
     return { problem: `Typed ${issue.email} themself and has no sign-in email yet. It’s confirmed when they sign in with it.`, fix: `Or confirm it ${where}.` };
-  const holder = issue.heldBy && `already the sign-in email ${issue.heldBy === 'invite' ? 'on the open invite for' : 'of'} ${issue.heldByName}`;
+  const holder = issue.heldBy && `already the sign-in email ${issue.heldBy === 'invite' ? 'on the open invite for' : issue.heldBy === 'group' ? 'in a group invite, for' : 'of'} ${issue.heldByName}`;
   const problem = issue.source === 'migration'
     ? `Their school email, ${issue.email}, is ${holder || 'not their sign-in email'}.`
     : `Signed in to Cloudflare as ${issue.email}, ${holder || 'which is not their sign-in email'}.`;

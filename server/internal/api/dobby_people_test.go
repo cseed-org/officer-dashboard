@@ -29,6 +29,19 @@ func TestDobbyChecksSignInAddresses(t *testing.T) {
 	e.exec(`UPDATE users SET school_email = 'riley@example.org', access_email = 'riley@example.org', active = 0 WHERE id = 'user-riley'`)
 	check := func(body any) reply { return e.post(dobbyBase+"/officers/check", body, dobby(token, discordPriya, "")) }
 
+	// Someone who waits in a group invite is no officer yet.
+	e.exec(`INSERT INTO invite_groups(id, created_by, token_hash, sealed_token, expires_at, created_at) VALUES('group-1', 'user-priya', 'hash', 'sealed', ?, ?)`, e.clock.UnixMilli()+864e5, e.clock.UnixMilli())
+	e.exec(`INSERT INTO invite_group_people(id, group_id, name, email, created_at) VALUES('person-1', 'group-1', 'Alex Example', 'waiting@example.org', ?)`, e.clock.UnixMilli())
+	e.exec(`UPDATE users SET school_email = 'kim@example.org', access_email = 'kim@example.org' WHERE id = 'user-ava'`)
+	if n := e.count(`SELECT count(*) FROM users WHERE id = 'user-ava' AND active = 1`); n != 1 {
+		t.Fatal("no active officer for the look-alike address")
+	}
+	lookAlikes := e.mustOK(check(map[string]any{"emails": []string{"kim@example.org", "\u212aim@example.org", "waiting@example.org"}}))
+	if got := strings.TrimSpace(string(lookAlikes.Raw)); got != `{"active":[true,false,false]}` {
+		t.Errorf("a look-alike and someone invited: %s", got)
+	}
+	e.clock = e.clock.Add(time.Minute)
+
 	const kept = `SELECT (SELECT count(*) FROM audit_log) + (SELECT count(*) FROM dobby_requests)`
 	before := e.count(kept)
 	r := e.mustOK(check(map[string]any{"emails": []string{

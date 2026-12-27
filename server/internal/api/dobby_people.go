@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"officerdashboard/internal/store"
@@ -35,7 +36,10 @@ func (c *Ctx) dobbyOfficersCheck() error {
 	if len(emails) == 0 || len(emails) > dobbyCheckMax {
 		return badRequest("Send 1 to 10 emails")
 	}
+	lookAlike := make([]bool, len(emails))
 	for i, e := range emails {
+		// Lowering turns a few other letters into ASCII ones, so into somebody else's address.
+		lookAlike[i] = strings.ContainsFunc(e, func(r rune) bool { return r > unicode.MaxASCII })
 		emails[i] = strings.ToLower(strings.TrimSpace(e)) // as access_email is stored
 		if n := utf8.RuneCountInString(emails[i]); n == 0 || n > 254 {
 			return badRequest("An email has 1 to 254 characters")
@@ -46,6 +50,9 @@ func (c *Ctx) dobbyOfficersCheck() error {
 	}
 	active := make([]bool, len(emails))
 	for i, e := range emails {
+		if lookAlike[i] {
+			continue
+		}
 		u, err := c.S.db.Read().UserByAccessEmail(c.Context(), e)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
