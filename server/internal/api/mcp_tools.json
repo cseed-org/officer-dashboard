@@ -1312,7 +1312,7 @@
               "key": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 128,
                 "description": "Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused."
               },
               "body": {
@@ -4524,7 +4524,7 @@
               "key": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 128,
                 "description": "Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused."
               },
               "body": {

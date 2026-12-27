@@ -48,6 +48,24 @@ func TestNotesAreForOfficersOnly(t *testing.T) {
 	}
 }
 
+// Dobby tells full notes, which an officer has to shorten, from any other 409 by the code.
+func TestFullNotesHaveTheirOwnCode(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	full := strings.Repeat("x", store.MaxNotes)
+	e.mustOK(e.do("PUT", hackNotes, map[string]any{"body": full, "base": ""}, e.officer()))
+	key := strings.Repeat("k", 128) // as long as an Idempotency-Key
+	r := e.do("POST", hackNotes+"/entries", map[string]any{"key": key, "body": "One more"}, e.officer())
+	if r.Status != 409 || r.str("error", "code") != "notes_full" {
+		t.Fatalf("full: %d %s", r.Status, r.Raw)
+	}
+	e.mustOK(e.do("PUT", hackNotes, map[string]any{"body": "Short", "base": full}, e.officer()))
+	if r = e.do("POST", hackNotes+"/entries", map[string]any{"key": key, "body": "One more"}, e.officer()); r.Status != 200 {
+		t.Fatalf("with room again: %d %s", r.Status, r.Raw)
+	}
+	expectStatus(t, "a longer key", e.do("POST", hackNotes+"/entries", map[string]any{"key": key + "k", "body": "One more"}, e.officer()), 400)
+}
+
 func TestArchivedProjectNotesAreReadOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

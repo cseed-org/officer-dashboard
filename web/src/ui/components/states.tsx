@@ -107,6 +107,18 @@ export function Async<T>({
   </div>;
 }
 
+/** Over what a page still shows after it could not be loaded again. */
+export function NotReloaded({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div class="notice notice--negative" role="alert">
+      This may be out of date. {errorMessage(error)}{' '}
+      <button type="button" class="linkish" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function Notice({ tone = 'info', children }: { tone?: 'info' | 'positive' | 'negative' | 'attention'; children: ComponentChildren }) {
   return (
     <p class={`notice notice--${tone}`} role={tone === 'negative' ? 'alert' : 'status'}>

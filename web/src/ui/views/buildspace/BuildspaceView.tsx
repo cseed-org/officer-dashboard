@@ -8,6 +8,7 @@ import { setParams, useSearch } from "../../../lib/nav";
 import { Async, Empty, Notice } from "../../components/states";
 import { PageActions, Tabs } from "../../components/kit";
 import { ScheduleMenu } from "./Schedule";
+import { useHeldRegister } from "./held";
 import { pushEntry } from "./history";
 import { CohortBar } from "./Cohorts";
 import { CohortSummary } from "./Summary";
@@ -52,7 +53,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
     cohort: params.get("cohort") || undefined,
     archived: params.get("archived") === "1" ? ("1" as const) : undefined,
   };
-  const state = useApi("buildspaceList", { query });
+  const { state, held } = useHeldRegister(useApi("buildspaceList", { query }), params.get("project"));
   // Kept here because "Show archived" reloads the list, and the toolbar with it.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -141,6 +142,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
               filtersFold={{ open: filtersOpen, set: setFiltersOpen }}
               key={b.cohortId}
               b={b}
+              held={held}
               reload={state.reload}
               loadOlder={loadOlder}
               setNotice={setNotice}

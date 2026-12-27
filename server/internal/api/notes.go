@@ -128,7 +128,7 @@ func (c *Ctx) readNoteEntry() (store.NoteEntry, error) {
 	zone := c.S.clubZone(c.Context())
 	e := store.NoteEntry{Date: c.S.now().In(zone)}
 	err := c.jsonBody(func(r *validate.Reader) {
-		e.Key = r.Str("key", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
+		e.Key = r.Str("key", validate.S{Req: true, Trim: true, Min: 1, Max: 128}).V
 		e.Body = r.Str("body", validate.S{Req: true, Trim: true, Min: 1, Max: store.MaxNoteEntry}).V
 		e.SourceURL = r.Str("sourceUrl", validate.S{Null: true, Format: "url", Max: 2000}).V
 		if d := r.Str("date", validate.S{Format: "date"}); d.V != "" {
@@ -182,7 +182,7 @@ func notesError(err error) error {
 	case errors.Is(err, store.ErrNotesChanged):
 		return conflict("Someone else changed these notes since you opened them")
 	case errors.Is(err, store.ErrNotesFull):
-		return conflict("These notes are full (20,000 characters). Shorten them first.")
+		return fail(409, "notes_full", "These notes are full (60,000 characters). Shorten them first.")
 	case errors.Is(err, store.ErrNoteKeyUsed):
 		return conflict("This key was already used for a different entry")
 	case errors.Is(err, store.ErrNoteTooLong):

@@ -17,7 +17,7 @@ import (
 // saved, and any other difference refuses the save.
 
 const (
-	MaxNotes     = 20000 // characters; also the longest live draft (live.MaxText)
+	MaxNotes     = 60000 // characters; also the longest live draft (live.MaxText)
 	MaxNoteEntry = 1500  // characters in an entry's own text
 )
 

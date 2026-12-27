@@ -2,6 +2,7 @@ import { LoadHistory } from "../../components/LoadHistory";
 import { DueDate } from "../../components/DueDate";
 import type { PurchaseStatus } from "../../../lib/domain";
 import { useLayoutEffect, useState } from "preact/hooks";
+import { hasUnsavedEdits } from "../../../lib/unsaved";
 import type {
   BuildspaceActivity,
   BuildspaceData,
@@ -72,6 +73,9 @@ export function BuildspaceDetail({
   const { form, busy: sending, send } = useSending(undefined, true);
   // Leaving the form drops what was typed, which a refused entry still needs.
   const { leave } = useDrawerForm(false, sending);
+  // Leave notes being typed for a question of its own: cancelling that must not bring back a draft already given up.
+  const [draft, setDraft] = useState(0);
+  const drop = (run: () => void) => leave(() => (hasUnsavedEdits() && setDraft((n) => n + 1), run()));
   useLayoutEffect(() => {
     onSending?.(sending);
     return () => onSending?.(false);
@@ -82,9 +86,7 @@ export function BuildspaceDetail({
   const activities = projectActivities(project.id, b, person?.id);
   const mentors = projectMentors(project, b),
     people = projectPeople(project, b);
-  const timeline = activities.filter((a) =>
-    ["weekly", "mentor"].includes(a.kind),
-  );
+  const timeline = activities.filter((a) => ["weekly", "mentor"].includes(a.kind));
   const items =
     tab === "timeline"
       ? timeline
@@ -119,7 +121,7 @@ export function BuildspaceDetail({
   return (
     <div class="bs-detail">
       <DrawerTools>
-        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: sending || !!l.disabled, onSelect: l.run }))} />
+        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: sending || !!l.disabled, onSelect: () => drop(l.run) }))} />
       </DrawerTools>
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {!section && <div class="bs-detail-meta">
@@ -141,7 +143,7 @@ export function BuildspaceDetail({
             </button>
           )}
           {lifecycle.filter((l) => !l.danger).map((l) => (
-            <button key={l.data} type="button" class="btn btn--small" data-lifecycle={l.data} onClick={l.run}>
+            <button key={l.data} type="button" class="btn btn--small" data-lifecycle={l.data} onClick={() => drop(l.run)}>
               {l.label}
             </button>
           ))}
@@ -174,7 +176,7 @@ export function BuildspaceDetail({
         {tab === "overview" ? (
           <>
             <ProjectAbout project={project} />
-            {!person && <ProjectNotes id={project.id} locked={locked} />}
+            {!person && <ProjectNotes key={draft} id={project.id} locked={locked} />}
             <section>
               <h3>
                 {person ? "Partners" : "Builders"}{" "}
@@ -308,14 +310,7 @@ export function BuildspaceDetail({
               </Field>
             )}
             <Field id="entry-date" label="Date">
-              <input
-                id="entry-date"
-                class="input"
-                type="date"
-                name="date"
-                required
-                defaultValue={b.today}
-              />
+              <input id="entry-date" class="input" type="date" name="date" required defaultValue={b.today} />
             </Field>
             <Field id="entry-body" label={kind === "absence" ? "Reason / context" : "Update / notes"}>
               <RichText id="entry-body" name="body" required maxLength={10000} size="short" presence={bodyLive} />

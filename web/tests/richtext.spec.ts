@@ -4,6 +4,7 @@ import type { VNode } from 'preact';
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
 import { preview } from '../src/ui/notes/preview';
+import { aboveKnown } from '../src/ui/richtext/above';
 import { lengthCap } from '../src/ui/richtext/editor';
 import { addLine, deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
@@ -761,4 +762,16 @@ test.describe('What shows of long notes', () => {
     ['one very long line, whole', 'a'.repeat(900), 'a'.repeat(900)],
     ['a long code block, uncut', `\`\`\`\n${'line\n'.repeat(200)}\`\`\``, `\`\`\`\n${'line\n'.repeat(200)}\`\`\``],
   ] as const) test(name, () => expect(preview(md)).toBe(want));
+});
+
+test('notes: what a save put above text this editor knows', () => {
+  expect(aboveKnown('E\n\nOld', ['Old'])).toBe('E');
+  expect(aboveKnown('Theirs', ['Old'])).toBeNull();
+  expect(aboveKnown('E', [''])).toBe('E');
+  // A save that got through without an answer, alone or under a later entry.
+  expect(aboveKnown('Room is booked', ['', 'Room is booked'])).toBe('');
+  expect(aboveKnown('E\n\nRoom is booked', ['', 'Room is booked'])).toBe('E');
+  expect(aboveKnown('Room is booked\n\nOld', ['Old', 'Room is booked\n\nOld'])).toBe('');
+  // One that took the top off and never arrived: what it removed is not someone's new entry.
+  expect(aboveKnown('E\n\nA\n\nB', ['A\n\nB', 'B'])).toBe('E');
 });

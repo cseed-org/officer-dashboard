@@ -383,7 +383,11 @@ async function checkNotes(read, save, add, id) {
   const kept = await call(save, { ...at, body: { body: 'Parking is free.', base: 'Ask about parking.' } });
   must(kept.json.notes.body.startsWith('### Discussed Oct 26') && kept.json.notes.body.endsWith('Parking is free.'), `${save}: an entry added meanwhile stays`);
   await call(save, { ...at, body: { body: 'Mine', base: 'Ask about parking.' }, expect: 409 });
-  await call(save, { ...at, body: { body: 'x'.repeat(20_001), base: '' }, expect: 400 });
+  await call(save, { ...at, body: { body: 'x'.repeat(60_001), base: '' }, expect: 400 });
+  await call(add, { ...at, body: { ...entry, key: 'k'.repeat(129) }, expect: 400 });
+  await call(save, { ...at, body: { body: 'x'.repeat(60_000), base: kept.json.notes.body } });
+  const full = await call(add, { ...at, body: { key: 'k'.repeat(128), body: 'One more' }, expect: 409 });
+  must(full.json.error.code === 'notes_full', `${add}: full notes have their own code`);
   await call(save, { params: { id }, body: { body: '', base: '' }, expect: 401 });
 }
 await checkNotes('eventNotes', 'eventNotesSave', 'eventNoteAdd', eventId);

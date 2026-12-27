@@ -543,14 +543,14 @@ Every officer can create, edit and delete events and set the cover.
 
 ## Notes
 
-Each event and each Buildspace project has notes: one Markdown text, up to 20,000 characters, with the latest entry
+Each event and each Buildspace project has notes: one Markdown text, up to 60,000 characters, with the latest entry
 first. `GET` and `PUT` are at `/api/events/:id/notes` and `/api/buildspace-launchpad/projects/:id/notes`, and `POST …/entries`
 adds to them. Whoever may read or edit the record may read or edit its notes: every officer. An archived project's
 notes can only be read (409).
 
 - **Not in other answers.** Notes are kept apart from the event and the project, so lists, details, the builders' and
   mentors' portal and the readable Drive export don't carry them.
-- **Adding an entry.** `POST …/entries` with `key`, `body` (Markdown, 1 to 1,500 characters), and optionally `date`
+- **Adding an entry.** `POST …/entries` with `key` (1 to 128 characters), `body` (Markdown, 1 to 1,500 characters), and optionally `date`
   (today in the club time zone by default) and `sourceUrl` (http or https) puts `### Discussed Dec 26`, the body and a
   **Source** link on top. The heading names the year when it isn't the current one. Nothing below is touched, and open
   tabs hear of it.
@@ -559,7 +559,8 @@ notes can only be read (409).
   midnight is still the same entry.
 - **Saving.** `PUT` takes `body` and `base`, the exact text the change started from. Entries added since then stay on
   top of `body`. Any other change since then is a 409, and nothing is stored: read the notes again and send them as `base`.
-- **Full.** An entry or a save that would pass 20,000 characters is a 409, and its key stays unused.
+- **Full.** An entry or a save that would pass 60,000 characters is a 409 with the code `notes_full`, and its key stays
+  unused. The page tells officers when less than 2,000 characters are left.
 - **Audit.** `event.notes_saved`, `event.note_added` and `buildspace_launchpad.project.` with the same endings hold
   sizes, the date and the key, never the text.
 

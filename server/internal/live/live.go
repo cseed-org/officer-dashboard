@@ -37,7 +37,7 @@ var (
 	MaxConns              = 400   // streams open at once
 	MaxConnsPerUser       = 12    // a person's tabs
 	MaxRecords            = 64    // records one tab follows
-	MaxText               = 20000 // characters in one draft
+	MaxText               = 60000 // characters in one draft: the longest field, notes (store.MaxNotes)
 	MaxBody         int64 = 256 << 10
 	MaxUserBytes          = 1 << 20  // draft text held for one person
 	MaxHubBytes           = 32 << 20 // and for everyone

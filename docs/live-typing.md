@@ -47,8 +47,8 @@ posting too fast 429.
   or **Take theirs**.
 - **Notes** take entries on top at any time ([API](api.md#notes)). The server announces one as a save. An editor with
   `mergeTop` puts what was added above the text it started from above the unsaved text too, without a question, and the
-  cursor stays. `presence.refresh()` reads the record after a failed save, so that the editor asks
-  when it holds other text.
+  cursor stays. `sent` holds what the form sent without hearing an answer: found stored, it counts as the text started
+  from. `presence.refresh()` reads the record after a failed save, so that the editor asks when it holds other text.
 - Fields that only add an entry, such as comments and check-ins, use `usePresence(record, field, { overwrites: false })`.
   They never send `saved` and never ask.
 
@@ -56,7 +56,7 @@ posting too fast 429.
 the record for each field it is typing in or heard a peer in. A save in another field while the stream was down can be
 missed until the record is reopened.
 
-**Limits.** Nothing is stored. 400 streams, 12 per person, 64 records per tab, 20,000 characters per draft, 40 posts per
+**Limits.** Nothing is stored. 400 streams, 12 per person, 64 records per tab, 60,000 characters per draft, 40 posts per
 5 seconds per tab, and 1 MB of drafts per person and 32 MB in all. A tab 64 events behind is dropped. The limits are in
 `server/internal/live/live.go`.
 

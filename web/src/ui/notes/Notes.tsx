@@ -7,7 +7,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { NOTES_MAX } from '../../core/constants';
 import type { RecordNotes } from '../../lib/contracts';
-import { api } from '../../lib/api/client';
+import { api, ApiCallError } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { usePeers, type Presence } from '../../lib/live';
 import { useDrawerForm } from '../components/Drawer';
@@ -17,6 +17,9 @@ import { RichText } from '../richtext/RichText';
 import { RichTextView } from '../richtext/RichTextView';
 import { preview } from './preview';
 import './notes.css';
+
+/** With less room than this, officers are told: soon an entry (NOTE_ENTRY_MAX, its heading and link) won't fit. */
+const LOW = 2000;
 
 const ENDPOINTS = {
   event: { read: 'eventNotes', save: 'eventNotesSave' },
@@ -42,11 +45,11 @@ export function Notes({ of, id, presence, locked = false, heading: H = 'h2' }: N
   const headingId = useId();
   usePeers(presence); // draws again when a colleague saves
   const heard = presence?.lastSaved();
-  const { set } = notes;
-  // What live typing read is newer than what this page loaded.
+  const { set, status } = notes;
+  // What live typing read is newer than what this page loaded. Not before that is here: set() would drop its answer.
   useEffect(() => {
-    if (heard) set((d) => ({ notes: { ...d.notes, body: heard.text } }));
-  }, [heard, set]);
+    if (heard && status === 'ready') set((d) => ({ notes: { ...d.notes, body: heard.text } }));
+  }, [heard, set, status]);
   useLayoutEffect(() => {
     if (editing || !back.current) return;
     back.current = false;
@@ -60,6 +63,7 @@ export function Notes({ of, id, presence, locked = false, heading: H = 'h2' }: N
   };
   const body = notes.data?.notes.body ?? '';
   const long = preview(body) !== body.trim();
+  const left = Math.max(0, NOTES_MAX - body.length);
 
   return (
     <section class="section notes" aria-labelledby={headingId} data-notes={of}>
@@ -83,6 +87,11 @@ export function Notes({ of, id, presence, locked = false, heading: H = 'h2' }: N
                   {all ? 'Show less' : 'Show all notes'}
                 </button>
               )}
+              {!locked && left < LOW && (
+                <p class="field-hint" data-notes-left>
+                  {left ? `Only ${left.toLocaleString()} characters are left in these notes.` : 'These notes are full.'} Shorten them so that new entries fit.
+                </p>
+              )}
               {message && <p class="small muted" role="status">{message}</p>}
             </>
           )
@@ -96,6 +105,8 @@ function NotesForm({ of, id, stored, presence, onDone }: { of: NotesProps['of'];
   const [draft, setDraft] = useState(stored);
   // The stored text the draft goes with: a save tells the server, which refuses one that would lose anything else.
   const [base, setBase] = useState(stored);
+  // Sent without an answer: the record may hold any of these.
+  const [sent, setSent] = useState<string[]>([]);
   const [error, setError] = useState('');
   const field = useId();
   const { form, busy, send } = useSending(undefined, true);
@@ -103,11 +114,14 @@ function NotesForm({ of, id, stored, presence, onDone }: { of: NotesProps['of'];
   const save = async () => {
     setError('');
     if (draft === base) return onDone(undefined, true); // nothing to send, or an earlier try got through
+    const text = draft.trim(); // as the server stores it
+    setSent((s) => [...s, text]);
     try {
       const saved = (await api(ENDPOINTS[of].save, { params: { id }, body: { body: draft, base } })).notes;
       presence?.saved(saved.body);
       onDone(saved);
     } catch (err) {
+      if (err instanceof ApiCallError && err.status >= 400 && err.status < 500) setSent((s) => s.filter((t) => t !== text)); // refused
       // Someone may have saved, or this save got through and its answer did not: the editor takes what is stored, or asks.
       presence?.refresh();
       setError(errorMessage(err));
@@ -126,7 +140,7 @@ function NotesForm({ of, id, stored, presence, onDone }: { of: NotesProps['of'];
       <label class="visually-hidden" for={field}>
         Notes
       </label>
-      <RichText id={field} value={draft} onChange={setDraft} onAdopt={setBase} presence={presence} maxLength={NOTES_MAX} mergeTop />
+      <RichText id={field} value={draft} onChange={setDraft} onAdopt={setBase} presence={presence} maxLength={NOTES_MAX} mergeTop sent={sent} />
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="action-row">
         <button type="submit" class="btn btn--primary btn--small">

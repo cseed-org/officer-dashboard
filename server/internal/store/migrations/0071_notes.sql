@@ -4,7 +4,7 @@
 CREATE TABLE record_notes (
  event_id TEXT UNIQUE REFERENCES events(id) ON DELETE CASCADE,
  project_id TEXT UNIQUE REFERENCES buildspace_launchpad_projects(id) ON DELETE CASCADE,
- body TEXT NOT NULL CHECK(length(body) <= 20000),
+ body TEXT NOT NULL CHECK(length(body) <= 60000),
  updated_at INTEGER NOT NULL,
  CHECK((event_id IS NULL) <> (project_id IS NULL))
 );
@@ -16,7 +16,7 @@ CREATE TABLE record_notes (
 CREATE TABLE record_note_entries (
  event_id TEXT REFERENCES events(id) ON DELETE CASCADE,
  project_id TEXT REFERENCES buildspace_launchpad_projects(id) ON DELETE CASCADE,
- key TEXT NOT NULL CHECK(length(key) BETWEEN 1 AND 100),
+ key TEXT NOT NULL CHECK(length(key) BETWEEN 1 AND 128),
  request_sha TEXT NOT NULL,
  entry_sha TEXT NOT NULL,
  entry_bytes INTEGER NOT NULL CHECK(entry_bytes > 0),

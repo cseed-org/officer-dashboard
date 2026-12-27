@@ -9,6 +9,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { usePeers, type Presence } from '../../lib/live';
 import type { LineTarget, RichEditor } from './editor';
+import { aboveKnown } from './above';
 import { LineMenu } from './LineMenu';
 import { placeMenu, type Menu } from './menuPlace';
 import { PeerBar } from './Presence';
@@ -21,9 +22,6 @@ const loadEditor = () =>
     loading = null;
     throw e;
   }));
-
-/** What `text` has above `below`, when that is all it has more. */
-const addedAbove = (text: string, below: string) => (!below ? text : text.endsWith(`\n\n${below}`) ? text.slice(0, -below.length - 2) : null);
 
 const PLACEHOLDER = 'Write something, or type / for commands';
 
@@ -61,6 +59,8 @@ interface RichTextProps {
    * started from goes above the unsaved changes here too, without a question.
    */
   mergeTop?: boolean;
+  /** With mergeTop: texts this form sent without hearing whether they were stored. */
+  sent?: string[];
   /** What the record holds, when `value` can be unsaved text from before this editor opened. */
   base?: string;
 }
@@ -255,14 +255,13 @@ export function RichText(props: RichTextProps) {
     props.onAdopt?.(saved.text);
     if (saved.text === latest.current) baseline.current = saved.text;
     if (saved.text === baseline.current && (!asked || saved.text === latest.current)) return;
-    // Above what this editor started from, or above its own text when a save got through and its answer did not.
-    const below = [asked?.text ?? baseline.current, latest.current, ''].find((t, i) => (t || i === 2) && addedAbove(saved.text, t) !== null)!;
-    const top = props.mergeTop && latest.current !== baseline.current && (below || !baseline.current) ? addedAbove(saved.text, below) : null;
-    if (top) {
-      prepend(top);
+    // Above what this editor started from, or what it sent when that got through and the answer did not.
+    const top = props.mergeTop && latest.current !== baseline.current ? aboveKnown(saved.text, asked ? [asked.text] : [baseline.current, ...(props.sent ?? [])]) : null;
+    if (top !== null) {
+      if (top) prepend(top);
       if (asked) return setConflictBoth({ name: asked.name, text: saved.text }); // still unanswered
       baseline.current = saved.text;
-      return setAdopted(saved.user.name);
+      return setAdopted(top ? saved.user.name : null);
     }
     if (latest.current === baseline.current) {
       // Nothing changed here: take their version, so saving this form keeps it.

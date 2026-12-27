@@ -121,6 +121,8 @@ export const ApiError = z.object({
       'team_in_use',
       /** 409: the only team besides Design cannot be removed. */
       'last_team',
+      /** 409: an entry or a save would take a record's notes past NOTES_MAX. */
+      'notes_full',
     ]),
     message: z.string(),
     /** Field errors (from zod `flatten()`), or per-row import errors. */
@@ -487,7 +489,7 @@ export const NotesSaveRequest = z.object({
 });
 /** Adds one dated entry on top, atomically. */
 export const NoteEntryRequest = z.object({
-  key: z.string().trim().min(1).max(100).describe('Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused.'),
+  key: z.string().trim().min(1).max(128).describe('Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused.'),
   body: z.string().trim().min(1).max(NOTE_ENTRY_MAX).describe('Short Markdown. The heading "Discussed <date>" is added.'),
   date: IsoDate.optional().describe('The day it was discussed. Defaults to today in the club time zone.'),
   sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).nullable().optional(),
