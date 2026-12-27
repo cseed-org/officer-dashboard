@@ -17,7 +17,7 @@ test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: base });
   await api.post('/auth/dev', { form: { as: 'coordinator', key: process.env.E2E_DEV_AUTH_KEY ?? 'local-docker-development-only' }, maxRedirects: 0 });
   data = {};
-  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/subteams', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
+  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/subteams', '/api/officers', '/api/invites', '/api/invite-groups', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
     const r = await api.get(path); expect(r.ok(), path).toBeTruthy(); data[path.split('?')[0]!] = await r.json();
   }
   me = { ...data['/api/me'].user, permissions: data['/api/me'].permissions }; lookups = data['/api/lookups']; b = data['/api/buildspace-launchpad'];

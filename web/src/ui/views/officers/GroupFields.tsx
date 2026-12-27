@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { normalizeAccessEmail } from '../../../lib/accessEmail';
 import { isEmail } from '../../../lib/profileRules';
 import { effectiveTimezone, zoneName } from '../../../lib/timezone';
@@ -47,10 +47,11 @@ export function rowErrors(server: Errors, keys: number[]): Errors {
 }
 
 /** Names and emails, one person per row. Enter goes to the next field, and from the last one to a new row. */
-export function PersonRows({ rows, setRows, errors, max }: { rows: PersonRow[]; setRows: (rows: PersonRow[]) => void; errors: Errors; max: number }) {
+export function PersonRows({ rows, setRows, errors, max }: { rows: PersonRow[]; setRows: (next: PersonRow[] | ((rows: PersonRow[]) => PersonRow[])) => void; errors: Errors; max: number }) {
   const focus = useRef<string | null>(null);
   const add = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  // With the new row, not a paint later: the effect of the last key typed would look for it too soon.
+  useLayoutEffect(() => {
     if (!focus.current) return;
     (document.getElementById(focus.current) ?? add.current)?.focus();
     focus.current = null;
@@ -59,7 +60,7 @@ export function PersonRows({ rows, setRows, errors, max }: { rows: PersonRow[]; 
   const append = () => {
     const row = newRow();
     focus.current = field(row, 'name');
-    setRows([...rows, row]);
+    setRows((all) => [...all, row]);
   };
   const remove = (i: number) => {
     const left = rows.filter((_, n) => n !== i);
@@ -92,7 +93,10 @@ export function PersonRows({ rows, setRows, errors, max }: { rows: PersonRow[]; 
           enterkeyhint="next"
           value={r[what]}
           onKeyDown={(e) => enter(e, i, what)}
-          onInput={(e) => setRows(rows.map((x) => (x.key === r.key ? { ...x, [what]: e.currentTarget.value } : x)))}
+          onInput={(e) => {
+            const value = e.currentTarget.value;
+            setRows((all) => all.map((x) => (x.key === r.key ? { ...x, [what]: value } : x)));
+          }}
         />
         {error && <p class="field-error" id={`${id}-error`}>{error}</p>}
       </div>
