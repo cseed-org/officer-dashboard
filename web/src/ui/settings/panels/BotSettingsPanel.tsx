@@ -1,7 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { changes, ID_FIELDS, LABELS, LIST_FIELDS, readForm, toForm, warnings, type BotErrors, type BotForm, type IdField, type ListChoice, type ListField } from '../../../lib/botSettings';
+import { changes, GIVEN_OUT, ID_FIELDS, LABELS, LIST_FIELDS, readForm, toForm, warnings, type BotErrors, type BotForm, type IdField, type ListChoice, type ListField } from '../../../lib/botSettings';
 import type { BotSettings, DiscordBotSettings } from '../../../lib/contracts';
 import { fmtDateTime } from '../../../lib/format';
 import { useAsk } from '../../components/ask';
@@ -13,9 +13,9 @@ import { PanelHeading } from '../parts';
 const FROM_SETUP = 'Uses the value from setup';
 const ROLE_HINT = 'Server Settings → Roles, right-click the role, Copy Role ID.';
 const HINTS: Record<IdField | ListField, string> = {
-  memberRoleId: ROLE_HINT,
-  builderRoleId: ROLE_HINT,
-  mentorRoleId: ROLE_HINT,
+  memberRoleId: `${ROLE_HINT} ${GIVEN_OUT.memberRoleId}`,
+  builderRoleId: `${ROLE_HINT} ${GIVEN_OUT.builderRoleId}`,
+  mentorRoleId: `${ROLE_HINT} ${GIVEN_OUT.mentorRoleId}`,
   officerRoleId: ROLE_HINT,
   officerChannelId: 'Right-click the channel, Copy Channel ID. It must be private.',
   officerChannelViewerIds: 'IDs of roles or people besides the officer role, one per line. The bot uses the channel only if nobody else can see it.',
@@ -52,6 +52,13 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
   const [errors, setErrors] = useState<BotErrors>({});
   const [failure, setFailure] = useState<{ text: string; outdated: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const failed = useRef<HTMLDivElement>(null);
+  // The message is at the end of a long form, away from the field that was changed.
+  useEffect(() => {
+    if (!failure) return;
+    failed.current?.scrollIntoView({ block: 'center' });
+    failed.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [failure]);
   const ask = useAsk();
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(saved.settings));
   const { props } = useSettingsForm(dirty, busy);
@@ -147,10 +154,14 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
           <option value="off">Off</option>
         </select>
       </Field>
-      {failure && <Notice tone="negative">{failure.text}</Notice>}
-      {failure?.outdated && (
-        <div class="row-actions">
-          <button type="button" class="btn" onClick={onReload}>Drop my changes and load the new settings</button>
+      {failure && (
+        <div class="stack" ref={failed}>
+          <Notice tone="negative">{failure.text}</Notice>
+          {failure.outdated && (
+            <div class="row-actions">
+              <button type="button" class="btn" onClick={onReload}>Drop my changes and load the new settings</button>
+            </div>
+          )}
         </div>
       )}
       {saved.updatedAt && <p class="snote">Last saved {fmtDateTime(saved.updatedAt)}{saved.updatedBy && ` by ${saved.updatedBy}`}.</p>}

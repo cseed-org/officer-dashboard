@@ -18,7 +18,7 @@ test('the form keeps apart “from setup”, “none” and a list, and finds wh
   }
   const form = (over: object) => readForm({ ...toForm({}), ...over }).errors;
   expect(form({ memberRoleId: '18446744073709551615' })).toEqual({});
-  for (const bad of ['123', '18446744073709551616', 'general', '1'.repeat(21)]) expect(Object.keys(form({ memberRoleId: bad })), bad).toEqual(['memberRoleId']);
+  for (const bad of ['123', '0'.repeat(17), '18446744073709551616', 'general', '1'.repeat(21)]) expect(Object.keys(form({ memberRoleId: bad })), bad).toEqual(['memberRoleId']);
   expect(Object.keys(form({ memberRoleId: id(1), officerRoleId: id(1) }))).toEqual(['officerRoleId']);
   expect(form({ officerRoleId: id(1), officerChannelId: id(1) })).toEqual({});
   const list = (text: string) => form({ mentionChannelIds: { choice: 'list', text } }).mentionChannelIds;
@@ -35,6 +35,11 @@ test('the form keeps apart “from setup”, “none” and a list, and finds wh
   expect(warnings({ practiceMode: true }, {})).toHaveLength(1);
   expect(warnings({ practiceMode: false }, { practiceMode: true })).toEqual([]);
   expect(warnings({}, { mentionChannelIds: [id(1)] })[0]).toContain('publicly');
+  for (const [role, who] of [['memberRoleId', 'everyone who verifies'], ['builderRoleId', 'every builder in Launchpad'], ['mentorRoleId', 'every mentor in Launchpad']] as const) {
+    expect(warnings({ [role]: id(1) }, { [role]: id(2) }).join(), role).toContain(`gives this role to ${who}. They get into every channel that is open to it.`);
+    expect(warnings({ [role]: id(1) }, { [role]: id(1) }), role).toEqual([]);
+  }
+  expect(warnings({}, { officerRoleId: id(1), officerChannelId: id(2) })).toEqual([]);
 });
 
 async function open(page: Page, saved: object, put?: (body: { revision: number; settings: object }) => { status?: number; json: object }) {
@@ -71,17 +76,19 @@ test('a save asks with the old and new values, and sends only what is set', asyn
   await expect(panel.getByText('Each role needs a different ID.')).toBeVisible();
   await expect(panel.getByLabel('Officer role ID')).toBeFocused();
   await panel.getByLabel('Officer role ID').fill(id(2));
+  await panel.getByLabel('Mentor role ID').fill(id(4));
   await panel.getByLabel('@mention channels', { exact: true }).selectOption('list');
   await panel.getByLabel('@mention channels: IDs').fill(id(3));
   await save.click();
   await expect(question(page)).toContainText(`Officer role: from the value from setup to ${id(2)}`);
   await expect(question(page)).toContainText(`@mention channels: from none to ${id(3)}`);
+  await expect(question(page)).toContainText('gives this role to every mentor in Launchpad');
   expect(await answer(page, false)).toContain('answers publicly');
   expect(sent).toEqual([]);
   await save.click();
   await answer(page);
   await expect(panel.getByText('The bot uses this within about 5 minutes.')).toBeVisible();
-  expect(sent).toEqual([{ revision: 4, settings: { memberRoleId: id(1), officerRoleId: id(2), mentionChannelIds: [id(3)], practiceMode: true } }]);
+  expect(sent).toEqual([{ revision: 4, settings: { memberRoleId: id(1), mentorRoleId: id(4), officerRoleId: id(2), mentionChannelIds: [id(3)], practiceMode: true } }]);
   await expect(settingsDialog(page).locator('[data-settings-bar]')).toHaveCount(0);
 });
 
@@ -111,8 +118,15 @@ test('someone else saved first: what was typed stays until the new settings are 
   await answer(page);
   await expect(panel.getByRole('alert')).toContainText('changed while you were editing');
   await expect(panel.getByLabel('Builder role ID')).toHaveValue(id(5));
+  // The message is at the end of a long page: it comes into view, above the bar with Save.
+  const load = panel.getByRole('button', { name: 'Drop my changes and load the new settings' });
+  await expect(load).toBeFocused();
+  await expect(load).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  const [button, bar] = await Promise.all([load.boundingBox(), settingsDialog(page).locator('[data-settings-bar]').boundingBox()]);
+  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y);
   await page.route('**/api/settings/discord-bot', (route) => route.fulfill({ json: { ...SAVED, revision: 5, settings: { builderRoleId: id(6) } } }));
-  await panel.getByRole('button', { name: 'Drop my changes and load the new settings' }).click();
+  await load.click();
   await expect(panel.getByLabel('Builder role ID')).toHaveValue(id(6));
 });
 

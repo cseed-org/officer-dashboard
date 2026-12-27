@@ -241,6 +241,8 @@ practice mode. The server and the bot's keys are never here.
 ```
 
 - A missing field means the value from the bot's setup. An empty list means none.
+- `"settings": {}` means that all values come from the setup. `"settings": null` or no `settings` is unclear: the
+  dashboard never sends that, and the bot then changes nothing.
 - `revision` is 0 until the first save and goes up with every save, also when an owner goes back to the values from
   setup (`"settings": {}`). A restored backup can lower it, so the bot should take any other number as a change.
 - The dashboard checks only the form: IDs of 17 to 20 digits, four different roles, and at most 20 different IDs in a

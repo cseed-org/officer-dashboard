@@ -23,6 +23,14 @@ export const LABELS: Record<Field, string> = {
   practiceMode: 'Practice mode',
 };
 
+/** What the roles that the bot gives out mean, as a hint and before a new one is saved. */
+const channels = 'They get into every channel that is open to it.';
+export const GIVEN_OUT = {
+  memberRoleId: `The bot gives this role to everyone who verifies. ${channels}`,
+  builderRoleId: `The bot gives this role to every builder in Launchpad. ${channels}`,
+  mentorRoleId: `The bot gives this role to every mentor in Launchpad. ${channels}`,
+};
+
 export type ListChoice = 'setup' | 'none' | 'list';
 export type BotForm = Record<IdField, string> & Record<ListField, { choice: ListChoice; text: string }> & { practiceMode: 'setup' | 'on' | 'off' };
 export type BotErrors = Partial<Record<Field, string>>;
@@ -40,8 +48,8 @@ export const toForm = (s: BotSettings): BotForm => ({
   practiceMode: s.practiceMode === undefined ? 'setup' : s.practiceMode ? 'on' : 'off',
 });
 
-/** A Discord ID: 17 to 20 digits that fit in 64 bits. */
-const isId = (v: string) => /^\d{17,20}$/.test(v) && BigInt.asUintN(64, BigInt(v)) === BigInt(v);
+/** A Discord ID: 17 to 20 digits, above 0, that fit in 64 bits. */
+const isId = (v: string) => /^\d{17,20}$/.test(v) && BigInt(v) > 0n && BigInt.asUintN(64, BigInt(v)) === BigInt(v);
 const NOT_AN_ID = 'A Discord ID is 17 to 20 digits.';
 
 /** What the form would save, and what is wrong with it. */
@@ -83,6 +91,9 @@ export function warnings(before: BotSettings, after: BotSettings): string[] {
   const out: string[] = [];
   if (after.practiceMode === false && before.practiceMode !== false) out.push('With practice mode off, the bot sends messages and changes roles in the Discord server.');
   if (after.practiceMode === undefined && before.practiceMode) out.push('Practice mode then follows the bot’s setup. If it is off there, the bot sends messages and changes roles in the Discord server.');
+  for (const role of ['memberRoleId', 'builderRoleId', 'mentorRoleId'] as const) {
+    if (after[role] && after[role] !== before[role]) out.push(`${LABELS[role]}: ${GIVEN_OUT[role]}`);
+  }
   if (after.mentionChannelIds?.length && say(before.mentionChannelIds) !== say(after.mentionChannelIds)) out.push('The bot answers publicly in the @mention channels: everyone who can read them sees its answers.');
   return out;
 }
