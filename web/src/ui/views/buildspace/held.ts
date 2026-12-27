@@ -11,7 +11,7 @@ import { hasUnsavedEdits } from "../../../lib/unsaved";
 type State = ReturnType<typeof useApi<"buildspaceList">>;
 
 export function useHeldRegister(state: State, projectId: string | null): { state: State; held: string } {
-  const last = useRef<BuildspaceData>();
+  const last = useRef<BuildspaceData | undefined>(undefined);
   const [, redraw] = useState(0);
   useEffect(() => {
     const on = () => redraw((n) => n + 1);
