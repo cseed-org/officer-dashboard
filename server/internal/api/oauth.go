@@ -117,7 +117,8 @@ func (c *Ctx) oauthError(status int, code, desc string) error {
 }
 
 // validRedirectURI accepts https, http on a loopback host (native apps, RFC 8252), and
-// private-use schemes such as cursor:// or vscode://. Never script-capable schemes.
+// private-use schemes such as cursor:// or vscode://. Never a scheme that belongs to a browser,
+// the operating system or another protocol: no agent receives a code there.
 func validRedirectURI(raw string) bool {
 	if len(raw) > 2048 {
 		return false
@@ -131,10 +132,14 @@ func validRedirectURI(raw string) bool {
 		return u.Hostname() != "" && u.Opaque == ""
 	case "http":
 		return isLoopbackHost(u.Hostname()) && u.Opaque == ""
-	case "javascript", "data", "file", "vbscript", "blob", "about", "ftp", "ws", "wss":
+	case "javascript", "data", "file", "vbscript", "blob", "about", "ftp", "ws", "wss",
+		"view-source", "filesystem", "chrome", "edge", "resource", "jar", "intent", "livescript", "mhtml", "mk", "cid", "mid", "urn",
+		"mailto", "tel", "sms", "facetime", "geo", "news", "nntp", "gopher", "telnet",
+		"ftps", "sftp", "ssh", "smb", "nfs", "afp", "ldap", "ldaps", "search", "search-ms", "shell", "hcp", "help", "res", "its", "feed":
 		return false
 	}
-	return true
+	// Windows settings, Office and Store links, and web pages opened in Edge.
+	return !strings.HasPrefix(u.Scheme, "ms-") && !strings.HasPrefix(u.Scheme, "microsoft-edge")
 }
 
 func isLoopbackHost(h string) bool {
