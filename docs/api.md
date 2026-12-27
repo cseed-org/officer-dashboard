@@ -133,6 +133,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/analytics/people` | officer | query `AnalyticsPeopleQuery` | `AnalyticsPeopleResponse` |  |
 | GET | `/api/attachments/:id` | officer |  | binary | requester, uploader or `approve_purchases` |
 | GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
+| GET | `/api/bot/settings` | token:bot:settings |  | `BotSettingsResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
@@ -325,6 +326,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PUT | `/api/settings/connections/:name` | owner | `ConnectionPutBody` | `ConnectionSaved` |  |
 | DELETE | `/api/settings/connections/:name` | owner | query `ConnectionDeleteQuery` | `ConnectionCleared` |  |
 | POST | `/api/settings/connections/:name/test` | owner | `ConnectionTestBody` | `ConnectionTest` |  |
+| GET | `/api/settings/discord-bot` | owner |  | `DiscordBotSettings` |  |
+| PUT | `/api/settings/discord-bot` | owner | `DiscordBotSettingsPut` | `DiscordBotSettings` |  |
 | GET | `/api/settings/discord-messages` | `manage_connections` |  | `DiscordMessagesResponse` |  |
 | PUT | `/api/settings/discord-messages` | `manage_connections` | `DiscordMessagesPut` | `DiscordMessagesResponse` |  |
 | POST | `/api/settings/discord-messages/:id/test` | `manage_connections` |  | `ConnectionTest` |  |
