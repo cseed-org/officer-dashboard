@@ -11,8 +11,13 @@ func RoleBotToken() any { return token(RoleBotTokenID) }
 
 // EditServices changes the services application of Complete, and its policies, in place.
 func EditServices(r map[string]Response, edit func(app map[string]any)) {
+	EditApp(r, "app-services", edit)
+}
+
+// EditApp changes one application of Complete in place.
+func EditApp(r map[string]Response, id string, edit func(app map[string]any)) {
 	for _, a := range r[acct("/access/apps")].Result.([]any) {
-		if m := a.(map[string]any); m["id"] == "app-services" {
+		if m := a.(map[string]any); m["id"] == id {
 			edit(m)
 		}
 	}

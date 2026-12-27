@@ -83,6 +83,28 @@ func TestRoleBotOnTheServicesApplication(t *testing.T) {
 	}
 }
 
+// On the bypass application the bot's path would skip Access, so there it is drift like any other.
+func TestRoleBotPathOnTheBypassApplicationIsDrift(t *testing.T) {
+	for name, base := range map[string]func() map[string]cffake.Response{
+		"only there": cffake.Complete, "and on the services application": cffake.WithRoleBot,
+	} {
+		t.Run(name, func(t *testing.T) {
+			routes := base()
+			cffake.EditApp(routes, "app-agents", func(app map[string]any) { cffake.AddDestinations(app, cffake.RoleBotPath) })
+			d := desired(t, "")
+			o, err := discover(t, routes, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := action(t, d, o, "access.app."+plan.AppAgents)
+			expect(t, a, plan.Drift, "along with "+cffake.RoleBotPath)
+			if !a.Reach {
+				t.Error("the drift does not hold the stack")
+			}
+		})
+	}
+}
+
 // Two tokens of the documented name: which one is the bot's is unknown, so neither passes, and
 // the rest of the account is still read.
 func TestTwoRoleBotTokensAreDrift(t *testing.T) {

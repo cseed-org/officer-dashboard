@@ -94,6 +94,19 @@ func TestLaunchpadRolesArchivedBeforeOnboarding(t *testing.T) {
 	}
 }
 
+// A builder's own record decides once their account has one, even if an archived record holds their Discord ID.
+func TestLaunchpadRolesOwnRecordDecides(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, bot := rolesToken(e)
+	e.exec(`UPDATE buildspace_launchpad_people SET discord_id=NULL WHERE id='bs-person-01'`)
+	e.exec(`UPDATE buildspace_launchpad_people SET discord_id='100000000000000001', archived_at=1 WHERE id='bs-person-04'`)
+	if n := e.scalar(`SELECT count(*) FROM buildspace_launchpad_people WHERE discord_id='100000000000000001' AND archived_at=1 AND cohort_id='cohort-fall-2026'`); n != int64(1) {
+		t.Fatalf("%v archived records in the cohort hold the Discord ID, want 1", n)
+	}
+	e.wantRoles("their own record is live", seededRoles, bot)
+}
+
 // The bot must never take a failure for "nobody has a role".
 func TestLaunchpadRolesDatabaseError(t *testing.T) {
 	t.Parallel()
