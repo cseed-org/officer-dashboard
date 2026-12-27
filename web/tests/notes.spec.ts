@@ -238,6 +238,9 @@ test('an event as a full page still asks before notes being typed are lost', asy
       await leaving(a.page).getByRole('button', { name: 'Keep editing' }).click();
       await expect(editorOf(a.page)).toHaveText('Bring badges');
     }
+    await (await moreMenu(a.page, 'Delete event')).click();
+    await leaving(a.page).getByRole('button', { name: 'Discard changes' }).click();
+    await expect(a.page.locator('[data-delete-dialog]')).toContainText('Its guest list, reflections and notes go with it.');
   } finally {
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();

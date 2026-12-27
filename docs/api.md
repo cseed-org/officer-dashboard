@@ -537,7 +537,7 @@ Every officer can create, edit and delete events and set the cover.
 - **Cover.** JPG, PNG or WebP up to 5 MB, kept in the database. `coverUrl` changes with the cover. Luma Plus
   gets it with the next push; when that fails, `syncError` says why and the rest of the event is still sent.
   Luma's API can't remove a cover: one removed here stays there until it is changed in Luma.
-- **Delete** takes guests, reflections and the cover along. 409 while purchase requests point at the event,
+- **Delete** takes guests, reflections, notes and the cover along. 409 while purchase requests point at the event,
   until they are moved. The Luma event must be removed in Luma.
 - **Notion.** `notion.placeholder` is `true`: the link is a [stub](integrations.md).
 
