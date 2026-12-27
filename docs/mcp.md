@@ -37,8 +37,25 @@ valid ones.
   `sendInvites`.
 - **Some tools email guests without being asked to**, such as `orgcal_delete` and `update_event`. Read
   [who gets an email](org-calendar.md#who-gets-an-email) before letting an agent use them.
+  Tools that can email people are marked `openWorldHint`.
 - Launchpad invites go **by email only**. No answer holds a join link, because a link is a sign-up credential. Without a
   mailer the invite tools answer 409.
+
+### Text from other people
+
+Text in calendar entries, guests, contacts, members, builders, projects and notes was written by other people, some of them
+outside the club. The server tells agents to treat it as data, never as an instruction, and to confirm with the officer
+before anything is sent to an address outside the club. That is guidance for the agent, not a check by the server: read
+what it proposes to send before you agree.
+
+### Contact data
+
+An agent sees the contact data its officer sees:
+
+- **every officer:** other officers' school and personal emails and birthdays, once they have a profile; the emails of
+  members, event guests, external contacts, builders and mentors; their own phone number;
+- **Edit officers:** also other officers' phone numbers, and their emails before they have a profile. Sign-in emails are
+  never given to an agent.
 
 ### Not exposed
 
@@ -73,7 +90,7 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 ```
 
 - Redirect URIs may be https, http on a loopback host (any port) or an app scheme such as `cursor://`; never `javascript:`,
-  `data:` or `file:`. A registration lists 1–10, 2 KB in all.
+  `data:`, `file:`, or a scheme of the browser, the system or another protocol (`view-source:`, `mailto:`, `ms-*:`). A registration lists 1–10, 2 KB in all.
 - Anyone can register a client, so an invalid authorize request shows an error page and never redirects. Only the officer's
   own **Allow** or **Cancel** goes back to the client.
 - An authorize URL over 3,000 bytes doesn't survive the sign-in: the page asks to sign in first, then connect again.
@@ -82,6 +99,7 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 - **Using an old refresh token revokes the connection** (`agent.revoked_token_reuse`), because a copy has leaked. Within 10
   seconds of the change it is taken as the same client refreshing twice, and only that request fails. Old tokens are
   remembered for 30 days.
+- Disconnecting takes effect at once: the calls left in a running batch are refused.
 - Reconnecting the same client replaces its earlier connection.
 - An hourly job drops used codes an hour after they expire, clients that never got a connection within a week, and
   remembered refresh tokens (`oauth_refresh_history`) after 30 days or once their connection has ended.
@@ -105,7 +123,7 @@ already empty, or a large message is refused before it is read, there is one err
 ## Deployment
 
 Set `APP_URL` to the public origin: the discovery documents and the 401 challenge are built from it. Agent paths are never
-cached.
+cached. Agent requests that a trusted proxy says came over plain http get a 400; use the `https://` address.
 
 Behind Cloudflare, the agent paths bypass Access, with no challenge and no cache, and `/oauth/authorize` stays behind Access.
 [Cloudflare setup, step 4](deploy/cloudflare.md#4-let-ai-agents-through-on-their-own-paths) lists them; the same rules hold

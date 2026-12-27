@@ -253,7 +253,9 @@ func TestDobbySignInLimit(t *testing.T) {
 func TestDobbySignInLeavesNoCodeBehind(t *testing.T) {
 	t.Parallel()
 	var logged bytes.Buffer
-	e := newEnv(t, func(c *Config) { c.Log = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})) })
+	e := newEnv(t, func(c *Config) {
+		c.Log = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
 	who := e.officer()
 	before := e.scalar(`SELECT count(*) FROM audit_log`)
 	code := e.signIn(testState, who).Get("code")

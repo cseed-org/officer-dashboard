@@ -66,7 +66,9 @@ func TestOnlyDobbysPageFramesDobby(t *testing.T) {
 	fsys["dobby/index.html"] = &fstest.MapFile{Data: []byte("<h1>dobby</h1>")}
 	const dobby = "https://dobby.example.org"
 	off, on := Handler(fsys, Options{}), Handler(fsys, Options{Dobby: dobby})
-	policy := func(h http.Handler, path string) string { return get(h, "GET", path).Header().Get("Content-Security-Policy") }
+	policy := func(h http.Handler, path string) string {
+		return get(h, "GET", path).Header().Get("Content-Security-Policy")
+	}
 	for _, path := range []string{"/dobby", "/dobby/", "/dobby/index.html"} {
 		if rec := get(off, "GET", path); rec.Code != 404 || strings.Contains(rec.Body.String(), "dobby") {
 			t.Errorf("%s without Dobby: %d %q", path, rec.Code, rec.Body)

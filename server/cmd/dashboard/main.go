@@ -165,11 +165,11 @@ type settings struct {
 	ServiceAccountJSON, DriveRoot    string
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
-	OrgCalendarPushOff               bool  // ORG_CALENDAR_PUSH=off
-	OrgCalendarPersonalMode          bool  // ORG_CALENDAR_PERSONAL_MODE=1
-	LiveTypingOff                    bool  // LIVE_TYPING=off
-	MemberMergingOff                 bool  // MEMBER_MERGING=off
-	MemberMergingErr                 error // another value than on and off, which only serve refuses
+	OrgCalendarPushOff               bool           // ORG_CALENDAR_PUSH=off
+	OrgCalendarPersonalMode          bool           // ORG_CALENDAR_PERSONAL_MODE=1
+	LiveTypingOff                    bool           // LIVE_TYPING=off
+	MemberMergingOff                 bool           // MEMBER_MERGING=off
+	MemberMergingErr                 error          // another value than on and off, which only serve refuses
 	Dobby                            *api.DobbyPage // DOBBY_URL
 	DobbyErr                         error          // what is wrong with it, which only serve refuses
 	DevAuth                          bool
