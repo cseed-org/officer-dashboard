@@ -1284,6 +1284,8 @@ export type AccessState = z.infer<typeof AccessState>;
 export const AccessSource = z.enum(['account', 'invite', 'expired_invite']);
 export const AccessSyncItem = z.object({
   email: z.string(), name: z.string().optional(), source: AccessSource.optional(), inviteId: z.string().optional(), invitedBy: z.string().optional(),
+  /** They wait in this group invite (then without inviteId). */
+  groupId: z.string().optional(),
   /** Other people's emails this one is a plus-address or dot variant of. */
   aliasOf: z.array(z.string()).optional(),
   note: z.string().optional(),
@@ -1293,8 +1295,8 @@ export const AccessSyncItem = z.object({
   takenOver: z.boolean().optional(),
 });
 export type AccessSyncItem = z.infer<typeof AccessSyncItem>;
-/** scope: all (nothing is written), removals (additions go on) or account_removals (only removals of account emails wait). */
-export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals']), approvable: z.boolean() });
+/** scope: all (nothing is written), removals (additions go on), account_removals (only removals of account emails wait) or group_adds (only the people of group invites wait). */
+export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals', 'group_adds']), approvable: z.boolean() });
 export type AccessSyncHold = z.infer<typeof AccessSyncHold>;
 export const AccessSyncPlan = z.object({
   adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
@@ -1307,6 +1309,8 @@ export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
 /** A pending invite whose email is in the dashboard's group: access granted before anyone signed in. */
 export const AccessInviteGrant = z.object({
   email: z.string(), name: z.string(), inviteId: z.string(), invitedBy: z.string().nullable(),
+  /** Someone waiting in this group invite; inviteId is then their entry in it. */
+  groupId: z.string().optional(),
   firstSentAt: IsoDateTime, expiresAt: IsoDateTime.nullable(),
   /** How many times it was reissued, each one keeping the email in the group another week. */
   reissues: z.number().int(),
@@ -1750,6 +1754,60 @@ export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured
 export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), ...SignInEmailFields });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
+/**
+ * Group invites: one link for up to 50 named people, who all get the same teams. Someone joins
+ * with the link, the email Cloudflare Access verified for them and any Discord account without an
+ * officer account. The link works until expiresAt; whoever hasn't joined by then is removed.
+ */
+export const InviteGroupPersonInput = z.object({ name: z.string().trim().min(1).max(100), /** Their school email, stored in lower case. */ email: AccessEmail });
+export const InviteGroupPeople = z.array(InviteGroupPersonInput).min(1).max(50);
+/** Send one of the two. */
+const InviteGroupExpiry = {
+  expiresInDays: z.union([z.literal(1), z.literal(3), z.literal(7), z.literal(14), z.literal(30)]).optional(),
+  /** In the future, at most 30 days from now. */
+  expiresAt: IsoDateTime.optional(),
+};
+const oneExpiry = (v: { expiresInDays?: unknown; expiresAt?: unknown }) => (v.expiresInDays === undefined) !== (v.expiresAt === undefined);
+const ONE_EXPIRY = { path: ['expiresAt'], message: 'Choose when the link expires' };
+export const InviteGroupCreateRequest = z.object({ people: InviteGroupPeople, subteamIds: SubteamIds, ...InviteGroupExpiry }).refine(oneExpiry, ONE_EXPIRY);
+export const InviteGroupUpdateRequest = z.object(InviteGroupExpiry).refine(oneExpiry, ONE_EXPIRY);
+export const InviteGroupPeopleRequest = z.object({ people: InviteGroupPeople });
+/** Only someone who hasn't joined (409 after). */
+export const InviteGroupPersonUpdateRequest = InviteGroupPersonInput.partial();
+export const InviteGroupPerson = z.object({
+  /** The account's name once they joined; email is null then. */
+  id: Id, name: z.string(), email: z.string().nullable(), joinedAt: IsoDateTime.nullable(), userId: Id.nullable(),
+  /** While they wait: whether Cloudflare lets their email in. */
+  access: AccessState.optional(),
+});
+export type InviteGroupPerson = z.infer<typeof InviteGroupPerson>;
+export const InviteGroup = z.object({
+  id: Id, status: z.enum(['open', 'expired', 'turned_off']), subteams: z.array(Subteam), createdBy: UserSummary.nullable(),
+  createdAt: IsoDateTime, expiresAt: IsoDateTime, endedAt: IsoDateTime.nullable(), people: z.array(InviteGroupPerson),
+  /** How many still waited when it ended; they are no longer in people. */
+  neverJoined: z.number().int(),
+});
+export type InviteGroup = z.infer<typeof InviteGroup>;
+/** What has to be set up first: Cloudflare Access verification, an email it verified on this request, or the server's sealing key. */
+export const InviteGroupMissing = z.enum(['verification', 'verified_email', 'sealing_key']);
+/** Open groups, and those that ended in the last 7 days. */
+export const InviteGroupsResponse = z.object({ groups: z.array(InviteGroup), available: z.boolean(), missing: z.array(InviteGroupMissing), accessSync: z.boolean() });
+export type InviteGroupsResponse = z.infer<typeof InviteGroupsResponse>;
+/** account_off: also a former officer, for a caller without edit_officers. former_member: a member marked as a former officer, with no account that is known. repeated: earlier in the same list. */
+export const InviteGroupSkipReason = z.enum(['officer', 'former_officer', 'former_member', 'account_off', 'invited', 'in_group', 'in_this_group', 'repeated']);
+export type InviteGroupSkipReason = z.infer<typeof InviteGroupSkipReason>;
+export const InviteGroupSkipped = z.object({ name: z.string(), email: z.string(), reason: InviteGroupSkipReason });
+/** What added people wait for in Cloudflare. off: nothing adds them, so someone does by hand. approved: more than 10, and the caller approved exactly these. held: waits for someone with approve_sign_in_changes. */
+export const InviteGroupAccess = z.enum(['off', 'adding', 'approved', 'held', 'paused', 'not_started', 'unknown']);
+export type InviteGroupAccess = z.infer<typeof InviteGroupAccess>;
+/** Every change answers this. group: null when nobody could be added, so none was made. link: only on creating it. access: null when nobody was added. */
+export const InviteGroupChange = z.object({ group: InviteGroup.nullable(), link: z.url().nullable(), skipped: z.array(InviteGroupSkipped), access: InviteGroupAccess.nullable() });
+export type InviteGroupChange = z.infer<typeof InviteGroupChange>;
+export const InviteGroupLinkResponse = z.object({ link: z.url() });
+/** GET /api/join: whether the link works for the email Cloudflare verified for the caller, which is `email`. A wrong, expired or turned-off link and an email that isn't waiting answer the same. */
+export const JoinQuery = z.object({ token: z.string().min(1).max(128) });
+export const JoinPreview = z.object({ valid: z.boolean(), email: z.string().nullable() });
+
 /** Birthday is month-day (MM-DD); no year is collected. */
 export const MonthDay = z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Enter a month and day, like 04-21');
 export const Officer = UserSummary.extend({
@@ -1782,12 +1840,12 @@ export type Officer = z.infer<typeof Officer>;
  * although their sign-in email is another address (capture never changes it); it stays
  * listed until an administrator changes that person's emails. `source` 'cloudflare_access': they signed in to
  * Cloudflare with it; 'migration': it is their school email. `heldByName` (an account, or an
- * open invite when `heldBy` is 'invite') already has it; `heldBy` is '' when the address they
+ * open invite when `heldBy` is 'invite', or someone in a group invite when 'group') already has it; `heldBy` is '' when the address they
  * signed in with is neither their school nor their personal email.
  */
 export const SignInAttention = z.object({
   userId: Id, name: z.string(), kind: z.enum(['missing', 'unconfirmed', 'conflict']),
-  email: z.string().nullable(), heldBy: z.enum(['user', 'invite', '']).nullable(), heldByName: z.string().nullable(),
+  email: z.string().nullable(), heldBy: z.enum(['user', 'invite', 'group', '']).nullable(), heldByName: z.string().nullable(),
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
@@ -2871,6 +2929,15 @@ export const ENDPOINTS = {
   inviteCreate: { method: 'POST', path: '/api/invites', auth: 'invite_officers', body: InviteCreateRequest, response: InviteResponse },
   inviteUpdate: { method: 'PATCH', path: '/api/invites/:id', auth: 'invite_officers', body: InviteUpdateRequest, response: InviteUpdateResponse },
   inviteRevoke: { method: 'DELETE', path: '/api/invites/:id', auth: 'invite_officers', response: OkResponse },
+  inviteGroupsList: { method: 'GET', path: '/api/invite-groups', auth: 'invite_officers', response: InviteGroupsResponse },
+  inviteGroupCreate: { method: 'POST', path: '/api/invite-groups', auth: 'invite_officers', body: InviteGroupCreateRequest, response: InviteGroupChange },
+  inviteGroupUpdate: { method: 'PATCH', path: '/api/invite-groups/:id', auth: 'invite_officers', body: InviteGroupUpdateRequest, response: InviteGroupChange },
+  inviteGroupEnd: { method: 'DELETE', path: '/api/invite-groups/:id', auth: 'invite_officers', response: InviteGroupChange },
+  inviteGroupLink: { method: 'GET', path: '/api/invite-groups/:id/link', auth: 'invite_officers', response: InviteGroupLinkResponse },
+  inviteGroupPeopleAdd: { method: 'POST', path: '/api/invite-groups/:id/people', auth: 'invite_officers', body: InviteGroupPeopleRequest, response: InviteGroupChange },
+  inviteGroupPersonUpdate: { method: 'PATCH', path: '/api/invite-groups/:id/people/:personId', auth: 'invite_officers', body: InviteGroupPersonUpdateRequest, response: InviteGroupChange },
+  inviteGroupPersonRemove: { method: 'DELETE', path: '/api/invite-groups/:id/people/:personId', auth: 'invite_officers', response: InviteGroupChange },
+  joinPreview: { method: 'GET', path: '/api/join', auth: 'public', query: JoinQuery, response: JoinPreview },
   officersList: { method: 'GET', path: '/api/officers', auth: 'officer', response: OfficersResponse },
   officerDetail: { method: 'GET', path: '/api/officers/:id', auth: 'officer', response: OfficerResponse },
   officerActivity: { method: 'GET', path: '/api/officers/:id/activity', auth: 'officer', response: OfficerActivityResponse },

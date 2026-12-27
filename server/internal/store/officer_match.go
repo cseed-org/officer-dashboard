@@ -108,6 +108,11 @@ func (q *Queries) MembersWithEmails(ctx context.Context, emails []string) (map[s
 	return q.textSet(ctx, `SELECT person_id FROM members_mirror WHERE `+memberUWKey+listed+` OR `+memberCSKey+listed+` OR `+memberPersonalKey+listed, string(raw))
 }
 
+// MarkedMembersWithEmail are the members marked as former officers with this address in any field.
+func (q *Queries) MarkedMembersWithEmail(ctx context.Context, email string) ([]string, error) {
+	return q.texts(ctx, `SELECT person_id FROM members_mirror WHERE has_been_officer=1 AND ?1 IN (`+memberUWKey+`,`+memberCSKey+`,`+memberPersonalKey+`)`, email)
+}
+
 // RemovedClaims maps addresses to the people who are no members now and had them confirmed.
 func (q *Queries) RemovedClaims(ctx context.Context) (map[string]string, error) {
 	return q.textPairs(ctx, `SELECT email, person_id FROM member_emails WHERE person_id NOT IN (SELECT person_id FROM members_mirror)`)

@@ -210,7 +210,8 @@ export async function api<N extends EndpointName>(name: N, opts: CallOptions<N> 
   if (!res.ok) {
     let err = await toApiError(res);
     if (portal) throw err;
-    if (res.status === 401) redirectToLogin();
+    // A group's join page is for people without an account; it only asks whether one is signed in.
+    if (res.status === 401 && !/^\/join\/?$/.test(location.pathname)) redirectToLogin();
     if (res.status === 403 && err.code !== 'onboarding_required') {
       // A refusal may mean this tab is out of date: say so plainly, and recheck /api/me.
       const v = res.headers.get('x-perm-version');

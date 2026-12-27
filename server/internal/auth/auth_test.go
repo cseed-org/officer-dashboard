@@ -50,7 +50,7 @@ func TestSafeNextKeepsAppPaths(t *testing.T) {
 	}
 }
 
-// A page left out of RedirectSections sends whoever signs in from it to Home.
+// A page left out of RedirectSections sends whoever signs in from it to Home. The sign-in pages are never returned to.
 func TestEveryPageIsARedirectSection(t *testing.T) {
 	pages, err := os.ReadDir("../../../web/src/pages")
 	if err != nil {
@@ -58,7 +58,7 @@ func TestEveryPageIsARedirectSection(t *testing.T) {
 	}
 	for _, page := range pages {
 		section := strings.TrimSuffix(page.Name(), ".astro")
-		if !slices.Contains([]string{"index", "login", "404"}, section) && !slices.Contains(RedirectSections, section) {
+		if !slices.Contains([]string{"index", "login", "join", "404"}, section) && !slices.Contains(RedirectSections, section) {
 			t.Errorf("web/src/pages/%s is not in RedirectSections", page.Name())
 		}
 	}

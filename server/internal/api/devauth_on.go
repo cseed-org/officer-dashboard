@@ -76,7 +76,7 @@ type devField struct{ Name, Value string }
 //
 //   - POST /auth/dev accepts as=coordinator|officer|builder|mentor, an explicit
 //     non-owner officer via user=<id>, or discord=<id> for the normal Discord account
-//     lookup and invitation flow. The next and key fields are optional where applicable.
+//     lookup and invitation flow (group=<token> joins through a group's link). The next and key fields are optional where applicable.
 //     as=owner is available on local loopback servers without DEV_AUTH_KEY.
 //   - GET /auth/dev?… only shows a confirmation page whose button posts that form, so a
 //     shared link still works but a link or image elsewhere cannot sign anyone in.
@@ -100,7 +100,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc, need)
 			return nil
 		}
 		var fields []devField
-		for _, k := range []string{"as", "user", "discord", "launchpad", "next", "key"} {
+		for _, k := range []string{"as", "user", "discord", "launchpad", "group", "next", "key"} {
 			if v := q.Get(k); v != "" {
 				fields = append(fields, devField{k, v})
 			}
@@ -154,42 +154,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc, need)
 			return c.portalAccept(id, auth.SHA256Hex(t))
 		}
 		if id := f.Get("discord"); id != "" {
-			var userID, reason string
-			var accepted bool
-			err := c.S.db.Write(ctx, func(w *store.Queries) error {
-				if u, err := w.UserByDiscordID(ctx, id); err == nil {
-					// The Discord ID shortcut cannot sign in as an owner.
-					if u.IsOwner {
-						return forbidden("Developer sign-in by Discord ID cannot target an owner")
-					}
-					if !u.Active {
-						reason = "inactive"
-					}
-					userID = u.ID
-					return nil
-				}
-				var err error
-				userID, reason, err = c.S.acceptInvite(ctx, w, id, nil, "")
-				accepted = err == nil && userID != ""
-				if err == nil && userID == "" && reason == "" {
-					reason = "not_allowlisted"
-				}
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			if accepted {
-				c.inviteAcceptedDM(userID)
-			}
-			if reason != "" {
-				return c.loginRedirect(reason)
-			}
-			if err := c.newSession(ctx, userID); err != nil {
-				return err
-			}
-			http.Redirect(c.W, c.R, c.S.landing(ctx, userID, next), http.StatusSeeOther)
-			return nil
+			return c.devDiscordSignIn(id, f.Get("group"), next)
 		}
 		as := f.Get("as")
 		if as == "owner" {
@@ -306,4 +271,53 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc, need)
 		http.Redirect(c.W, c.R, next, http.StatusSeeOther)
 		return nil
 	}, public.andMore())
+}
+
+// devDiscordSignIn signs in as a Discord account, the way /auth/callback does after Discord: an
+// active account, a pending invite, or, with a group link's token, a place in that group.
+func (c *Ctx) devDiscordSignIn(id, group, next string) error {
+	ctx := c.Context()
+	var userID, reason string
+	var accepted bool
+	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+		if u, err := w.UserByDiscordID(ctx, id); err == nil {
+			// The Discord ID shortcut cannot sign in as an owner.
+			if u.IsOwner {
+				return forbidden("Developer sign-in by Discord ID cannot target an owner")
+			}
+			if !u.Active {
+				reason = "inactive"
+			}
+			userID = u.ID
+			return nil
+		}
+		var err error
+		if group != "" { // through a group's link, as /auth/callback does
+			userID, reason, err = c.S.joinGroup(ctx, w, id, nil, auth.SHA256Hex(group), c.verifiedEmail())
+			return err
+		}
+		userID, reason, err = c.S.acceptInvite(ctx, w, id, nil, "")
+		accepted = err == nil && userID != ""
+		if err == nil && userID == "" && reason == "" {
+			reason = "not_allowlisted"
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if accepted {
+		c.inviteAcceptedDM(userID)
+	}
+	if reason == joinUnavailable || reason == joinOwnInvite {
+		return c.joinRefused(reason)
+	}
+	if reason != "" {
+		return c.loginRedirect(reason)
+	}
+	if err := c.newSession(ctx, userID); err != nil {
+		return err
+	}
+	http.Redirect(c.W, c.R, c.S.landing(ctx, userID, next), http.StatusSeeOther)
+	return nil
 }

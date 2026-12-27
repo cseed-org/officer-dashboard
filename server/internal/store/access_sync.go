@@ -19,8 +19,10 @@ type AccessPerson struct {
 	FromExpiredInvite bool
 }
 
-// AccessInvite is a not-yet-accepted invite with an access email (expired ones included).
+// AccessInvite is a not-yet-accepted invite with an access email (expired ones included), or
+// someone waiting in an open group invite.
 type AccessInvite struct {
+	GroupID, PersonID                string // the group invite and who they are in it; then InviteID is empty
 	InviteID, Name, Email, InvitedBy string
 	InvitedByName                    *string
 	ExpiresAt                        *int64
@@ -39,6 +41,34 @@ type AccessMember struct {
 	// already in the group with no record (migration 0042); nil otherwise.
 	TakenOverAt *int64
 	TakenOverBy *string
+	// Group is the person of a group invite the email was last added for, and GroupApproved whether
+	// someone approved that; nil for any other email.
+	Group         *GroupRef
+	GroupApproved bool
+}
+
+// GroupRef is someone in a group invite by ids alone: the audit log never has their name or email.
+type GroupRef struct {
+	GroupID  string `json:"groupId"`
+	PersonID string `json:"personId"`
+}
+
+func groupRef(groupID, personID *string) *GroupRef {
+	if groupID == nil {
+		return nil
+	}
+	r := &GroupRef{GroupID: *groupID}
+	if personID != nil {
+		r.PersonID = *personID
+	}
+	return r
+}
+
+func (r *GroupRef) ids() (groupID, personID *string) {
+	if r == nil {
+		return nil, nil
+	}
+	return &r.GroupID, &r.PersonID
 }
 
 // AccessRevocation is a session revoke still to send.
@@ -47,6 +77,7 @@ type AccessRevocation struct {
 	Attempts      int
 	NextAttemptAt int64
 	LastError     *string
+	Group         *GroupRef // of a group invite's person, who may be deleted by now
 }
 
 // AccessSyncState is the single access_sync_state row.
@@ -80,6 +111,8 @@ type AccessSnapshot struct {
 	ActiveUsers, ActiveOwners int
 	// RecentRemovals is how many account emails the sync removed since the time AccessSnapshot was given.
 	RecentRemovals int
+	// RecentGroupAdds is how many emails of group invites it added since then without an approval.
+	RecentGroupAdds int
 	// QueuedRevocations is how many session endings are still queued.
 	QueuedRevocations int
 	State             AccessSyncState
@@ -108,8 +141,8 @@ const accessPeopleSQL = `SELECT u.id, u.name, u.access_email, u.active, u.is_own
  FROM users u WHERE u.access_email IS NOT NULL ORDER BY u.rowid`
 
 // AccessSnapshot reads the people, invites, members, counts and state the planner needs;
-// removedSince bounds RecentRemovals. Run it inside ReadTx so every part comes from the same snapshot.
-func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*AccessSnapshot, error) {
+// since bounds RecentRemovals and RecentGroupAdds. Run it inside ReadTx so every part comes from the same snapshot.
+func (q *Queries) AccessSnapshot(ctx context.Context, since int64) (*AccessSnapshot, error) {
 	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
 	if err := iter(q.q.QueryContext(ctx, accessPeopleSQL)).each(func(rows *sql.Rows) error {
 		var p AccessPerson
@@ -133,7 +166,11 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	}); err != nil {
 		return nil, err
 	}
-	var err error
+	waiting, err := q.accessGroupPeople(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.Invites = append(out.Invites, waiting...)
 	if out.Members, err = q.AccessMembers(ctx); err != nil {
 		return nil, err
 	}
@@ -151,7 +188,9 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
 		return nil, err
 	}
-	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>? AND json_extract(after_json,'$.account')=1`, removedSince).Scan(&out.RecentRemovals); err != nil {
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE action='access.removed' AND json_extract(after_json,'$.account')=1),
+ count(*) FILTER (WHERE action='access.added' AND json_extract(after_json,'$.groupId') IS NOT NULL AND json_extract(after_json,'$.approved') IS NULL)
+ FROM audit_log WHERE entity_type='access_sync' AND action IN ('access.removed','access.added') AND created_at>?`, since).Scan(&out.RecentRemovals, &out.RecentGroupAdds); err != nil {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM access_sync_revocations`).Scan(&out.QueuedRevocations); err != nil {
@@ -166,9 +205,11 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	out := []AccessMember{}
-	err := iter(q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT email,state,added_at,source,taken_over_at,taken_over_by,invite_group_id,invite_person_id,group_approved FROM access_sync_members ORDER BY email`)).each(func(rows *sql.Rows) error {
 		var m AccessMember
-		err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy)
+		var group, person *string
+		err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.Source, &m.TakenOverAt, &m.TakenOverBy, &group, &person, &m.GroupApproved)
+		m.Group = groupRef(group, person)
 		out = append(out, m)
 		return err
 	})
@@ -187,6 +228,27 @@ func (q *Queries) SetAccessMember(ctx context.Context, email, state string, adde
 // email becomes an account's). It does nothing when the email isn't recorded.
 func (q *Queries) SetAccessMemberSource(ctx context.Context, email, source string) error {
 	return q.Exec(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
+}
+
+// SetAccessMemberGroup records whom of a group invite an email is added for (nil: nobody), and
+// whether someone approved that.
+func (q *Queries) SetAccessMemberGroup(ctx context.Context, email string, ref *GroupRef, approved bool) error {
+	group, person := ref.ids()
+	return q.Exec(ctx, `UPDATE access_sync_members SET invite_group_id=?, invite_person_id=?, group_approved=? WHERE email=?`, group, person, approved, email)
+}
+
+// GroupRefs finds the emails of people in group invites: who waits, and whom the sync still has.
+func (q *Queries) GroupRefs(ctx context.Context) (map[string]*GroupRef, error) {
+	out := map[string]*GroupRef{}
+	err := iter(q.q.QueryContext(ctx, `SELECT email, invite_group_id, invite_person_id FROM access_sync_members WHERE invite_group_id IS NOT NULL
+ UNION ALL SELECT email, group_id, id FROM invite_group_people WHERE joined_at IS NULL`)).each(func(rows *sql.Rows) error {
+		var email string
+		var group, person *string
+		err := rows.Scan(&email, &group, &person)
+		out[email] = groupRef(group, person)
+		return err
+	})
+	return out, err
 }
 
 // TakeOverAccessMember records an email an owner took over as the dashboard's own: added, from an
@@ -260,15 +322,23 @@ func (q *Queries) DeleteMissingAccessMember(ctx context.Context, email string) (
 // QueueAccessRevocation queues a session revoke for an email the dashboard removed.
 func (q *Queries) QueueAccessRevocation(ctx context.Context, email string, now int64) error {
 	return q.Exec(ctx, `INSERT INTO access_sync_revocations(email,queued_at) VALUES(?,?)
- ON CONFLICT(email) DO UPDATE SET queued_at=excluded.queued_at, attempts=0, next_attempt_at=0, last_error=NULL`, email, now)
+ ON CONFLICT(email) DO UPDATE SET queued_at=excluded.queued_at, attempts=0, next_attempt_at=0, last_error=NULL, invite_group_id=NULL, invite_person_id=NULL`, email, now)
+}
+
+// SetAccessRevocationGroup keeps whose email of a group invite a queued revoke is for.
+func (q *Queries) SetAccessRevocationGroup(ctx context.Context, email string, ref *GroupRef) error {
+	group, person := ref.ids()
+	return q.Exec(ctx, `UPDATE access_sync_revocations SET invite_group_id=?, invite_person_id=? WHERE email=?`, group, person, email)
 }
 
 // AccessRevocations lists the queued revokes, oldest first.
 func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, error) {
 	out := []AccessRevocation{}
-	err := iter(q.q.QueryContext(ctx, `SELECT email,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT email,attempts,next_attempt_at,last_error,invite_group_id,invite_person_id FROM access_sync_revocations ORDER BY queued_at, email`)).each(func(rows *sql.Rows) error {
 		var r AccessRevocation
-		err := rows.Scan(&r.Email, &r.Attempts, &r.NextAttemptAt, &r.LastError)
+		var group, person *string
+		err := rows.Scan(&r.Email, &r.Attempts, &r.NextAttemptAt, &r.LastError, &group, &person)
+		r.Group = groupRef(group, person)
 		out = append(out, r)
 		return err
 	})
@@ -351,14 +421,16 @@ func (q *Queries) AccessSyncGeneration(ctx context.Context) (int64, error) {
 // AccessInviteGrant is a pending invite whose email the dashboard put in its group.
 type AccessInviteGrant struct {
 	InviteID, Name, Email string
+	GroupID               string // set for someone waiting in a group invite; InviteID is their entry in it
 	InvitedByName         *string
 	ExpiresAt             *int64
 	FirstSentAt           int64 // the earliest of the invite's created and reissued audit entries
 	Reissues              int
 }
 
-// AccessInviteGrants lists every not-yet-accepted invite whose email the dashboard recorded
-// as added (or adding) to its group, with when it was first sent and how often it was reissued.
+// AccessInviteGrants lists every not-yet-accepted invite, and everyone waiting in a group invite,
+// whose email the dashboard recorded as added (or adding) to its group, with when it was first
+// sent and how often it was reissued.
 func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, error) {
 	out := []AccessInviteGrant{}
 	err := iter(q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, u.name, i.expires_at, i.created_at,
@@ -380,6 +452,17 @@ func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, 
 		out = append(out, g)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	err = iter(q.q.QueryContext(ctx, `SELECT p.id, p.group_id, p.name, p.email, u.name, g.expires_at, p.created_at
+ FROM invite_group_people p JOIN invite_groups g ON g.id=p.group_id JOIN access_sync_members m ON m.email=p.email AND m.state IN ('added','adding')
+ LEFT JOIN users u ON u.id=g.created_by WHERE p.joined_at IS NULL ORDER BY p.created_at, p.id`)).each(func(rows *sql.Rows) error {
+		var g AccessInviteGrant
+		err := rows.Scan(&g.InviteID, &g.GroupID, &g.Name, &g.Email, &g.InvitedByName, &g.ExpiresAt, &g.FirstSentAt)
+		out = append(out, g)
+		return err
+	})
 	return out, err
 }
 
@@ -397,7 +480,7 @@ func (q *Queries) ResetAccessMembers(ctx context.Context) error {
 // not match, its sign-in email (audit action access_email.conflict).
 type AccessEmailConflict struct {
 	UserID, Email string
-	// HeldBy is "user" or "invite", and HeldByName that account's or invite's name, when
+	// HeldBy is "user", "invite" or "group", and HeldByName that account's or invite's name, when
 	// someone else already has Email. Both are empty when the person signed in to Cloudflare
 	// with an address that is neither their school nor their personal email.
 	HeldBy, HeldByName string

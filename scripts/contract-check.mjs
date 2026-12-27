@@ -903,6 +903,42 @@ db.prepare('UPDATE club_settings SET org_setup_completed_at=NULL WHERE id=1').ru
 must((await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'ava.signin@example.org' } })).json.email === 'ava.signin@example.org', 'an owner sets their own sign-in email during setup');
 db.prepare('UPDATE club_settings SET org_setup_completed_at=? WHERE id=1').run(setupDone);
 must((await call('invitesList', { who: directorA })).json.invites.length >= 2, 'invites listed');
+// Group invites need Cloudflare Access verification, which this server doesn't have: the list says so, and
+// making a group or adding people is refused. Changes to a group are tried on one put in the database.
+const groupPeople = [{ name: 'Alex Example', email: 'alex.group@example.org' }];
+const groupsOff = await call('inviteGroupsList', { who: directorA });
+must(groupsOff.json.available === false && groupsOff.json.missing.join() === 'verification' && groupsOff.json.groups.length === 0, 'group invites say what is missing', groupsOff.json);
+await call('inviteGroupsList', { who: officer, expect: 403 });
+await call('inviteGroupsList', { expect: 401 });
+await call('inviteGroupCreate', { who: directorA, body: { people: groupPeople, subteamIds: ['team-events'], expiresInDays: 7 }, expect: 409 });
+await call('inviteGroupCreate', { who: directorA, body: { people: groupPeople, subteamIds: ['team-events'], expiresInDays: 2 }, expect: 400 });
+await call('inviteGroupCreate', { who: officer, body: { people: groupPeople, subteamIds: ['team-events'], expiresInDays: 7 }, expect: 403 });
+db.prepare("INSERT INTO invite_groups(id,created_by,token_hash,sealed_token,expires_at,created_at) VALUES('group-check','user-director',?,'not sealed',?,?)").run(createHash('sha256').update('group-check-token').digest('hex'), Date.now() + 864e5, Date.now());
+db.prepare("INSERT INTO invite_group_subteams(group_id,subteam_id) VALUES('group-check','team-events')").run();
+for (const n of [1, 2]) db.prepare("INSERT INTO invite_group_people(id,group_id,name,email,created_at) VALUES(?,'group-check',?,?,?)").run(`group-person-${n}`, `Person ${n}`, `group.person${n}@example.org`, Date.now());
+const inGroup = { id: 'group-check' }, inPerson = { id: 'group-check', personId: 'group-person-1' };
+must((await call('inviteGroupsList', { who: directorA })).json.groups[0].people.every((p) => p.email && p.access?.state === 'sync_off'), 'waiting people have their email and access state');
+await call('inviteGroupLink', { who: officer, params: inGroup, expect: 403 });
+await call('inviteGroupLink', { who: directorA, params: { id: 'missing' }, expect: 404 });
+await call('inviteGroupLink', { who: directorA, params: inGroup, expect: 409 });
+await call('inviteGroupPeopleAdd', { who: directorA, params: inGroup, body: { people: groupPeople }, expect: 409 });
+await call('inviteGroupPeopleAdd', { who: officer, params: inGroup, body: { people: groupPeople }, expect: 403 });
+await call('inviteGroupUpdate', { who: directorA, params: inGroup, body: { expiresInDays: 14 } });
+await call('inviteGroupUpdate', { who: directorA, params: inGroup, body: { expiresAt: new Date(Date.now() + 40 * 864e5).toISOString() }, expect: 400 });
+await call('inviteGroupUpdate', { who: officer, params: inGroup, body: { expiresInDays: 14 }, expect: 403 });
+await call('inviteGroupPersonUpdate', { who: directorA, params: inPerson, body: { email: 'marcus.access@example.org' }, expect: 400 });
+const movedPerson = await call('inviteGroupPersonUpdate', { who: directorA, params: inPerson, body: { name: 'Person One', email: 'Person.One@example.org' } });
+must(movedPerson.json.group.people.some((p) => p.name === 'Person One' && p.email === 'person.one@example.org') && movedPerson.json.access === 'off', 'a waiting person is fixed', movedPerson.json);
+await call('inviteGroupPersonUpdate', { who: officer, params: inPerson, body: { name: 'x' }, expect: 403 });
+await call('inviteCreate', { who: directorA, body: { name: 'Twice', discordId: '100000000000000086', subteamIds: ['team-events'], schoolEmail: 'person.one@example.org' }, expect: 409 });
+await call('inviteGroupPersonRemove', { who: officer, params: inPerson, expect: 403 });
+await call('inviteGroupPersonRemove', { who: directorA, params: inPerson });
+const notJoinable = await call('joinPreview', { query: { token: 'group-check-token' }, headers: { 'cf-access-authenticated-user-email': 'group.person2@example.org' } });
+must(notJoinable.json.valid === false && notJoinable.json.email === null, 'an email Cloudflare did not verify is not used', notJoinable.json);
+await call('inviteGroupEnd', { who: officer, params: inGroup, expect: 403 });
+const endedGroup = await call('inviteGroupEnd', { who: directorA, params: inGroup });
+must(endedGroup.json.group.status === 'turned_off' && endedGroup.json.group.neverJoined === 1 && endedGroup.json.group.people.length === 0, 'turning the link off removes who waits', endedGroup.json);
+await call('inviteGroupEnd', { who: directorA, params: inGroup, expect: 409 });
 // The Cloudflare Access sync is off on this server (no CLOUDFLARE_ACCESS_SYNC_*): the status says so,
 // officers can't read it, and the owner actions refuse without touching Cloudflare.
 const syncStatus = await call('accessSyncStatus', { who: directorA });
@@ -1301,6 +1337,7 @@ for (let i = 0; i < 31; i++) {
 const D1 = 'requires a D1 connection';
 const SETTLING = 'needs a merge that stopped half way: member_merge_found_test.go';
 const SYNC = 'needs the Cloudflare Access sync, off here: access_sync_test.go, access_sync_takeover_test.go';
+const GROUPS = 'needs Cloudflare Access verification, off here: invite_groups_test.go';
 const exceptions = {
   // Called here for the error only.
   errorOnly: {
@@ -1308,6 +1345,7 @@ const exceptions = {
     memberUpdate: D1, memberRemove: D1, memberRestore: D1, memberDeletePreview: D1, memberDelete: D1, memberFormerMark: D1, memberFormerClear: D1,
     accessSyncApprove: SYNC, accessSyncDriftChecked: SYNC, accessSyncPause: SYNC, accessSyncResume: SYNC, accessSyncRestore: SYNC,
     accessSyncTakeOverPreview: SYNC, accessSyncTakeOver: SYNC, accessSyncRelease: SYNC,
+    inviteGroupCreate: GROUPS, inviteGroupPeopleAdd: GROUPS, inviteGroupLink: GROUPS,
     eventLumaRefresh: 'reads the event from Luma over the network: luma_test.go',
     eventLumaGuestSet: 'changes the guest on Luma, with a real API key: luma_test.go',
     lumaWebhook: 'registers a webhook with Luma, for a public https address: lumasync_test.go',

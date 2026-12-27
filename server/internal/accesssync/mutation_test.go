@@ -25,6 +25,7 @@ func TestGuardMutantsAreCaught(t *testing.T) {
 		{"G1", func() func() { return swap(&g1Ours, func(store.AccessMember, bool) bool { return true }) }},
 		{"G2", func() func() { return swap(&g2Owner, func(*Input, string) bool { return false }) }},
 		{"G3", func() func() { return swap(&g3Size, func(*Input, *Plan, int) *Hold { return nil }) }},
+		{"G3 groups", func() func() { return swap(&g3Groups, noHold) }},
 		{"G4", func() func() { return swap(&g4Empty, noHold) }},
 		{"G5", func() func() { return swap(&g5Drift, noHold) }},
 		{"G6", func() func() { return swap(&g6RemovedByHand, func(store.AccessMember, bool) bool { return false }) }},

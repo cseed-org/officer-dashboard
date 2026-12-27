@@ -1,0 +1,41 @@
+@layer features {
+/* ───────────── Invite a group ───────────── */
+.group-rows {container-type:inline-size;display:grid;gap:8px;min-width:0;}
+.group-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;align-items:start;gap:8px;}
+.group-row .icon-btn {width:var(--ctl-form);height:var(--ctl-form);min-height:0;color:var(--muted);}
+.group-row .icon-btn:disabled {visibility:hidden;}
+/* One heading per column: the first row's labels. The others keep theirs for screen readers. */
+@container (min-width:481px) {
+  .group-row:not(:nth-child(2)) .field-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .group-row:nth-child(2) .icon-btn {margin-top:22px;}
+}
+@container (max-width:480px) {
+  .group-row {grid-template-columns:minmax(0,1fr) auto;padding-bottom:12px;border-bottom:1px solid var(--line);}
+  .group-row > .field {grid-column:1;}
+  .group-row .icon-btn {grid-area:1 / 2;margin-top:22px;}
+}
+.group-rows-foot {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;}
+.group-missing {display:grid;gap:16px;margin:0;padding:0;list-style:none;}
+.group-missing li {display:grid;justify-items:start;gap:4px;}
+
+.group-view {padding-top:4px;}
+.group-people h3 {margin:0;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:var(--fs-13);font-weight:600;}
+.group-people > p {padding-top:8px;}
+.group-people ul {margin:0;padding:0;list-style:none;}
+.group-people li {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;min-height:44px;padding:6px 0;border-bottom:1px solid var(--line);font-size:var(--fs-13);}
+.group-person {display:grid;min-width:0;}
+.group-person > * {overflow-wrap:anywhere;}
+.group-person strong {font-weight:500;}
+.group-person-side {display:flex;flex:none;align-items:center;gap:8px;}
+[data-group-skipped] .group-person-side {flex:0 1 auto;text-align:right;}
+.group-emails {display:grid;gap:2px;max-height:200px;margin:0;padding:0;overflow:auto;list-style:none;font-family:var(--mono);font-size:var(--fs-12);overflow-wrap:anywhere;}
+.group-actions {display:flex;flex:1;flex-wrap:wrap;gap:8px;}
+.drawer-foot .group-actions .btn {flex:none;}
+@media (max-width:767px) {
+  .group-actions {display:contents;}
+  .drawer-foot:has(.group-actions) .btn {flex:1 0 40%;}
+}
+.group-name {min-height:0;padding:0;font-weight:500;text-align:left;}
+[data-invite-groups] {margin-bottom:16px;}
+[data-invite-groups] > .notice {margin:8px 12px;}
+}
