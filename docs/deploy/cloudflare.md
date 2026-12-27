@@ -202,7 +202,9 @@ pass Access with a Cloudflare **service token**: two values they send as headers
    - **Access policies:** a new policy named `Service token`, Action **Service Auth** (not
      **Allow**, which would show the bot the sign-in page). **Include** → selector **Service Token** →
      `officer-dashboard services`.
-   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles):
+   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles).
+     First update the dashboard to a version that offers `bot:launchpad-roles` in **Settings → Service tokens**,
+     then add the path and the token: an older `scripts/setup` reports them as `drift`.
      1. Create a second service token, as in step 1, named exactly `officer-dashboard Discord roles`. Only
         that bot gets it.
      2. In this same application (**Applications** → its menu → **Edit**), add a public hostname with the path
