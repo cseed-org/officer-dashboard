@@ -344,6 +344,42 @@ for (const [name, before, entry] of [
     }
   });
 
+test('saving notes while a CSV import runs keeps Close off until the import answers', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const ev = await makeEvent(a.page);
+  const { page } = a;
+  let refuse = () => {};
+  const held = new Promise<void>((r) => (refuse = r));
+  try {
+    await page.route('**/api/events/import', async (route) => {
+      await held;
+      await route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The import stopped halfway.' } } });
+    });
+    await page.goto(`/events?id=${ev.id}`);
+    await edit(page);
+    await page.keyboard.type('Bring badges');
+    const form = openDialog(page).locator('form.import-form');
+    await form.locator('input[type="file"]').setInputFiles({ name: 'guests.csv', mimeType: 'text/csv', buffer: Buffer.from('name,email\n') });
+    await form.getByRole('button', { name: 'Import', exact: true }).click();
+    const close = openDialog(page).getByRole('button', { name: 'Close', exact: true });
+    await expect(form.getByRole('button', { name: 'Importing…' })).toBeVisible();
+    await expect(close).toBeDisabled();
+    await saveNotes(page);
+    await expect(section(page)).toContainText('Notes saved.');
+    await expect(form.getByRole('button', { name: 'Importing…' })).toBeVisible();
+    await expect(close).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(form).toBeVisible();
+    refuse();
+    await expect(form.getByRole('alert')).toContainText('The import stopped halfway.');
+    await expect(close).toBeEnabled();
+  } finally {
+    refuse();
+    await page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+  }
+});
+
 test('an entry that arrives on another tab of the project shows when the officer comes back', async ({ browser }) => {
   const a = await onProject(browser, 'Before');
   const b = await officer(browser, 'officer');
