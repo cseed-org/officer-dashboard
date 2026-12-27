@@ -52,6 +52,8 @@ test('the menu opens Dobby, signed in without a click', async ({ page }) => {
 for (const theme of THEMES) {
   test(`${theme}: the frame takes the height left in the window, and Dobby scrolls inside it`, async ({ page }) => {
     await useTheme(page, theme);
+    // Playwright's own preference, light, would hide what the frame gets from the dashboard.
+    await page.emulateMedia({ colorScheme: null });
     await devSignIn(page, { as: 'officer' }, '/dobby');
     await expect(inside(page).locator('#who')).toBeVisible();
     await settle(page);

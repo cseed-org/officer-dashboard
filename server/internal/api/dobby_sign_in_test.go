@@ -214,7 +214,7 @@ func TestDobbySignInRefusals(t *testing.T) {
 	if rec.Code != 403 || rec.Header().Get("Location") != "" {
 		t.Errorf("an agent acting for the owner: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	expectStatus(t, "a write", e.post(dobbySignInPath+"?state="+testState, nil, priya), 405)
+	expectStatus(t, "a write", e.post(dobbySignInPath+"?state="+testState, nil, priya), 404)
 }
 
 // Nothing in a request says where the code goes.
