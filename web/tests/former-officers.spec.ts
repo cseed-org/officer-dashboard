@@ -89,3 +89,14 @@ test('the question is refused when their teams changed since it was asked', asyn
   await expect(question(page).getByRole('alert')).toContainText('changed since you looked');
   expect(await marcus(page)).toMatchObject({ active: true });
 });
+
+test('the question names the bots that stop, when they made a key a bot uses', async ({ page }) => {
+  await page.route(`**${MARCUS}/activity`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), stopsBots: ['dobby', 'public'] } });
+  });
+  await manage(page);
+  await page.locator('[data-make-former]').click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once, because they use a key that Marcus Chen made.');
+  expect(await overflow(page)).toEqual([]);
+});

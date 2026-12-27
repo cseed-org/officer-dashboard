@@ -921,6 +921,7 @@ must((await call('officersList', { who: directorA })).json.officers.some((o) => 
 await call('officerDetail', { who: officer, params: { id: 'user-ava' } });
 const activity = await call('officerActivity', { who: officer, params: { id: 'user-priya' } });
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
+must(activity.json.stopsBots === undefined && Array.isArray((await call('officerActivity', { who: directorA, params: { id: 'user-priya' } })).json.stopsBots), 'only people who can turn an account off see which bots stop with it');
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 // A former officer: off every team with the account off, until "Make officer again" gives them a team.
