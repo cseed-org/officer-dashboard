@@ -1161,7 +1161,7 @@ CREATE TABLE luma_links (
  push_pending INTEGER NOT NULL DEFAULT 0 CHECK(push_pending IN (0,1)),
  pushed_at INTEGER,
  sync_error TEXT
-);
+, edited_at INTEGER, notes_at INTEGER);
 
 CREATE UNIQUE INDEX luma_links_luma_event ON luma_links(luma_event_id) WHERE luma_event_id IS NOT NULL;
 
@@ -1180,7 +1180,7 @@ CREATE TABLE luma_settings (
  webhook_id TEXT,
  updated_at INTEGER,
  updated_by TEXT REFERENCES users(id)
-);
+, plan_in_use TEXT NOT NULL DEFAULT 'none' CHECK(plan_in_use IN ('none','free','plus')));
 
 CREATE TABLE luma_status (
  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,

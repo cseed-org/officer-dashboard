@@ -60,7 +60,7 @@ func (s *Service) SetPlan(ctx context.Context, w *store.Queries, plan, by string
 	if err != nil {
 		return "", err
 	}
-	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET plan = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, s.ms(), by); err != nil {
+	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET plan_in_use = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, s.ms(), by); err != nil {
 		return "", err
 	}
 	return old, s.entered(ctx, w, before)

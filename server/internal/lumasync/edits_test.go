@@ -57,7 +57,7 @@ func (e *env) edit(id string, p store.EventPatch) {
 		if err := e.s.Relinked(e.ctx, w, was); err != nil {
 			return err
 		}
-		return e.s.Saved(e.ctx, w, id, nil)
+		return e.s.Edited(e.ctx, w, was, nil)
 	})
 }
 
@@ -221,7 +221,7 @@ func TestALateCancellationDoesNotUndoANewerEdit(t *testing.T) {
 	e.s.Pass(e.ctx)
 	signed := e.now.Add(time.Minute)
 	e.now = e.now.Add(2 * time.Minute)
-	e.edit("ev-1", store.EventPatch{Status: text("published")})
+	e.edit("ev-1", store.EventPatch{Name: text("Renamed here")})
 	data := map[string]any{"id": "evt-ev-1"}
 	if got := e.apply("late", "event.canceled", data, signed); got != "dashboard newer" || e.get("ev-1").Status != "published" || changed != 0 {
 		t.Fatalf("late cancellation: %s, status %s, %d calendar changes", got, e.get("ev-1").Status, changed)

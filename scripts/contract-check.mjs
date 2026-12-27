@@ -649,10 +649,10 @@ await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.even
   db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
   db.prepare("INSERT OR REPLACE INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract')").run(id);
   db.prepare("INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES (?, 'gst-contract', 'guest@example.org', 'approved', 0)").run(id);
-  db.exec("UPDATE luma_settings SET plan = 'plus'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'plus'");
   const listed = await call('eventLumaGuests', { who: officer, params: { id } });
   must(listed.json.guests[0]?.id === 'gst-contract' && listed.json.counts.approved === 1, 'Luma guests listed', listed.json);
-  db.exec("UPDATE luma_settings SET plan = 'none'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'none'");
   await call('lumaKeyDelete', { who: leadership });
 }
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.

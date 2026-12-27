@@ -22,7 +22,7 @@ import { DesignSection, designSummary } from './DesignSection';
 import { OfficerPicker } from './HostPickers';
 import { WhenFields } from './WhenFields';
 import { LumaSlot } from './luma/LumaSlot';
-import { changedTexts, EventTextFields, type EventTextValues, textsRefused, textsSaved, useEventTexts, usesLumaText } from './EventTexts';
+import { changedTexts, emptyLumaNote, EventTextFields, type EventTextValues, textsRefused, textsSaved, useEventTexts, usesLumaText } from './EventTexts';
 
 type Detail = EventDetailResponse['event'];
 /** What the footer says. `go`: where publishing is done, for a saved event. */
@@ -492,12 +492,12 @@ function EditorForm({
               <DesignSection need={d.designNeed} savedNeed={savedNeed} canSkip={canSkipDesign} eventId={id} requests={requests} onNeed={(designNeed) => setD({ ...d, designNeed })} leave={leave} />
             </Fold>
           </Folds>
-          <EventTextFields value={d} errors={errors} live={texts} luma={usesLumaText(plan, d.noLuma)} onLuma={!!event?.luma.lumaEventId} onChange={(v) => setD((cur) => ({ ...cur, ...v }))} onAdopt={(v) => setClean((cur) => ({ ...cur, ...v }))} />
+          <EventTextFields value={d} saved={clean} errors={errors} live={texts} luma={usesLumaText(plan, d.noLuma) || !!errors.lumaDescription} onLuma={!!event?.luma.lumaEventId} onChange={(v) => setD((cur) => ({ ...cur, ...v }))} onAdopt={(v) => setClean((cur) => ({ ...cur, ...v }))} />
         </div>
       </DrawerBody>
       <DrawerFoot>
         <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
-          {note.text}
+          {note.text}{said?.tone !== 'negative' && emptyLumaNote(plan, d)}
           {id && note.go && (
             <>
               {' '}

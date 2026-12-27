@@ -3,7 +3,7 @@
  * description, which anyone can read there. The second shows only while Luma Plus is in force (the
  * plan the server reports is Free without a key) and the event uses Luma; hidden, its text is kept.
  */
-import type { EventDetailResponse, EventUpsertRequest, LumaPlan } from '../../../lib/contracts';
+import type { EventDetailResponse, EventStatus, EventUpsertRequest, LumaPlan } from '../../../lib/contracts';
 import { usePresence, type Presence } from '../../../lib/live';
 import { href } from '../../../lib/routes';
 import { Badge, describe, Field } from '../../components/kit';
@@ -20,6 +20,10 @@ export interface EventTextValues {
 }
 
 export const usesLumaText = (plan: LumaPlan, noLuma: boolean) => plan === 'plus' && !noLuma;
+
+/** Said beside Save while the event would be on Luma without a text. */
+export const emptyLumaNote = (plan: LumaPlan, d: { noLuma: boolean; status: EventStatus; lumaDescription: string }) =>
+  usesLumaText(plan, d.noLuma) && d.status !== 'cancelled' && !d.lumaDescription.trim() ? ' The Luma description is empty.' : '';
 
 const publicHint = (onLuma: boolean) => (onLuma ? 'Anyone can read this on the event’s Luma page.' : 'Anyone can read this once the event is on Luma.');
 
@@ -58,6 +62,7 @@ const LUMA_LABEL = (
 
 export function EventTextFields({
   value,
+  saved,
   errors,
   live,
   luma,
@@ -66,9 +71,11 @@ export function EventTextFields({
   onAdopt,
 }: {
   value: EventTextValues;
+  /** What the form counts as saved. */
+  saved: EventTextValues;
   errors: Record<string, string>;
   live: ReturnType<typeof useEventTexts>;
-  /** Show the Luma description. */
+  /** Show the Luma description: also hidden by No Luma when its save was refused, to answer there. */
   luma: boolean;
   onLuma: boolean;
   onChange: (next: Partial<EventTextValues>) => void;
@@ -93,6 +100,7 @@ export function EventTextFields({
             <RichText
               maxLength={LUMA_MAX}
               value={value.lumaDescription}
+              base={saved.lumaDescription}
               onChange={(lumaDescription) => onChange({ lumaDescription })}
               onAdopt={(lumaDescription) => onAdopt({ lumaDescription })}
               presence={live.lumaDescription}

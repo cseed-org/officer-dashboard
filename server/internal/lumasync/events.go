@@ -93,6 +93,46 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 	return nil
 }
 
+// Edited is Saved after a change of an event: it queues work only when the save changed something Luma
+// gets, or No Luma or the status. Saving the officers' notes sends nothing, so it can't put older
+// values back over a change made on Luma that hasn't arrived here. was is the event before the save.
+func (s *Service) Edited(ctx context.Context, w *store.Queries, was *store.Event, noLuma *bool) error {
+	e, err := w.EventByID(ctx, was.ID)
+	if err != nil {
+		return err
+	}
+	l, err := linkOf(ctx, w, was.ID)
+	if err != nil {
+		return err
+	}
+	if noLuma != nil && *noLuma != l.noLuma || lumaDiffers(was, e) {
+		return s.Saved(ctx, w, was.ID, noLuma)
+	}
+	_, err = w.Conn().ExecContext(ctx, `UPDATE luma_links SET edited_at = ?, notes_at = ? WHERE event_id = ?`, editedAt(was, l), int64(e.UpdatedAt), was.ID)
+	return err
+}
+
+// lumaDiffers says whether two versions of an event differ in what Luma gets of it, in its link or
+// in its status.
+func lumaDiffers(a, b *store.Event) bool {
+	aStart, aEnd := eventTimes(a)
+	bStart, bEnd := eventTimes(b)
+	return a.Name != b.Name || !aStart.Equal(bStart) || !aEnd.Equal(bEnd) || deref(a.Location) != deref(b.Location) || a.Status != b.Status ||
+		!same(a.Capacity, b.Capacity) || !same(a.CoverUpdatedAt, b.CoverUpdatedAt) || !same(a.LumaDescription, b.LumaDescription) ||
+		!same(a.LumaURL, b.LumaURL) || !same(a.LumaID, b.LumaID)
+}
+
+func same[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// editedAt is when the event last changed for Luma, in milliseconds: its last save, or the one
+// before when only the notes were saved since.
+func editedAt(e *store.Event, l link) int64 {
+	if l.editedAt != nil && l.notesAt != nil && *l.notesAt == int64(e.UpdatedAt) {
+		return *l.editedAt
+	}
+	return int64(e.UpdatedAt)
+}
+
 // Relinked drops what waits for the event's old link when the save changed the link, so no edit
 // goes to the other Luma event, and the figures read from the old page, unless Plus reads a linked
 // Luma event. Milestones stay: each is sent once per event. was is the event before the save. Call
@@ -154,15 +194,17 @@ type link struct {
 	pending     bool
 	syncError   *string
 	pushedAt    *int64
-	found       bool
+	// notesAt is the last save that changed nothing for Luma, editedAt the save before it (editedAt).
+	editedAt, notesAt *int64
+	found             bool
 }
 
 func linkOf(ctx context.Context, q *store.Queries, eventID string) (link, error) {
 	var l link
 	var id, u sql.NullString
 	var pending int
-	err := q.Conn().QueryRowContext(ctx, `SELECT no_luma, luma_event_id, url, push_pending, sync_error, pushed_at FROM luma_links WHERE event_id = ?`, eventID).
-		Scan(&l.noLuma, &id, &u, &pending, &l.syncError, &l.pushedAt)
+	err := q.Conn().QueryRowContext(ctx, `SELECT no_luma, luma_event_id, url, push_pending, sync_error, pushed_at, edited_at, notes_at FROM luma_links WHERE event_id = ?`, eventID).
+		Scan(&l.noLuma, &id, &u, &pending, &l.syncError, &l.pushedAt, &l.editedAt, &l.notesAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, nil
 	}

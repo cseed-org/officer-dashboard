@@ -202,12 +202,13 @@ func (s *Service) planOf(ctx context.Context, q *store.Queries) (string, error) 
 	return plan, err
 }
 
-// effectivePlan is the one place the plan in force is decided. chosen is the owner's
+// effectivePlan is the one place the plan in force is decided. It reads plan_in_use; the column plan
+// says none, for versions before the notes, which would send them to Luma (migration 0073). chosen is the owner's
 // choice (Free when none was ever saved). Plus with no usable API key runs as Free and
 // stays chosen, so saving a key brings Plus back.
 func (s *Service) effectivePlan(ctx context.Context, q *store.Queries) (chosen, plan, reason string, err error) {
 	var at *int64
-	if err := q.Conn().QueryRowContext(ctx, `SELECT plan, updated_at FROM luma_settings WHERE id = 1`).Scan(&chosen, &at); err != nil {
+	if err := q.Conn().QueryRowContext(ctx, `SELECT plan_in_use, updated_at FROM luma_settings WHERE id = 1`).Scan(&chosen, &at); err != nil {
 		return PlanNone, PlanNone, ReasonChosen, err
 	}
 	switch {
