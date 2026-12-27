@@ -1,6 +1,6 @@
 import { useApi } from '../../../lib/api/useApi';
 import type { EventMeetingLine, EventMeetings } from '../../../lib/contracts';
-import { fmtDate, fmtShort } from '../../../lib/format';
+import { fmtDate, fmtShort, plural } from '../../../lib/format';
 import { href } from '../../../lib/routes';
 import { Async, Empty } from '../../components/states';
 import { CERTAINTY_LABEL } from './labels';
@@ -38,7 +38,7 @@ function EventCard({ e }: { e: EventMeetings }) {
         <Lines title="Last decision" lines={e.decision ? [e.decision] : []} none="Nothing decided yet" />
         <Lines title={`Open tasks: ${e.openTaskCount}`} lines={e.openTasks} none="No open tasks" />
       </div>
-      {hidden > 0 && <p class="muted small">And {hidden} more open tasks in the notes.</p>}
+      {hidden > 0 && <p class="muted small">And {plural(hidden, 'more open task')} in the notes.</p>}
     </article>
   );
 }
