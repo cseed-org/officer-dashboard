@@ -42,69 +42,6 @@ func loadEventCatalog(ctx context.Context, q *store.Queries) (*catalog, error) {
 	return cat, nil
 }
 
-func (c *Ctx) eventsList() error {
-	if _, err := c.officer(); err != nil {
-		return err
-	}
-	var when string
-	var qtext, from, to validate.Field[string]
-	var cursor string
-	var limit int
-	if err := c.query(func(r *validate.Reader) {
-		cursor, limit = pageQuery(r)
-		when = r.Str("when", validate.S{Enum: []string{"upcoming", "past", "all"}, HasDef: true, Default: "all"}).V
-		qtext = r.Str("q", validate.S{Max: 100})
-		from = r.Str("from", validate.S{Format: "date"})
-		to = r.Str("to", validate.S{Format: "date"})
-	}); err != nil {
-		return err
-	}
-	ctx := c.Context()
-	q := c.S.db.Read()
-	cat, err := loadEventCatalog(ctx, q)
-	if err != nil {
-		return err
-	}
-	f := store.EventFilter{When: when, Search: qtext.V, Limit: limit + 1, Now: c.S.now()}
-	if from.V != "" || to.V != "" {
-		zone := c.S.effectiveZone(ctx, c.User.ID)
-		if from.V != "" {
-			day, _ := time.ParseInLocation("2006-01-02", from.V, zone)
-			f.From = &day
-		}
-		if to.V != "" {
-			day, _ := time.ParseInLocation("2006-01-02", to.V, zone)
-			end := day.AddDate(0, 0, 1)
-			f.To = &end
-		}
-	}
-	if cursor != "" {
-		f.CursorMs, f.CursorID, err = parseCursor(cursor)
-		if err != nil || cursorKey(f.CursorMs, f.CursorID) != cursor {
-			// Preserve the lexical cursors older clients could send. Canonical cursors
-			// use the indexed tuple comparison.
-			f.CursorRaw = cursor
-		} else {
-			f.HasCursor = true
-		}
-	}
-	rows, err := q.EventPage(ctx, f)
-	if err != nil {
-		return err
-	}
-	var p page[EventsListItem]
-	if len(rows) > limit {
-		last := eventKey(rows[limit-1])
-		p.NextCursor = &last
-		rows = rows[:limit]
-	}
-	if p.Items, err = c.eventsListItems(ctx, q, cat, rows); err != nil {
-		return err
-	}
-	writeJSON(c.W, 200, p)
-	return nil
-}
-
 type eventInput struct {
 	TentativeFrom validate.Field[string]
 	TentativeTo   validate.Field[string]
@@ -341,7 +278,7 @@ func (c *Ctx) eventUpdate() error {
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	var out EventListItem
-	err := c.S.db.Write(ctx, func(w *store.Queries) error {
+	err := c.write(func(w *store.Queries) error {
 		if err := c.officerIn(w); err != nil {
 			return err
 		}

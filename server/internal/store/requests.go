@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -34,17 +35,24 @@ type Request struct {
 	DecidedAt        *int64
 	CreatedAt        Ms
 	UpdatedAt        Ms
+	// TokenCreators are the officers whose service tokens created or submitted it.
+	TokenCreators []string
 }
 
 const requestCols = `id, number, requester_id, type, title, vendor, item_url, quantity, unit_cost_cents, tax_ship_cents, total_cents, actual_total_cents,
-	expense_account_id, fund_id, event_id, functional_class, justification, needed_by, status, submitted_at, decided_at, created_at, updated_at`
+	expense_account_id, fund_id, event_id, functional_class, justification, needed_by, status, submitted_at, decided_at, created_at, updated_at,
+	(SELECT json_group_array(user_id) FROM purchase_request_token_creators WHERE request_id = purchase_requests.id)`
 
 func scanRequest(s interface{ Scan(...any) error }) (*Request, error) {
 	var r Request
 	var sub, dec *Ms
+	var creators string
 	err := s.Scan(&r.ID, &r.Number, &r.RequesterID, &r.Type, &r.Title, &r.Vendor, &r.ItemURL, &r.Quantity, &r.UnitCostCents, &r.TaxShipCents, &r.TotalCents, &r.ActualTotalCents,
-		&r.ExpenseAccountID, &r.FundID, &r.EventID, &r.FunctionalClass, &r.Justification, &r.NeededBy, &r.Status, &sub, &dec, &r.CreatedAt, &r.UpdatedAt)
+		&r.ExpenseAccountID, &r.FundID, &r.EventID, &r.FunctionalClass, &r.Justification, &r.NeededBy, &r.Status, &sub, &dec, &r.CreatedAt, &r.UpdatedAt, &creators)
 	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(creators), &r.TokenCreators); err != nil {
 		return nil, err
 	}
 	r.SubmittedAt, r.DecidedAt = msPtr(sub), msPtr(dec)
@@ -235,6 +243,11 @@ func (q *Queries) DeleteRequestWithAttachments(ctx context.Context, id string) e
 	return err
 }
 
+// RequestFiledByToken records that a service token of this officer created or submitted a request.
+func (q *Queries) RequestFiledByToken(ctx context.Context, requestID, creatorID string) error {
+	return q.Exec(ctx, `INSERT INTO purchase_request_token_creators(request_id, user_id) VALUES(?, ?) ON CONFLICT DO NOTHING`, requestID, creatorID)
+}
+
 // StatusChange is the set of columns a lifecycle move writes.
 type StatusChange struct {
 	Status           string
@@ -413,16 +426,18 @@ func (q *Queries) InsertJob(ctx context.Context, j Job) error {
 		j.ID, j.RequestID, j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.LastError, j.ResultJSON, int64(j.CreatedAt), int64(j.UpdatedAt))
 }
 
-// JobsByStatus lists jobs in a status, oldest first, without those for excludeRequester's own requests.
-func (q *Queries) JobsByStatus(ctx context.Context, status, excludeRequester string) ([]Job, error) {
+// JobsByStatus lists jobs in a status, oldest first, without those for requests that this officer
+// made, or that a service token they created filed.
+func (q *Queries) JobsByStatus(ctx context.Context, status, exclude string) ([]Job, error) {
 	// A queued job is only claimable while its request is approved (a person may have moved
 	// it to "buying" by hand), so the agent's queue leaves the rest out.
-	where := ` WHERE status = ? AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?)`
+	where := ` WHERE status = ?1 AND request_id IN (SELECT id FROM purchase_requests WHERE requester_id <> ?2)
+		AND NOT EXISTS (SELECT 1 FROM purchase_request_token_creators t WHERE t.request_id = fulfillment_jobs.request_id AND t.user_id = ?2)`
 	if status == "queued" {
 		where += ` AND request_id IN (SELECT id FROM purchase_requests WHERE status = 'approved')`
 	}
 	var out []Job
-	err := iter(q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, excludeRequester)).each(func(rows *sql.Rows) error {
+	err := iter(q.q.QueryContext(ctx, `SELECT `+jobCols+` FROM fulfillment_jobs`+where+` ORDER BY created_at, rowid`, status, exclude)).each(func(rows *sql.Rows) error {
 		j, err := scanJob(rows)
 		if err != nil {
 			return err

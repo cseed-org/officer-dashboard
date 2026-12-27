@@ -700,7 +700,7 @@ func (c *Ctx) lookups() error {
 	}
 	expense := []accounting.AccountRef{}
 	for _, a := range cat.accounts {
-		if a.Active && a.Budgetable && a.Type == "expense" {
+		if requestable(&a) {
 			expense = append(expense, a.Ref())
 		}
 	}

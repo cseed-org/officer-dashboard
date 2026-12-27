@@ -139,7 +139,8 @@ type Server struct {
 	hookLimit                   *rateLimiter
 	refreshLimit, registerLimit *rateLimiter
 	registerIPLimit             *rateLimiter
-	mcpLimit                    *rateLimiter  // keyed by OAuth grant id
+	mcpLimit                    *rateLimiter // keyed by OAuth grant id
+	dobbyLimit                  dobbyLimits
 	mcpInFlight                 chan struct{} // global upload/body memory budget
 	mcpGrantMu                  sync.Mutex
 	mcpGrantInFlight            map[string]int // per-grant fairness within the global budget
@@ -249,6 +250,7 @@ func New(cfg Config) *Server {
 	s.hookLimit = newRateLimiter(120, cfg.Now)
 	s.orgHookDebounce = 3 * time.Second
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
+	s.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}
 	secret := ""
@@ -300,6 +302,8 @@ type Ctx struct {
 	SessionID string
 	// Agent is the MCP agent grant id when an agent is acting as User; "" otherwise.
 	Agent string
+	// dobby is the change Dobby is making as User; nil otherwise.
+	dobby *dobbyWrite
 }
 
 func (c *Ctx) Context() context.Context { return c.R.Context() }

@@ -176,12 +176,9 @@ func (c *Ctx) buildspaceProjectSave() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	p := store.BuildspaceProject{ID: c.R.PathValue("id"), UpdatedAt: c.S.nowMs()}
+	p := store.BuildspaceProject{ID: c.R.PathValue("id")}
 	if err := c.jsonBody(func(r *validate.Reader) {
-		p.Name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 200}).V
-		p.Description = r.Str("description", validate.S{Max: 10000}).V
-		p.Track = r.Str("track", validate.S{Req: true, Enum: buildspaceTracks}).V
-		p.Stage = r.Str("stage", validate.S{Req: true, Enum: buildspaceStages}).V
+		readProjectText(r, true).apply(&p)
 		p.Links = r.Strings("links", true, 0, 10, nil, 2000)
 		p.MentorIDs = r.Strings("mentorIds", true, 0, 2, nil, 64)
 		p.CohortID = r.Str("cohortId", validate.S{Min: 1, Max: 64}).V
@@ -192,6 +189,37 @@ func (c *Ctx) buildspaceProjectSave() error {
 	if len(p.ID) > 64 || p.ID == "" {
 		return badRequest("Invalid project ID")
 	}
+	p, err := c.saveProject(p, nil)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"project": p})
+	return nil
+}
+
+// projectText is the part of a project that Dobby may change too.
+type projectText struct{ Name, Description, Track, Stage validate.Field[string] }
+
+func readProjectText(r *validate.Reader, whole bool) projectText {
+	return projectText{
+		Name:        r.Str("name", validate.S{Req: whole, Trim: true, Min: 1, Max: 200}),
+		Description: r.Str("description", validate.S{Max: 10000}),
+		Track:       r.Str("track", validate.S{Req: whole, Enum: buildspaceTracks}),
+		Stage:       r.Str("stage", validate.S{Req: whole, Enum: buildspaceStages}),
+	}
+}
+
+func (t projectText) apply(p *store.BuildspaceProject) {
+	for field, to := range map[*validate.Field[string]]*string{&t.Name: &p.Name, &t.Description: &p.Description, &t.Track: &p.Track, &t.Stage: &p.Stage} {
+		if field.Has() {
+			*to = field.V
+		}
+	}
+}
+
+// saveProject saves p whole. With change, it saves the stored project with that change instead, and
+// there must be one.
+func (c *Ctx) saveProject(p store.BuildspaceProject, change func(p *store.BuildspaceProject) error) (store.BuildspaceProject, error) {
 	err := c.officerWrite(func(q *store.Queries) error {
 		b, err := q.BuildspaceRoster(c.Context())
 		if err != nil {
@@ -199,6 +227,16 @@ func (c *Ctx) buildspaceProjectSave() error {
 		}
 		seen := map[string]bool{}
 		old := b.Project(p.ID)
+		if change != nil {
+			if old == nil {
+				return store.ErrNotFound
+			}
+			p = *old
+			if err := change(&p); err != nil {
+				return err
+			}
+		}
+		p.UpdatedAt = c.S.nowMs()
 		for _, id := range p.MentorIDs {
 			m := b.Mentor(id)
 			if m == nil || seen[id] {
@@ -240,11 +278,7 @@ func (c *Ctx) buildspaceProjectSave() error {
 		}
 		return c.audit(c.Context(), q, "buildspace_launchpad.project.saved", "buildspace_launchpad_project", p.ID, before, p)
 	})
-	if err != nil {
-		return err
-	}
-	writeJSON(c.W, 200, map[string]any{"project": p})
-	return nil
+	return p, err
 }
 
 // checkLinks requires http(s) URLs with a host.

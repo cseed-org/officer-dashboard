@@ -193,6 +193,9 @@ type RequestDetail struct {
 	// MaxSettlementCents caps the actual total this viewer may record when settling; null
 	// when they cannot settle or are uncapped (owners).
 	MaxSettlementCents *int64 `json:"maxSettlementCents"`
+	// OtherApproverNeeded: this viewer may approve purchases, but a service token they created filed
+	// the request, so the next step is another approver's.
+	OtherApproverNeeded bool `json:"otherApproverNeeded"`
 }
 
 type FulfillmentJob struct {

@@ -84,7 +84,8 @@ Resource rules still apply on top: nobody approves or settles their own purchase
 only the requester approves a design version in review, purchase drafts stay private to the requester and to
 **Approve purchases** (in search too), and receipts open for the uploader, the requester and **Approve
 purchases**. Holders of **Approve purchases** settle up to the approved estimate plus the agent tolerance;
-larger amounts need an owner. A service token cannot buy or settle its creator's own requests. See [API
+larger amounts need an owner. A service token cannot buy or settle its creator's own requests, and whoever
+created a token doesn't approve, settle or close the requests filed through it. See [API
 reference](api.md) for endpoint-specific behavior and [Route authorization](security/route-authorization.md)
 for every route. Source: `server/internal/auth/permissions.go`, `server/internal/api/permissions.go`,
 `server/internal/store/permissions.go`.
@@ -137,8 +138,9 @@ person's very next request.
   remounting and offers a reload, so no draft is lost.
 - **Service tokens** act as their creator. A token works only while its creator is active and holds **Audit
   log and tokens**, plus the permission its scope needs (`agent:jobs`: **Approve purchases**;
-  `ingest:buildspace` and `bot:launchpad-roles`: **Manage Launchpad**). Losing one makes the token answer 401 or 403; deactivation
-  revokes it.
+  `ingest:buildspace` and `bot:launchpad-roles`: **Manage Launchpad**; `dobby:write` and `dobby:requests`: **Admin**). Losing one makes
+  the token answer 401 or 403; deactivation revokes it. [Dobby](integrations.md#dobby)'s token names an officer
+  in each request, and gets only what that officer may do too.
 - **MCP agents** ([MCP agents](mcp.md)) act as the officer who connected them. Each tool requires the same
   permission as its route, read again on every call, so these rules apply to them unchanged; deactivation
   also disconnects every agent the person connected.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/money"
@@ -17,7 +18,7 @@ import (
 var bearerRE = regexp.MustCompile(`(?i)^Bearer ([^\s]+)$`)
 
 // authenticateToken checks the Bearer service token and its scope. Reads leave token
-// state unchanged; mutations stamp last_used_at inside their own transaction.
+// state unchanged, except Dobby's (dobbyUsed); mutations stamp last_used_at inside their own transaction.
 func (c *Ctx) authenticateToken(scope string) (*store.ServiceToken, error) {
 	t, err := c.serviceTokenIn(c.S.db.Read(), scope)
 	if err == nil {
@@ -71,6 +72,8 @@ func serviceScopePermission(scope string) auth.Permission {
 		return auth.ApprovePurchases
 	case "ingest:buildspace", "bot:launchpad-roles":
 		return auth.ManageLaunchpad
+	case "dobby:write", "dobby:requests":
+		return auth.Admin // the token acts as any officer Dobby names
 	default:
 		return ""
 	}
@@ -203,6 +206,9 @@ func (c *Ctx) agentJobClaim() error {
 		if r.RequesterID == tok.CreatedBy {
 			return conflict("This token's creator requested the purchase; a token made by someone else must buy it")
 		}
+		if slices.Contains(r.TokenCreators, tok.CreatedBy) {
+			return conflict("This token's creator also created the token that filed this purchase; a token made by someone else must buy it")
+		}
 		now := c.S.nowMs()
 		before := jobSnapshot(j)
 		j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.UpdatedAt = "claimed", &tok.ID, &now, j.Attempts+1, store.Ms(now)
@@ -282,6 +288,8 @@ func (c *Ctx) agentJobComplete() error {
 		// created. Claims refuse this; one made before that rule is held for someone else to settle.
 		case r.RequesterID == tok.CreatedBy:
 			heldMsg = "This token's creator requested the purchase; held for someone else who can approve purchases to settle"
+		case slices.Contains(r.TokenCreators, tok.CreatedBy):
+			heldMsg = "This token's creator also created the token that filed this purchase; held for someone else who can approve purchases to settle"
 		}
 		if heldMsg != "" {
 			// Terminal for the agent: the claim is cleared and the job is out of `queued`,

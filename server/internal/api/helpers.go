@@ -396,6 +396,7 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	for _, to := range purchases.NextStatuses(r.Type, r.Status) {
 		move := decideMove(r, viewer, approver, to, tol)
 		if move.Refusal != purchases.Allowed {
+			d.OtherApproverNeeded = d.OtherApproverNeeded || move.Refusal == purchases.TokenFiled
 			continue
 		}
 		d.AllowedTransitions = append(d.AllowedTransitions, to)
@@ -422,11 +423,11 @@ func (c *Ctx) savedRequest(w *store.Queries, r *store.Request) (RequestDetail, e
 
 func decideMove(r *store.Request, u *store.User, approver bool, to string, tol purchases.Tolerance) purchases.Decision {
 	return purchases.Decide(purchases.Request{Type: r.Type, Status: r.Status, RequesterID: r.RequesterID, TotalCents: r.TotalCents},
-		purchases.Officer{ID: u.ID, Approver: approver, Owner: u.IsOwner}, to, tol)
+		purchases.Officer{ID: u.ID, Approver: approver, Owner: u.IsOwner, FiledByToken: slices.Contains(r.TokenCreators, u.ID)}, to, tol)
 }
 
 // moveRefused is the answer to a move that purchases.Decide refuses.
-func moveRefused(why purchases.Refusal, action, from, to string) error {
+func moveRefused(why purchases.Refusal, owner bool, action, from, to string) error {
 	switch why {
 	case purchases.Allowed:
 		return nil
@@ -441,6 +442,12 @@ func moveRefused(why purchases.Refusal, action, from, to string) error {
 		return forbidden("You cannot approve your own request")
 	case purchases.OwnPayout:
 		return forbidden("Another purchase approver must settle or close your request")
+	case purchases.TokenFiled:
+		say := "A service token you created filed this request, so another purchase approver must approve, settle or close it. "
+		if owner {
+			say += "An amount over the approved estimate needs another owner. "
+		}
+		return forbidden(say + "If nobody else can, give another officer Approve purchases in Settings, under Teams.")
 	}
 	return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", from, to))
 }

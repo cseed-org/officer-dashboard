@@ -39,9 +39,9 @@ func (c *Ctx) officerIn(q *store.Queries) error {
 }
 
 // officerWrite is db.Write for an officer who is still active then (officerIn). A service token's
-// caller checks the token and its creator with serviceTokenIn.
+// caller checks the token and its creator with serviceTokenIn, and write checks Dobby.
 func (c *Ctx) officerWrite(fn func(w *store.Queries) error) error {
-	return c.S.db.Write(c.Context(), func(w *store.Queries) error {
+	return c.write(func(w *store.Queries) error {
 		if c.Token == nil {
 			if err := c.officerIn(w); err != nil {
 				return err
