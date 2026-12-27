@@ -35,7 +35,7 @@ export function InviteGroupsSection({ groups, onOpen }: { groups: InviteGroup[];
     { key: 'waiting', label: 'Waiting', width: '12%', hideUnder: 620, render: (g) => waitingOf(g).length },
     { key: 'made', label: 'Made', width: '14%', hideUnder: 1000, render: (g) => fmtDate(g.createdAt) },
     { key: 'status', label: 'Status', width: '16%', phone: 'status', title: groupUntil, render: status },
-    { key: 'actions', label: 'Actions', width: '12%', phone: 'figure', render: (g) => (
+    { key: 'actions', label: 'Actions', width: '12%', render: (g) => (
       <div class="tidy-invite-actions">
         {g.status === 'open' && <button type="button" class="btn btn--small" onClick={() => void copy(g)} aria-label={`Copy link for ${teamNames(g.subteams)}`}>Copy link</button>}
       </div>

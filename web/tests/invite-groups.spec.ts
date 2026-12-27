@@ -10,7 +10,7 @@ test.use({ contextOptions: { reducedMotion: 'reduce' } });
 const LINK = 'https://officers.example.org/join?invite=sample-link';
 const team = { id: 'team-events', name: 'Events' };
 const day = 864e5;
-const waits = (id: string, name: string, email: string, state = 'adding') => ({ id, name, email, joinedAt: null, userId: null, access: { email, state, detail: null } });
+const waits = (id: string, name: string, email: string, state = 'adding') => ({ id, name, email, joinedAt: null, userId: null, access: { email, state } });
 const joined = (id: string, name: string) => ({ id, name, email: null, joinedAt: new Date(Date.now() - day).toISOString(), userId: 'user-priya' });
 type Person = ReturnType<typeof waits> | ReturnType<typeof joined>;
 const makeGroup = (people: Person[], over: Record<string, unknown> = {}) => ({
