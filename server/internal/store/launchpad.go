@@ -151,13 +151,14 @@ type LaunchpadRole struct {
 }
 
 // LaunchpadRoles lists the active accounts linked to Discord: every mentor, and the builders of
-// active cohorts whose record and project are not archived.
+// active cohorts whose record and project are not archived. An account that has not finished
+// onboarding has no record of its own yet; the one an officer made in its cohort is found by Discord ID.
 func (q *Queries) LaunchpadRoles(ctx context.Context) ([]LaunchpadRole, error) {
 	out := []LaunchpadRole{}
 	err := iter(q.query(ctx, `SELECT a.discord_id,a.kind FROM buildspace_launchpad_accounts a LEFT JOIN buildspace_launchpad_cohorts c ON c.id=a.cohort_id
  WHERE a.status='active' AND a.discord_id<>'' AND (a.kind='mentor' OR (c.status='active' AND NOT EXISTS (
   SELECT 1 FROM buildspace_launchpad_people b JOIN buildspace_launchpad_projects p ON p.id=b.project_id
-  WHERE b.id=a.person_id AND (b.archived_at IS NOT NULL OR p.archived_at IS NOT NULL))))
+  WHERE (b.id=a.person_id OR (a.person_id IS NULL AND b.discord_id=a.discord_id AND b.cohort_id=a.cohort_id)) AND (b.archived_at IS NOT NULL OR p.archived_at IS NOT NULL))))
  ORDER BY a.discord_id`)).each(func(rows *sql.Rows) error {
 		var r LaunchpadRole
 		err := rows.Scan(&r.DiscordID, &r.Kind)

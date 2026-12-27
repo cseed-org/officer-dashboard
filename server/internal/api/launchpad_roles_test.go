@@ -62,6 +62,51 @@ func TestLaunchpadRolesFollowArchiving(t *testing.T) {
 	e.wantRoles("restored", seededRoles, bot)
 }
 
+// An account without a record of its own yet follows the record an officer made for it, found by
+// Discord ID, and only in its own cohort.
+func TestLaunchpadRolesArchivedBeforeOnboarding(t *testing.T) {
+	t.Parallel()
+	const id = "300000000000000001"
+	const without, with = seededRoles, `{"roles":[{"discordId":"100000000000000001","kind":"builder"},{"discordId":"200000000000000001","kind":"mentor"},{"discordId":"300000000000000001","kind":"builder"}]}`
+	const person = "/api/buildspace-launchpad/people/early-builder"
+	t.Run("same cohort", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		_, bot := rolesToken(e)
+		e.mustOK(e.do("PUT", person, map[string]any{"name": "Early builder", "projectId": "bs-moss", "joinedOn": "2026-10-05", "discordId": id}, e.officer()))
+		e.activate("lp-invite-sky", id)
+		e.wantRoles("before", with, bot)
+		e.mustOK(e.post(person+"/archive", nil, e.officer()))
+		e.wantRoles("archived", without, bot)
+		e.mustOK(e.post(person+"/restore", nil, e.officer()))
+		e.wantRoles("restored", with, bot)
+	})
+	for _, status := range []string{"active", "archived"} {
+		t.Run("archived in another cohort that is "+status, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			_, bot := rolesToken(e)
+			e.exec(`UPDATE buildspace_launchpad_people SET discord_id=?, archived_at=1 WHERE id='bs-person-13'`, id)
+			e.exec(`UPDATE buildspace_launchpad_cohorts SET status=? WHERE id='cohort-spring-2026'`, status)
+			e.activate("lp-invite-sky", id)
+			e.wantRoles("invited to the fall cohort", with, bot)
+		})
+	}
+}
+
+// The bot must never take a failure for "nobody has a role".
+func TestLaunchpadRolesDatabaseError(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, bot := rolesToken(e)
+	e.exec(`ALTER TABLE buildspace_launchpad_projects RENAME COLUMN archived_at TO gone`)
+	r := e.get(rolesPath, bot)
+	expectStatus(t, "broken query", r, 500)
+	if _, ok := r.Body["roles"]; ok || r.Body["error"] == nil {
+		t.Errorf("a database error answered %s", r.Raw)
+	}
+}
+
 func TestLaunchpadRolesWritesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

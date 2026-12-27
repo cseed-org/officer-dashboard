@@ -202,9 +202,18 @@ pass Access with a Cloudflare **service token**: two values they send as headers
    - **Access policies:** a new policy named `Service token`, Action **Service Auth** (not
      **Allow**, which would show the bot the sign-in page). **Include** → selector **Service Token** →
      `officer-dashboard services`.
-   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles), add
-     `api/bot` to this same application: the dashboard accepts one services audience. `scripts/setup` expects
-     the two paths above, so it then reports the third as `drift`; leave it.
+   - Only for the Discord bot that gives [Launchpad roles](../launchpad-cohorts.md#discord-roles):
+     1. Create a second service token, as in step 1, named exactly `officer-dashboard Discord roles`. Only
+        that bot gets it.
+     2. In this same application (**Applications** → its menu → **Edit**), add a public hostname with the path
+        `api/bot`. Don't make a separate application: the dashboard accepts one services audience. Don't use
+        **Public path overrides**: those skip Access.
+     3. In the `Service token` policy (**Access controls** → **Policies** → **Edit**), add a second **Include** →
+        **Service Token** → `officer-dashboard Discord roles`, and **Save**. Keep the first one: either token is
+        then enough.
+
+     Both tokens pass Access on all three paths; each bot's dashboard token limits what it can do.
+     `scripts/setup` accepts this path and this token, and reports any other as `drift`.
    - Do **not** add `api/orgcal` here. Service tokens with calendar scopes are valid in the dashboard, but at
      `/api/orgcal/` the browser sign-in policy stops an outside script. Changing that needs the owner's approval.
    - In the application's **Additional settings**, turn on **401 Response for Service Auth
@@ -242,12 +251,13 @@ Authorization: Bearer <the dashboard service token for that bot>
 | Bot | Where it lives | What its maintainer sets |
 | --- | --- | --- |
 | Discord check-in bot | its adapter is [`scripts/buildspace-discord-stub.mjs`](../../scripts/buildspace-discord-stub.mjs) | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the bot's environment |
-| Discord role bot | outside this repository | add both headers to every request to `/api/bot/launchpad-roles` |
+| Discord role bot | outside this repository | add both headers, with the values of `officer-dashboard Discord roles`, to every request to `/api/bot/launchpad-roles` |
 | Luma import | outside this repository | add both headers to its request |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
 This token does not go in `dashboard.env`. If the secret leaks: delete the token, create a new one, select it
-in the `Service token` policy, and update the bots.
+in the `Service token` policy, and update the bots. If only the Discord role bot's token leaks, replace that
+one; the other bots are not affected.
 
 ## 6. Turn off bot checks for agents
 
