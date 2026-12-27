@@ -384,7 +384,7 @@ How it stays safe:
 
   | Reason | What waits |
   | --- | --- |
-  | One pass would remove over 3 officers' emails or over a quarter of the dashboard's emails, or add over 10 | Everything, additions too |
+  | One pass would remove over 3 officers' emails or over a quarter of the dashboard's emails, or add over 10 (people from group invites have their own limit, below) | Everything, additions too |
   | The group would be left empty (or with only the setup placeholder), or the database has no active owner or no active accounts | Everything, additions too |
   | The group would grow past 900 rules (Cloudflare allows 1,000) | Everything, and nobody can approve it: remove rules by hand first |
   | More than 10 people from group invites, those added in the last 24 hours without an approval included | Only the people from group invites |

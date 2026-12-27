@@ -786,7 +786,7 @@ setup](deploy/cloudflare.md).
   setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers).
 - **Group invites.** Their additions wait (scope `group_adds`) when a pass has more than 10 of them, together
   with those added in the last 24 hours without an approval, across groups and inviters; everything else goes on.
-  Those that wait don't count toward the 10 additions of a pass. Making a group, adding people or fixing an email
+  They never count toward the 10 additions of a pass, so other additions and removals are held as without them. Making a group, adding people or fixing an email
   approves the plan at once when the caller has `approve_sign_in_changes`, this is its only hold, and its changes
   are exactly the additions of that request. Someone who already waits, any other change or a hand edit leaves
   everything waiting (`access: held`).

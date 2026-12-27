@@ -162,11 +162,8 @@ var (
 	// G3: hold a pass with many changes.
 	g3Size = func(in *Input, p *Plan, managed int) *Hold {
 		// Only removals of account emails count (review R-3).
-		// Additions g3Groups holds aren't written, so they stop nothing else.
-		r, a := 0, len(p.Adds)
-		if g3Groups(in, p) != nil {
-			a -= groupAdds(p)
-		}
+		// People of group invites have their own, stricter limit (g3Groups) and stop nothing else.
+		r, a := 0, len(p.Adds)-groupAdds(p)
 		for _, it := range p.Removes {
 			if it.Account {
 				r++
@@ -210,6 +207,9 @@ var (
 	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
 		left := p.RulesAfter
+		if g3Groups(in, p) != nil {
+			left -= groupAdds(p) // they wait, so they don't fill the group
+		}
 		if in.Group.Emails()[SetupPlaceholderEmail] {
 			left--
 		}

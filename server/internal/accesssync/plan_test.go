@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,7 +123,7 @@ var scenarios = map[string]func() error{
 			return fmt.Errorf("G3 groups: ten in 24 hours were held: %v", p.Holds)
 		}
 		in.RecentGroupAdds = 5
-		addWanted(in, "t", 5, "") // 15 additions, 9 without the group's
+		addWanted(in, "t", 5, "") // 15 additions, 9 of them on their own
 		delete(in.Wanted, "e@x.org")
 		p := Build(in)
 		add, remove, held := p.Decide(nil)
@@ -135,16 +136,16 @@ var scenarios = map[string]func() error{
 		if add, _, _ := p.Decide(&p.Fingerprint); len(add) != 15 {
 			return errors.New("G3 groups: an approval of the plan should let everyone in")
 		}
-		// The limit of one pass still counts everything it would write.
+		// The limit of one pass still holds the others, and by their own number alone.
 		addWanted(in, "u", 2, "")
 		if add, _, _ := Build(in).Decide(nil); len(add) != 0 {
 			return errors.New("G3 groups: 11 single invites next to a waiting group weren't held")
 		}
 		in = planInput()
-		addWanted(in, "g", 6, "group-1")
-		addWanted(in, "s", 5, "")
-		if !g3HoldsAll(Build(in)) {
-			return errors.New("G3 groups: 11 additions of both kinds in one pass weren't held")
+		addWanted(in, "g", 10, "group-1")
+		addWanted(in, "s", 10, "")
+		if p := Build(in); len(p.Holds) != 0 {
+			return fmt.Errorf("G3 groups: a group within its limit held others within theirs: %v", p.Holds)
 		}
 		return nil
 	},
@@ -230,6 +231,58 @@ var scenarios = map[string]func() error{
 		}
 		return nil
 	},
+}
+
+// People who wait don't fill the group: a pass that removes everyone else is still held.
+func TestG4DoesNotCountGroupPeopleWhoWait(t *testing.T) {
+	in := planInput()
+	in.OwnerEmails, in.Wanted = map[string]bool{}, map[string]Person{}
+	src := MemberFromInvite
+	for e, m := range in.Members {
+		m.Source = &src // no removal limit of G3
+		in.Members[e] = m
+	}
+	addWanted(in, "g", 3, "group-1")
+	if p := Build(in); has(holdsOf(p), "G4") {
+		t.Fatalf("three people would come in: %v", p.Holds)
+	}
+	in.RecentGroupAdds = HoldAdditions
+	p := Build(in)
+	if _, remove, _ := p.Decide(nil); !has(holdsOf(p), "G4") || len(remove) != 0 {
+		t.Fatalf("the group would be emptied while three people wait: removes %v, holds %v", remove, p.Holds)
+	}
+}
+
+// Whatever a group invite adds, the others in a plan are decided as if it weren't there, which is
+// how they are decided without group invites.
+func TestGroupInvitesChangeNothingForOthers(t *testing.T) {
+	r := rand.New(rand.NewSource(11))
+	for round := range 2000 {
+		seed, singles, removals, group := r.Intn(7), r.Intn(14), r.Intn(5), 1+r.Intn(14)
+		build := func(withGroup bool) (add, remove []string) {
+			in := planInput(string(EmailRule("hand@x.org")))
+			in.RecentRemovals = seed % 4
+			if seed > 4 { // edited by hand
+				other := "changed-by-hand"
+				in.State.GroupFingerprint = &other
+			}
+			addWanted(in, "s", singles, "")
+			for _, e := range []string{"b@x.org", "c@x.org", "d@x.org", "e@x.org"}[:removals] {
+				delete(in.Wanted, e)
+			}
+			if withGroup {
+				addWanted(in, "g", group, "group-1")
+				in.RecentGroupAdds = seed
+			}
+			add, remove, _ = Build(in).Decide(nil)
+			return slices.DeleteFunc(add, func(e string) bool { return strings.HasPrefix(e, "g") }), remove
+		}
+		a1, r1 := build(false)
+		a2, r2 := build(true)
+		if !slices.Equal(a1, a2) || !slices.Equal(r1, r2) {
+			t.Fatalf("round %d: %d singles, %d removals, a group of %d: adds %v, was %v; removes %v, was %v", round, singles, removals, group, a2, a1, r2, r1)
+		}
+	}
 }
 
 // addWanted invites n people, in the group invite groupID or ("") each on their own.
