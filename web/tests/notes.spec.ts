@@ -216,20 +216,26 @@ test('every way out of a project asks before notes being typed are lost', async 
       await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
       await expect(editorOf(page), name).toHaveText('Needs a mentor');
     }
+    // Given up for the question that follows: a No there does not leave an unguarded draft behind.
+    const giveUp = async () => {
+      await page.locator('[data-lifecycle="archive"]').click();
+      await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
+      await expect(question(page)).toContainText('Archive Noted');
+      await answer(page, false);
+      await expect(section(page).getByRole('button', { name: 'Add notes' })).toBeVisible();
+      expect(await stored(page, a.path)).toBe('');
+    };
+    await giveUp();
     // As a full page it is the same form, and is still guarded.
+    await edit(page);
+    await page.keyboard.type('Needs a mentor');
     await page.getByRole('button', { name: 'Open as full page' }).click();
     await expect(page).toHaveURL(new RegExp(`/${a.id}`));
     await expect(editorOf(page)).toHaveText('Needs a mentor');
     await page.locator('[data-record-back]').click();
     await expect(leaving(page)).toBeVisible();
     await leaving(page).getByRole('button', { name: 'Keep editing' }).click();
-    // Given up for the question that follows: a No there does not leave an unguarded draft behind.
-    await page.locator('[data-lifecycle="archive"]').click();
-    await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
-    await expect(question(page)).toContainText('Archive Noted');
-    await answer(page, false);
-    await expect(section(page).getByRole('button', { name: 'Add notes' })).toBeVisible();
-    expect(await stored(page, a.path)).toBe('');
+    await giveUp();
   } finally {
     await a.end();
   }

@@ -73,9 +73,9 @@ export function BuildspaceDetail({
   const { form, busy: sending, send } = useSending(undefined, true);
   // Leaving the form drops what was typed, which a refused entry still needs.
   const { leave } = useDrawerForm(false, sending);
-  // Leave notes being typed for a question of its own: cancelling that must not bring back a draft already given up.
+  // A question of its own waits until "Leave without saving?" is gone, or it would go with it. Cancelling it must not bring back the draft.
   const [draft, setDraft] = useState(0);
-  const drop = (run: () => void) => leave(() => (hasUnsavedEdits() && setDraft((n) => n + 1), run()));
+  const drop = (run: () => void) => leave(() => (hasUnsavedEdits() ? (setDraft((n) => n + 1), setTimeout(run)) : run()));
   useLayoutEffect(() => {
     onSending?.(sending);
     return () => onSending?.(false);
