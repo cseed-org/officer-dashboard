@@ -41,7 +41,7 @@ test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info
 test.beforeEach(async ({ page }) => {
   await page.route(/^https?:\/\/[^/]+\/api\//, (route) => {
     const path = new URL(route.request().url()).pathname;
-    const value = data[path];
+    const value = data[path] ?? (path.endsWith('/notes') ? { notes: { body: '', updatedAt: null } } : undefined);
     return value ? json(route, clone(value)) : json(route, { items: [], nextCursor: null, emails: [], ok: true });
   });
   await page.route('**/__regression*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><body><style>#fixture > .wc { width:640px; height:360px }</style><div id="fixture"></div></body></html>' }));
