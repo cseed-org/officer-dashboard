@@ -11,6 +11,8 @@ type Officer struct {
 	ID       string
 	Approver bool // holds Approve purchases
 	Owner    bool
+	// FiledByToken: a service token they created also created or submitted the request.
+	FiledByToken bool
 }
 
 // Refusal is why an officer may not make a move.
@@ -23,6 +25,7 @@ const (
 	OwnApproval // approving their own request, or sending it back to approved
 	NoSuchMove  // the lifecycle has no such move from this status
 	OwnPayout   // settling or closing their own request
+	TokenFiled  // either of these, for a request filed by a service token they created
 )
 
 // Decision is the answer to one move.
@@ -45,10 +48,14 @@ func Decide(r Request, o Officer, to string, tol Tolerance) Decision {
 		return Decision{Refusal: NotApprover}
 	case to == "approved" && own:
 		return Decision{Refusal: OwnApproval}
+	case to == "approved" && o.FiledByToken:
+		return Decision{Refusal: TokenFiled}
 	case !CanTransition(r.Type, r.Status, to):
 		return Decision{Refusal: NoSuchMove}
 	case paysOut(to) && own:
 		return Decision{Refusal: OwnPayout}
+	case paysOut(to) && o.FiledByToken:
+		return Decision{Refusal: TokenFiled}
 	case Settles(to) && !o.Owner:
 		ceiling := MaxAgentSettlementCents(r.TotalCents, tol)
 		return Decision{MaxCents: &ceiling}
@@ -61,5 +68,5 @@ func Settles(to string) bool { return to == "fulfilled" || to == "reimbursed" }
 
 // paysOut reports whether moving to `to` books or pays out money: settling, or closing (which
 // pays a reimbursement). The requester never makes these moves on their own request, whatever
-// their permissions.
+// their permissions, and neither does the creator of a service token that filed it.
 func paysOut(to string) bool { return Settles(to) || to == "closed" }

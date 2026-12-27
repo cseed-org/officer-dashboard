@@ -1,7 +1,7 @@
 // Package mcpcheck checks, from outside, that a deployed dashboard's MCP endpoint is
 // reachable the way agents reach it (docs/deploy/cloudflare.md):
 // both OAuth discovery documents, the 401 challenge on /mcp, the CORS preflight, the token
-// endpoint and the consent page, and that service callers (POST /api/ingest/luma) pass
+// endpoint and the consent page, that plain http is redirected or refused, and that service callers (POST /api/ingest/luma) pass
 // Access with an Access service token. It names Cloudflare interference specifically: an
 // Access sign-in redirect, a bot or WAF challenge, a WAF block, an edge-cached answer, a
 // tunnel that is down. Nothing it does by default changes the dashboard; Register opts in
@@ -110,6 +110,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 		clientID = c.register()
 	}
 	c.authorize(clientID)
+	c.plainHTTP()
 	c.calendarHook()
 	c.serviceCall(o.AccessClientID, o.AccessClientSecret)
 	switch {
@@ -307,8 +308,16 @@ func (c *checker) fail(name string, r *response, err error, expected string) {
 			c.add(Fail, name, i.what, hints[i.kind])
 			return
 		}
-		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), "")
+		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), c.schemeHint(r))
 	}
+}
+
+// schemeHint explains the dashboard's 400 for plain http when it answers an https call.
+func (c *checker) schemeHint(r *response) string {
+	if !strings.HasPrefix(c.base, "https://") || r.StatusCode != http.StatusBadRequest || !bytes.Contains(r.body, []byte("https only")) {
+		return ""
+	}
+	return "the dashboard was told that this https request came over plain http: a proxy in TRUSTED_PROXIES must send X-Forwarded-Proto with the visitor's scheme (docs/deploy/other-setups.md)"
 }
 
 func or(s, def string) string {
@@ -447,10 +456,42 @@ func (c *checker) token() {
 		return
 	}
 	if m := r.json(); m == nil || m["error"] != "invalid_grant" {
-		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), hints[kindEdge])
+		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), or(c.schemeHint(r), hints[kindEdge]))
 		return
 	}
 	c.add(Pass, name, `400 {"error":"invalid_grant"} from the dashboard`, "")
+}
+
+// plainHTTP checks that http://<dashboard>/mcp leads to https or is refused, so no agent sends
+// its token unencrypted. It sends none itself.
+func (c *checker) plainHTTP() {
+	host, ok := strings.CutPrefix(c.base, "https://")
+	if !ok {
+		return // a local server; Run warned already
+	}
+	name := "GET http://" + host + "/mcp (plain http)"
+	const hint = "turn on Always Use HTTPS (docs/deploy/cloudflare.md, step 9)"
+	plain := *c
+	plain.base = "http://" + host
+	r, err := plain.send("GET", "/mcp", nil, nil)
+	if err != nil {
+		c.add(Info, name, "no answer over plain http ("+err.Error()+")", "")
+		return
+	}
+	loc, _ := url.Parse(r.Header.Get("Location"))
+	block := cloudflare(r)
+	switch {
+	case r.StatusCode/100 == 3 && loc != nil && loc.Scheme == "https" && strings.EqualFold(loc.Host, host):
+		c.add(Pass, name, fmt.Sprintf("%d to https", r.StatusCode), "")
+	case block != nil && block.kind == kindBlock:
+		c.add(Pass, name, "refused: "+block.what, "")
+	case block == nil && (r.StatusCode == http.StatusBadRequest || r.StatusCode == http.StatusForbidden):
+		c.add(Pass, name, fmt.Sprintf("refused with HTTP %d", r.StatusCode), "")
+	case block != nil:
+		c.fail(name, r, nil, "")
+	default:
+		c.add(Fail, name, fmt.Sprintf("HTTP %d: plain http reaches the dashboard", r.StatusCode), hint)
+	}
 }
 
 // calendarHook checks the two paths Google Calendar's push messages need (cloudflare.md

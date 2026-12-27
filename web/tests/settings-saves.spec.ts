@@ -1,6 +1,8 @@
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { answer, openFilters } from './helpers';
 import { mockAdvanced } from './advanced-fixtures';
+import { shotsDir } from './shots';
 import { openSection, openSettings, settingsDialog, settingsPanel } from './settings-helpers';
 
 const CLUB = { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle', websiteUrl: 'https://old.example/web', notionUrl: 'https://old.example/notion', driveUrl: 'https://old.example/drive', websiteIcon: '', notionIcon: '', driveIcon: '' };
@@ -115,6 +117,42 @@ test('the audit log lists a group of records, and a new "What" clears who and ac
   await expect(panel.getByLabel('Action')).toHaveValue('');
   expect(asked.at(-1)?.split(',')).toContain('drive_google_account');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`a change by a token for an officer names both, in the audit log and on Home (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('cseed-theme', t), theme);
+    const now = new Date().toISOString();
+    const entry = (id: string, action: string, entityType: string, over = {}) => ({ id, actor: { id: 'p', name: 'Priya Shah', avatarUrl: null }, actorTokenName: 'Dobby', actorAgentName: null, action, entityType, entityId: id, before: null, after: { title: 'Poster paper' }, createdAt: now, ...over });
+    await mockAdvanced(page, 'owner', { overrides: {
+      '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'America/Los_Angeles', widgetLayout: [{ id: 'activity', size: '2x1' }] },
+      '/api/admin/audit': { items: [entry('a', 'request.submitted', 'purchase_request'), entry('b', 'request.approved', 'purchase_request', { actorTokenName: null }), entry('c', 'design_request.created', 'design_request')], nextCursor: null },
+    } });
+    await page.goto('/settings#audit-log');
+    const rows = settingsPanel(page, 'audit-log').locator('.audit-row');
+    const who = rows.locator('.sl-l > b');
+    await expect(who).toHaveText(['Priya Shah via token “Dobby”', 'Priya Shah', 'Priya Shah via token “Dobby”']);
+    // Read whole, at every width: not cut off, and inside the page.
+    for (const name of await who.all()) {
+      expect(await name.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const row = el.closest('.sl-m')!.getBoundingClientRect();
+        return [...text.getClientRects()].every((r) => r.left >= row.left - 1 && r.right <= Math.min(row.right, innerWidth) + 1);
+      })).toBe(true);
+    }
+    const shots = shotsDir('audit-token');
+    const width = page.viewportSize()!.width;
+    if (shots) await page.screenshot({ path: join(shots, `audit-log-${width}-${theme}.png`), animations: 'disabled' });
+
+    await page.goto('/');
+    const card = page.locator('[data-block="activity"]');
+    const name = card.locator('.row-title b').first();
+    await expect(name).toHaveText('Priya Shah via token “Dobby”');
+    // The line may end early, but not before the names do.
+    expect(await name.evaluate((el) => el.getBoundingClientRect().right <= el.closest('.row-title')!.getBoundingClientRect().right + 1)).toBe(true);
+    if (shots) await card.screenshot({ path: join(shots, `home-${width}-${theme}.png`), animations: 'disabled' });
+  });
+}
 
 test('the audit log names yesterday on the evening the clocks go back', async ({ page }) => {
   // 23:30 on November 1, a day of 25 hours.

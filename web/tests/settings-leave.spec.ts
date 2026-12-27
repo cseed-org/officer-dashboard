@@ -278,7 +278,7 @@ test('a new service token holds Settings until Done', async ({ page }) => {
   await openSettings(page, 'service-tokens');
   const dialog = settingsDialog(page);
   await dialog.locator('[data-admin-create]').click();
-  await dialog.getByLabel('Name').fill('Sample script');
+  await dialog.getByLabel('Name', { exact: true }).fill('Sample script');
   await dialog.getByRole('checkbox').first().check();
   await dialog.locator('dialog').getByRole('button', { name: 'Create token' }).click();
   const secret = dialog.locator('[data-secret]');

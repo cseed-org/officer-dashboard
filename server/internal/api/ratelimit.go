@@ -16,6 +16,11 @@ const (
 	defaultAuthRateLimit   = 30  // /auth/* requests per minute per client IP
 	defaultUploadRateLimit = 30  // upload and import requests per minute per client IP
 	defaultMCPRateLimit    = 120 // /mcp JSON-RPC calls per minute per agent connection (OAuth grant)
+	// Dobby acts for every officer with one token, so its writes, which can email people, have
+	// their own limit, and one officer can't use all of it.
+	dobbyReadsPerMinute         = 120 // per token
+	dobbyWritesPerMinute        = 20  // per token
+	dobbyOfficerWritesPerMinute = 10  // per officer it acts for
 	// maxLimiterKeys bounds each limiter's memory: past it, an arbitrary bucket is dropped
 	// for each new client (at worst that client starts over with a full bucket).
 	maxLimiterKeys = 10_000
@@ -228,6 +233,8 @@ func limitedRoute(r *http.Request) string {
 	case p == "/api/events/import", p == "/api/ingest/luma":
 		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "requests" && seg[3] == "attachments":
+		return "upload"
+	case len(seg) == 6 && strings.HasPrefix(p, "/api/agent/dobby/purchase-requests/") && seg[5] == "attachments":
 		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "design-requests" && seg[3] == "files":
 		return "upload"

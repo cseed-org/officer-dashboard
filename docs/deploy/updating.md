@@ -46,6 +46,10 @@ not running; see [step 6](#6-when-an-update-fails).
 
 ## 2. Approve the new version in GitHub
 
+**Before you approve,** check that the dashboard address in every bot and script starts with `https://`. The
+dashboard refuses agent and service-token requests that came over plain `http://`. With automatic updates on, the
+host updates within minutes of the approval.
+
 A repository maintainer does this, in the browser:
 
 1. Open **Actions** → **CI**, filter to branch `main` and event `push`, open the newest
@@ -89,6 +93,9 @@ commit you approved.
 already runs the approved image (nothing new was approved in step 2), or this exact version failed here
 before and is skipped ([step 6](#6-when-an-update-fails)). A version that is waiting for its next try
 says so in the journal.
+
+**After an update,** run `dashboard mcp-check https://<your-hostname>`
+([the command in Docker](cloudflare.md#10-check-it-from-outside)).
 
 *If the unit is not found,* the updater was never installed:
 

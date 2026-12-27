@@ -6,17 +6,18 @@ import (
 	"testing"
 )
 
-// 0070 on an install in use: nothing that is there changes, and the new rules hold at once.
+// 0071 on an install in use: nothing that is there changes, and the new rules hold at once.
 func TestInviteGroupsUpgrade(t *testing.T) {
 	t.Parallel()
-	db, must := upgradeFrom(t, "0070")
+	db, must := upgradeFrom(t, "0071")
 	must(`INSERT INTO subteams(id,name) VALUES('team-a','A')`)
 	must(`INSERT INTO users(id,discord_id,name,school_email,access_email,active) VALUES('u-1','100000000000000001','Jordan Lee','jordan@example.org','jordan@example.org',1),('u-2','100000000000000002','Priya Shah',NULL,NULL,1)`)
 	must(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,school_email,access_email,expires_at,created_at) VALUES('i-1','Sam','100000000000000003','u-1','link','h1','sam@example.org','sam@example.org',99,1)`)
+	must(`INSERT INTO access_sync_members(email,state,added_at,changed_at,source) VALUES('jordan@example.org','added',5,5,'account'),('sam@example.org','adding',NULL,6,'invite')`)
 	dump := func() string {
 		t.Helper()
 		var out string
-		if err := db.QueryRow(`SELECT (SELECT group_concat(id||name||coalesce(access_email,'-')||active) FROM users)||(SELECT group_concat(id||name||access_email||token_hash||expires_at) FROM invites)`).Scan(&out); err != nil {
+		if err := db.QueryRow(`SELECT (SELECT group_concat(id||name||coalesce(access_email,'-')||active) FROM users)||(SELECT group_concat(id||name||access_email||token_hash||expires_at) FROM invites)||(SELECT group_concat(email||state||changed_at||source) FROM access_sync_members)`).Scan(&out); err != nil {
 			t.Fatal(err)
 		}
 		return out
@@ -27,6 +28,12 @@ func TestInviteGroupsUpgrade(t *testing.T) {
 	}
 	if after := dump(); after != before {
 		t.Fatalf("the upgrade changed people or invites:\n%s\n%s", before, after)
+	}
+	// Emails the sync already had belong to no group. The statement of the release before still works.
+	must(`INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source) VALUES('riley@example.org','adding',NULL,7,NULL,'invite')`)
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM access_sync_members WHERE invite_group_id IS NULL AND group_approved=0`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("%d emails without a group (%v), want 3", n, err)
 	}
 	must(`INSERT INTO invite_groups(id,created_by,token_hash,sealed_token,expires_at,created_at) VALUES('g-1','u-1','t1','sealed',99,1),('g-2','u-1','t2','sealed2',99,1)`)
 	must(`INSERT INTO invite_group_people(id,group_id,name,email,created_at) VALUES('p-1','g-1','Alex','alex@example.org',1)`)

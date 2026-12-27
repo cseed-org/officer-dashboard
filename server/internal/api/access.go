@@ -321,12 +321,19 @@ func accessBypass(path string) bool {
 	return false
 }
 
-// Match the service application path roots and their children, not lookalikes.
-func (v *AccessVerifier) audienceForPath(path string) string {
+// serviceRoot is the service application path root that path is or is below, not a lookalike's; "" for others.
+func serviceRoot(path string) string {
 	for _, root := range []string{"/api/ingest", "/api/bot", "/api/agent"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
-			return v.serviceAudience
+			return root
 		}
+	}
+	return ""
+}
+
+func (v *AccessVerifier) audienceForPath(path string) string {
+	if serviceRoot(path) != "" {
+		return v.serviceAudience
 	}
 	return v.audience
 }

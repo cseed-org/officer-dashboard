@@ -5,8 +5,8 @@ The manual reference for the Cloudflare side of a [fresh install](fresh-install.
 your account with them, and `apply` creates what is missing. Use the steps to understand what it did, to
 finish a part it stopped on, or instead of it.
 
-- Do steps 0 to 8 before you start the dashboard. Step 0 is always manual. Step 10 checks the running
-  site. There is no step 9.
+- Do steps 0 to 9 before you start the dashboard. Steps 0 and 9 are always manual. Step 10 checks the
+  running site.
 - [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional: off until you give `apply` the
   sync's token.
 - The backup hostname has its own protection ([backup setup](fresh-install.md#4-prepare-encrypted-backups)).
@@ -258,6 +258,7 @@ Authorization: Bearer <the dashboard service token for that bot>
 | Discord check-in bot | its adapter is [`scripts/buildspace-discord-stub.mjs`](../../scripts/buildspace-discord-stub.mjs) | `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the bot's environment |
 | Discord role bot | outside this repository | add both headers, with the values of `officer-dashboard Discord roles`, to every request to `/api/bot/launchpad-roles` |
 | Luma import | outside this repository | add both headers to its request |
+| [Dobby](../integrations.md#dobby), the Discord bot | [`cseed-org/dobby`](https://github.com/cseed-org/dobby) | save the Client ID and Client Secret in its setup |
 | Purchasing agent | outside this repository | add both headers to every request; treat a 401 from Cloudflare as "Access refused the token" |
 
 This token does not go in `dashboard.env`. If the secret leaks: delete the token, create a new one, select it
@@ -334,6 +335,18 @@ Both rewrite HTML, and the consent page (`/oauth/authorize`) must arrive unchang
 
 You should see the configuration rule deployed.
 
+## 9. Send plain http to https
+
+*Always manual. [Step 10](#10-check-it-from-outside) and `scripts/setup verify` check it.*
+
+An agent or bot set up with an `http://` address would send its token unencrypted. In your domain
+([docs](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/)):
+**SSL/TLS** → **Edge Certificates** → **Always Use HTTPS** → **On**. It applies to every hostname on the
+domain. The option is hidden while the encryption mode on **SSL/TLS** → **Overview** is **Off**.
+
+You should see `http://<your-hostname>` open as `https://`. The dashboard also refuses agent and
+service-token requests that Cloudflare says came over plain http (400).
+
 ## 10. Check it from outside
 
 *[`scripts/setup verify`](fresh-install.md#h-check-the-whole-install-verify) runs these checks and more. This
@@ -353,10 +366,10 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 You should see it end with:
 
 ```
-9 passed, 0 warnings, 0 failed
+10 passed, 0 warnings, 0 failed
 ```
 
-Each failure names the step to fix. Without the two service-token variables it reports `8 passed` and an
+Each failure names the step to fix. Without the two service-token variables it reports `9 passed` and an
 `INFO` line about the token.
 
 Then connect an agent as an officer, for example with Claude Code:

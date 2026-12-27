@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// Group invites (migration 0070): one link for a list of people. Whoever has the link joins as the
+// Group invites (migration 0071): one link for a list of people. Whoever has the link joins as the
 // person whose email Cloudflare Access verified for them. The rules are in internal/api
 // (invite_groups.go, invite_group_join.go).
 

@@ -527,6 +527,17 @@ CREATE TABLE discord_message_settings (
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
 );
 
+CREATE TABLE dobby_requests (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ key TEXT NOT NULL,
+ fingerprint TEXT NOT NULL,
+ result_id TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY (user_id, key)
+) WITHOUT ROWID;
+
+CREATE INDEX dobby_requests_created ON dobby_requests(created_at);
+
 CREATE TABLE `donors` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,
@@ -1603,6 +1614,12 @@ CREATE TABLE programs (
  location TEXT NOT NULL DEFAULT '', starts_on TEXT NOT NULL, ends_on TEXT NOT NULL CHECK(ends_on>=starts_on),
  description TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE purchase_request_token_creators (
+ request_id TEXT NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id),
+ PRIMARY KEY (request_id, user_id)
+) WITHOUT ROWID;
 
 CREATE TABLE `purchase_requests` (
 	`id` text PRIMARY KEY NOT NULL,

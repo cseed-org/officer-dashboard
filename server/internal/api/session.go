@@ -284,7 +284,11 @@ func onboardingOpenPath(method, p string) bool {
 // onboardingPending reports whether the user came in through an invite (or was created
 // by an admin) and hasn't finished setup yet.
 func (s *Server) onboardingPending(ctx context.Context, userID string) (bool, error) {
-	inv, err := s.db.Read().InviteForUser(ctx, userID)
+	return onboardingPendingIn(ctx, s.db.Read(), userID)
+}
+
+func onboardingPendingIn(ctx context.Context, q *store.Queries, userID string) (bool, error) {
+	inv, err := q.InviteForUser(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}

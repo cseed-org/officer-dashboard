@@ -281,6 +281,30 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/agent/jobs/{id}/claim", (*Ctx).agentJobClaim, serviceToken("agent:jobs").andMore())
 	h("POST /api/agent/jobs/{id}/complete", (*Ctx).agentJobComplete, serviceToken("agent:jobs").andMore())
 
+	// Dobby, the Discord bot (dobby.go), for an officer it names.
+	h("GET /api/agent/dobby/changes", (*Ctx).dobbyChanges, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/officers", (*Ctx).dobbyOfficers, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/events", (*Ctx).dobbyEvents, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/events/{id}", (*Ctx).dobbyEvent, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/programs", (*Ctx).dobbyPrograms, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/projects", (*Ctx).dobbyProjects, serviceToken("dobby:read"))
+	h("GET /api/agent/dobby/calendar", (*Ctx).dobbyCalendar, serviceToken("dobby:read"))
+	h("PATCH /api/agent/dobby/events/{id}", (*Ctx).dobbyEventPatch, serviceToken("dobby:write").andMore())
+	h("PATCH /api/agent/dobby/projects/{id}", (*Ctx).dobbyProjectPatch, serviceToken("dobby:write").andMore())
+	h("POST /api/agent/dobby/meetings", (*Ctx).dobbyMeetingCreate, serviceToken("dobby:write").andMore())
+	h("PATCH /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingPatch, serviceToken("dobby:write").andMore())
+	h("DELETE /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingDelete, serviceToken("dobby:write").andMore())
+	// Appending a note to an event or project goes here: POST …/events/{id}/notes, dobby:write.
+	h("GET /api/agent/dobby/request-options", (*Ctx).dobbyRequestOptions, serviceToken("dobby:requests").andMore())
+	h("GET /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchases, serviceToken("dobby:requests").andMore())
+	h("POST /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchaseCreate, serviceToken("dobby:requests").andMore())
+	h("GET /api/agent/dobby/purchase-requests/{id}", (*Ctx).dobbyPurchase, serviceToken("dobby:requests").andMore())
+	h("POST /api/agent/dobby/purchase-requests/{id}/submit", (*Ctx).dobbyPurchaseSubmit, serviceToken("dobby:requests").andMore())
+	h("POST /api/agent/dobby/purchase-requests/{id}/attachments", (*Ctx).dobbyPurchaseAttach, serviceToken("dobby:requests").andMore())
+	h("GET /api/agent/dobby/design-requests", (*Ctx).dobbyDesigns, serviceToken("dobby:requests").andMore())
+	h("POST /api/agent/dobby/design-requests", (*Ctx).dobbyDesignCreate, serviceToken("dobby:requests").andMore())
+	h("GET /api/agent/dobby/design-requests/{id}", (*Ctx).dobbyDesign, serviceToken("dobby:requests").andMore())
+
 	// MCP agents (docs/mcp.md): OAuth 2.1 for officers' own agents, then /mcp tools.
 	h("GET /.well-known/oauth-protected-resource", (*Ctx).oauthProtectedResource, public)
 	h("GET /.well-known/oauth-protected-resource/mcp", (*Ctx).oauthProtectedResource, public)
