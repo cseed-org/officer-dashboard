@@ -176,6 +176,8 @@ PUT /api/org-setup/sign-in-email
 GET /api/settings/connections
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot
+GET /api/settings/discord-bot
+PUT /api/settings/discord-bot
 POST /api/settings/connections/discord-bot/test
 PUT /api/settings/luma/key
 DELETE /api/settings/luma/key

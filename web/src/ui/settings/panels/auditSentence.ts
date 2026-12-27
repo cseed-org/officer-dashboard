@@ -202,6 +202,7 @@ const SENTENCES: Record<string, Sentence> = {
   'connection.updated': (a) => `changed ${a.id ? `the ${connection(a.id)}` : 'a'} connection`,
   'connection.cleared': (a) => `removed ${a.id ? `the ${connection(a.id)}` : 'a'} connection`,
   'discord_message.updated': (a) => `changed ${a.name ? `the Discord message “${a.name}”` : 'a Discord message'}`,
+  'discord_bot_settings.updated': 'changed the Discord bot’s settings',
   'backup_settings.updated': 'changed the backup schedule',
   'luma.plan': 'changed the Luma plan',
   'luma.key_saved': 'saved the Luma API key',
