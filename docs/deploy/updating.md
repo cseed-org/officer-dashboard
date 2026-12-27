@@ -223,7 +223,7 @@ Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the 
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
 
-Migration 0072 made an event's description the officers' internal notes. **An older version on that database would
+Migration 0073 made an event's description the officers' internal notes. **An older version on that database would
 send the notes to Luma** with the next edit of an event, on Luma Plus.
 
 **Across a database change,** do not use the updater. Go back with a backup from before the update

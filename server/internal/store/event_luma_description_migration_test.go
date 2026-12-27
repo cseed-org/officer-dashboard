@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// Migration 0072 keeps every description as the notes and copies it into the Luma description of
+// Migration 0073 keeps every description as the notes and copies it into the Luma description of
 // the events that are on Luma. What belongs to an event, its order and its indexes stay.
 func TestLumaDescriptionMigrationCopiesOnlyLinkedEvents(t *testing.T) {
 	t.Parallel()
-	db, must := upgradeFrom(t, "0072")
+	db, must := upgradeFrom(t, "0073")
 	count := func(query string) int {
 		t.Helper()
 		var n int
