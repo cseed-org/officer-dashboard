@@ -49,7 +49,7 @@ without a database instead of creating an empty one.
 | `DB_PATH` (`-db`) | set for you | `./data/dashboard.db` | the SQLite file. `/data/dashboard.db` in the container, `/var/lib/officer-dashboard/dashboard.db` under systemd |
 | `TRUSTED_PROXIES` | set for you in Compose | loopback (`127.0.0.0/8`, `::1`) | comma-separated addresses or ranges of proxies whose `X-Forwarded-For` names the visitor, for rate limits. Set it when your proxy is not on the same machine's loopback. A malformed entry stops startup. A request a trusted proxy forwards with another host than `APP_URL`'s is logged once |
 | `SETUP_DOCS_URL` | optional | this page | the documentation link in Settings → Install steps, for a fork |
-| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | all three or none; [`scripts/setup apply`](deploy/setup.md#sign-in-sync-and-access-verification) writes them | unset | turn on verification of the assertion Cloudflare Access adds to each request. The team domain is a bare hostname (`team.cloudflareaccess.com`). `CLOUDFLARE_ACCESS_SERVICE_AUD` is the services application's audience, for `/api/ingest`, `/api/agent` and what is below them; other protected paths use `CLOUDFLARE_ACCESS_AUD`. OAuth discovery, registration, token and MCP paths and `/api/health` are exempt. Dashboard sessions and tokens are still required |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | all three or none; [`scripts/setup apply`](deploy/setup.md#sign-in-sync-and-access-verification) writes them | unset | turn on verification of the assertion Cloudflare Access adds to each request. The team domain is a bare hostname (`team.cloudflareaccess.com`). `CLOUDFLARE_ACCESS_SERVICE_AUD` is the services application's audience, for `/api/ingest`, `/api/bot`, `/api/agent` and what is below them; other protected paths use `CLOUDFLARE_ACCESS_AUD`. OAuth discovery, registration, token and MCP paths and `/api/health` are exempt. Dashboard sessions and tokens are still required |
 | `CLOUDFLARE_ACCESS_MODE` | optional | `enforce` | what happens to a request whose assertion does not verify: `enforce` refuses it (401), `report` logs it and lets it through, `off` ignores the three settings above. Any other value stops startup. See [Re-enable Access verification](deploy/updating.md#re-enable-access-verification) |
 
 ### Optional features
@@ -278,6 +278,8 @@ dashboard and the host services send, each with a switch. Changes take effect at
 - The backup service and the updater read the settings without the dashboard running. The backup service
   passes the Worker's to it every minute, with a lease of 150 seconds, so a change takes up to a minute
   and an expired lease sends alerts again.
+- One alert has no switch: the Worker always says when it removes [an unusual number of older
+  snapshots](deploy/backups.md#alerts-from-the-backup-worker).
 
 ## Sessions and security headers
 

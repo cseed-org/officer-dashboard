@@ -23,6 +23,8 @@ const (
 	hostWorker = "Sent by the backup storage Worker using its own webhook, independent of the dashboard."
 	hostTest   = "Sent only when an operator runs a delivery check."
 
+	prunedAlways = "From Worker revision 7, an alert about unusual removals is sent even when this is off. "
+
 	tamper = "Disabling this alert can hide sign-in tampering."
 )
 
@@ -99,7 +101,7 @@ var discordMessages = []discordMessage{
 	{"host.update.rollback-failed", "Production rollback failed", "The updater could not restore a healthy previous version.", "host", true, true, "An operator must recover production. " + hostUpdate},
 	{"host.update.failed", "Update failed before stopping the dashboard", "The updater failed while the dashboard was still running, or could not record an update that is live.", "host", true, false, hostUpdate},
 	{"host.worker.rejected", "Backup storage rejected access", "The backup storage Worker rejected one or more unauthenticated requests.", "host", true, true, "Disabling this alert can hide attempts to access backups without authorization. " + hostWorker},
-	{"host.worker.pruned", "Backup storage pruned snapshots", "The backup storage Worker deleted old snapshots.", "host", true, false, hostWorker},
+	{"host.worker.pruned", "Backup storage pruned snapshots", "The backup storage Worker deleted more than three old snapshots at once, as after a change of schedule.", "host", true, false, prunedAlways + hostWorker},
 	{"host.worker.read", "Backup snapshot read", "The backup storage Worker served a snapshot.", "host", true, true, "Disabling this alert hides notifications when backup snapshots are read. " + hostWorker},
 	{"host.test.purchase", "Purchase channel delivery check", "A dashboard command sends a test purchase notification.", "host", true, false, hostTest},
 	{"host.test.ops", "Operations channel delivery check", "A dashboard command sends a test operations alert.", "host", true, false, hostTest},

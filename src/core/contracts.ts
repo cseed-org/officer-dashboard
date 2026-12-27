@@ -958,6 +958,11 @@ export const PurchaseRequestDetail = PurchaseRequestListItem.extend({
    */
   maxSettlementCents: z.number().int().nullable(),
   /**
+   * This viewer may approve purchases, but a service token they created filed the request, so another
+   * approver must approve, settle or close it.
+   */
+  otherApproverNeeded: z.boolean(),
+  /**
    * Set while the purchasing agent's settlement is held for review (it reported more
    * than the approved estimate plus tolerance). Someone with Approve purchases clears it
    * by moving the request with POST /transition; settling above that limit needs an owner.
@@ -1544,7 +1549,7 @@ export const FulfillmentJob = z.object({
   id: Id,
   status: z.enum(FULFILLMENT_JOB_STATUSES),
   attempts: z.number().int().nonnegative(),
-  request: PurchaseRequestDetail.omit({ allowedTransitions: true, canEdit: true, maxSettlementCents: true }),
+  request: PurchaseRequestDetail.omit({ allowedTransitions: true, canEdit: true, maxSettlementCents: true, otherApproverNeeded: true }),
   createdAt: IsoDateTime,
   claimedAt: IsoDateTime.nullable(),
 });
@@ -2515,6 +2520,10 @@ export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
  body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
+/** GET /api/bot/launchpad-roles: who gets which Discord role. Nothing else about a person belongs here. */
+export const LaunchpadRolesResponse = z.object({
+ roles: z.array(z.object({discordId: z.string().min(1), kind: z.enum(['builder', 'mentor'])})),
+});
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
 export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'events']);
@@ -2612,6 +2621,102 @@ export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
 // ───────────────────────────── Endpoint index ─────────────────────────────
 
+// ───────────────────────────── Dobby ─────────────────────────────
+// /api/agent/dobby/*, for the club's Discord bot (docs/integrations.md#dobby). The header
+// X-Dobby-Officer names the officer a request is for, by Discord ID; every write also takes an
+// Idempotency-Key. No answer has an email address.
+
+const DobbyRef = z.object({ id: Id, name: z.string() });
+/** What an event still needs. Purchases: `waiting` for a decision, `approved` but not bought or paid yet, `done`. */
+export const DobbyEvent = z.object({
+  id: Id, name: z.string(), status: EventStatus,
+  startsAt: z.string().nullable(), endsAt: z.string().nullable(), tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable(),
+  location: z.string().nullable(), capacity: z.number().int().nullable(), lumaUrl: z.string().nullable(),
+  lead: DobbyRef.nullable(), hosts: z.array(DobbyRef), hostTeams: z.array(DobbyRef),
+  design: z.object({ indicator: DesignIndicator, open: z.number().int().nonnegative(), dueDate: IsoDate.nullable() }),
+  purchases: z.object({ waiting: z.number().int().nonnegative(), approved: z.number().int().nonnegative(), done: z.number().int().nonnegative(), neededBy: IsoDate.nullable() }),
+  rsvps: z.object({ registered: z.number().int().nonnegative(), checkedIn: z.number().int().nonnegative() }),
+  updatedAt: IsoDateTime,
+});
+export type DobbyEvent = z.infer<typeof DobbyEvent>;
+export const DobbyEventsResponse = page(DobbyEvent);
+export const DobbyEventResponse = z.object({ event: DobbyEvent });
+export const DobbyProgramsResponse = z.object({ programs: z.array(z.object({
+  id: Id, name: z.string(), track: z.string(), weekday: z.number().int().min(0).max(6), startTime: z.string(), durationMin: z.number().int(),
+  location: z.string(), startsOn: IsoDate, endsOn: IsoDate, exceptions: z.array(ProgramException.omit({ programId: true })),
+})) });
+/** A project that isn't archived, in an active cohort (`cohort` is its name). */
+export const DobbyProject = z.object({
+  id: Id, name: z.string(), description: z.string(), track: z.enum(BUILDSPACE_TRACKS), stage: z.enum(BUILDSPACE_STAGES), cohort: z.string(), updatedAt: IsoDateTime,
+});
+export type DobbyProject = z.infer<typeof DobbyProject>;
+export const DobbyProjectsResponse = z.object({ projects: z.array(DobbyProject) });
+export const DobbyProjectResponse = z.object({ project: DobbyProject });
+/** Something on the club calendar, once per date. `editable`: Dobby may change it, as a single meeting made in the dashboard. */
+export const DobbyMeeting = z.object({
+  id: Id, calendarKey: OrgCalendarKey, title: z.string(), startsAt: z.string().nullable(), endsAt: z.string().nullable(), allDay: z.boolean(),
+  tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable(), location: z.string(), kind: OrgItemKind, done: z.boolean(),
+  sourceKind: z.enum(['manual', 'event', 'program']), sourceId: Id.nullable(), sendInvites: z.boolean(), editable: z.boolean(), updatedAt: IsoDateTime,
+});
+export type DobbyMeeting = z.infer<typeof DobbyMeeting>;
+/** `to` is exclusive, at most 366 days after `from`. */
+export const DobbyCalendarQuery = z.strictObject({ from: IsoDate, to: IsoDate });
+export const DobbyCalendarResponse = z.object({ items: z.array(DobbyMeeting) });
+export const DobbyMeetingResponse = z.object({ meeting: DobbyMeeting });
+/** Every account. An inactive one has no Discord ID, name or teams here. */
+export const DobbyOfficersResponse = z.object({ officers: z.array(z.object({
+  id: Id, discordId: DiscordId.nullable(), name: z.string(), teams: z.array(DobbyRef), active: z.boolean(),
+})) });
+/** The `cursor` of the last answer; without one, the answer only says where to start. */
+export const DobbyChangesQuery = z.strictObject({ cursor: z.string().optional() });
+/**
+ * What to read again; a 404 then means it was deleted. `officerId` is whose request it is (requests are listed only for a
+ * token with dobby:requests). `more`: ask again now. `reset`: the cursor is unknown, so read everything again.
+ */
+export const DobbyChangesResponse = z.object({
+  items: z.array(z.object({ type: z.enum(['event', 'program', 'project', 'meeting', 'officer', 'team', 'purchase_request', 'design_request']), id: z.string(), officerId: Id.nullable() })),
+  cursor: z.string(), more: z.boolean(), reset: z.boolean(),
+});
+const expectedUpdatedAt = IsoDateTime.describe('The updatedAt you last read; 409 when the record changed since.');
+export const DobbyEventPatchRequest = z.strictObject({
+  expectedUpdatedAt, name: z.string().trim().min(1).max(200).optional(), startsAt: IsoDateTime.nullable().optional(), endsAt: IsoDateTime.nullable().optional(),
+  tentativeFrom: IsoDate.nullable().optional(), tentativeTo: IsoDate.nullable().optional(), location: z.string().max(200).nullable().optional(),
+  capacity: z.number().int().min(1).max(100000).nullable().optional(), hostUserId: Id.optional(), hostTeamIds: z.array(Id).min(1).optional(), hostOfficerIds: z.array(Id).optional(),
+});
+export const DobbyProjectPatchRequest = z.strictObject({
+  expectedUpdatedAt, name: z.string().trim().min(1).max(200).optional(), description: z.string().max(10000).optional(),
+  track: z.enum(BUILDSPACE_TRACKS).optional(), stage: z.enum(BUILDSPACE_STAGES).optional(),
+});
+const DobbyMeetingFields = OrgEventWriteRequest.pick({
+  title: true, description: true, location: true, startsAt: true, endsAt: true, allDay: true, tentativeFrom: true, tentativeTo: true, sendInvites: true,
+});
+/** Guests are emailed only with `sendInvites: true`. */
+export const DobbyMeetingCreateRequest = z.strictObject({
+  ...DobbyMeetingFields.shape, calendarKey: z.enum(['internal', 'external']),
+  invitees: z.array(z.union([z.object({ kind: z.enum(['subteam', 'user']), ref: Id }), z.object({ kind: z.literal('all'), ref: z.literal('') })])).max(200).optional(),
+});
+/** `sendInvites` is required while the meeting emails its guests. */
+export const DobbyMeetingPatchRequest = z.strictObject({ ...DobbyMeetingFields.partial().shape, expectedUpdatedAt });
+export const DobbyMeetingDeleteQuery = z.strictObject({ expectedUpdatedAt });
+export const DobbyRequestOptionsResponse = z.object({ expenseAccounts: z.array(DobbyRef), funds: z.array(DobbyRef) });
+/** The named officer's own request. `comment` is what the approver wrote. */
+export const DobbyPurchase = z.object({
+  id: Id, number: z.string(), type: PurchaseType, title: z.string(), vendor: z.string(), status: PurchaseStatus, totalCents: Cents, eventId: Id.nullable(), neededBy: IsoDate.nullable(),
+  submittedAt: IsoDateTime.nullable(), decidedAt: IsoDateTime.nullable(), comment: z.string().nullable(), attachments: z.number().int().nonnegative(), updatedAt: IsoDateTime,
+});
+export type DobbyPurchase = z.infer<typeof DobbyPurchase>;
+export const DobbyPurchasesResponse = z.object({ requests: z.array(DobbyPurchase) });
+export const DobbyPurchaseResponse = z.object({ request: DobbyPurchase });
+export const DobbyPurchaseCreateRequest = z.strictObject(PurchaseRequestCreateRequest.omit({ functionalClass: true }).shape);
+export const DobbyAttachmentResponse = z.object({ attachment: z.object({ id: Id, requestId: Id, kind: AttachmentKind, filename: z.string(), sizeBytes: z.number().int().nonnegative() }) });
+export const DobbyDesignRequest = z.object({
+  id: Id, title: z.string(), type: DesignType, stage: DesignStage, urgency: DesignUrgency, dueDate: IsoDate.nullable(), eventId: Id.nullable(), assignee: DobbyRef.nullable(), updatedAt: IsoDateTime,
+});
+export type DobbyDesignRequest = z.infer<typeof DobbyDesignRequest>;
+export const DobbyDesignRequestsResponse = z.object({ requests: z.array(DobbyDesignRequest) });
+export const DobbyDesignRequestResponse = z.object({ request: DobbyDesignRequest });
+export const DobbyDesignRequestCreateRequest = z.strictObject(DesignRequestCreateRequest.omit({ program: true }).shape);
+
 /**
  * Machine-readable index of every endpoint; docs/api.md and the feature guides are the
  * human version. scripts/docs.test.mjs checks that every path is documented.
@@ -2667,6 +2772,7 @@ export const ENDPOINTS = {
  buildspaceActivityCreate: {method: 'POST', path: '/api/buildspace-launchpad/activity', auth: 'officer', body: BuildspaceActivityBody, response: BuildspaceEntryResponse},
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
+ launchpadRoles: {method: 'GET', path: '/api/bot/launchpad-roles', auth: 'token:bot:launchpad-roles', response: LaunchpadRolesResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
  launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
  launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},
@@ -2876,6 +2982,28 @@ export const ENDPOINTS = {
   agentJobs: { method: 'GET', path: '/api/agent/jobs', auth: 'token:agent:jobs', query: AgentJobsQuery, response: AgentJobsResponse },
   agentJobClaim: { method: 'POST', path: '/api/agent/jobs/:id/claim', auth: 'token:agent:jobs', response: AgentJobResponse },
   agentJobComplete: { method: 'POST', path: '/api/agent/jobs/:id/complete', auth: 'token:agent:jobs', body: AgentJobCompleteRequest, response: AgentJobResponse },
+
+  dobbyChanges: { method: 'GET', path: '/api/agent/dobby/changes', auth: 'token:dobby:read', query: DobbyChangesQuery, response: DobbyChangesResponse },
+  dobbyOfficers: { method: 'GET', path: '/api/agent/dobby/officers', auth: 'token:dobby:read', response: DobbyOfficersResponse },
+  dobbyEvents: { method: 'GET', path: '/api/agent/dobby/events', auth: 'token:dobby:read', query: EventsListQuery, response: DobbyEventsResponse },
+  dobbyEvent: { method: 'GET', path: '/api/agent/dobby/events/:id', auth: 'token:dobby:read', response: DobbyEventResponse },
+  dobbyPrograms: { method: 'GET', path: '/api/agent/dobby/programs', auth: 'token:dobby:read', response: DobbyProgramsResponse },
+  dobbyProjects: { method: 'GET', path: '/api/agent/dobby/projects', auth: 'token:dobby:read', response: DobbyProjectsResponse },
+  dobbyCalendar: { method: 'GET', path: '/api/agent/dobby/calendar', auth: 'token:dobby:read', query: DobbyCalendarQuery, response: DobbyCalendarResponse },
+  dobbyEventUpdate: { method: 'PATCH', path: '/api/agent/dobby/events/:id', auth: 'token:dobby:write', body: DobbyEventPatchRequest, response: DobbyEventResponse },
+  dobbyProjectUpdate: { method: 'PATCH', path: '/api/agent/dobby/projects/:id', auth: 'token:dobby:write', body: DobbyProjectPatchRequest, response: DobbyProjectResponse },
+  dobbyMeetingCreate: { method: 'POST', path: '/api/agent/dobby/meetings', auth: 'token:dobby:write', body: DobbyMeetingCreateRequest, response: DobbyMeetingResponse },
+  dobbyMeetingUpdate: { method: 'PATCH', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', body: DobbyMeetingPatchRequest, response: DobbyMeetingResponse },
+  dobbyMeetingDelete: { method: 'DELETE', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', query: DobbyMeetingDeleteQuery, response: OkResponse },
+  dobbyRequestOptions: { method: 'GET', path: '/api/agent/dobby/request-options', auth: 'token:dobby:requests', response: DobbyRequestOptionsResponse },
+  dobbyPurchases: { method: 'GET', path: '/api/agent/dobby/purchase-requests', auth: 'token:dobby:requests', response: DobbyPurchasesResponse },
+  dobbyPurchase: { method: 'GET', path: '/api/agent/dobby/purchase-requests/:id', auth: 'token:dobby:requests', response: DobbyPurchaseResponse },
+  dobbyPurchaseCreate: { method: 'POST', path: '/api/agent/dobby/purchase-requests', auth: 'token:dobby:requests', body: DobbyPurchaseCreateRequest, response: DobbyPurchaseResponse },
+  dobbyPurchaseSubmit: { method: 'POST', path: '/api/agent/dobby/purchase-requests/:id/submit', auth: 'token:dobby:requests', response: DobbyPurchaseResponse },
+  dobbyPurchaseAttach: { method: 'POST', path: '/api/agent/dobby/purchase-requests/:id/attachments', auth: 'token:dobby:requests', body: 'multipart', response: DobbyAttachmentResponse },
+  dobbyDesignRequests: { method: 'GET', path: '/api/agent/dobby/design-requests', auth: 'token:dobby:requests', response: DobbyDesignRequestsResponse },
+  dobbyDesignRequest: { method: 'GET', path: '/api/agent/dobby/design-requests/:id', auth: 'token:dobby:requests', response: DobbyDesignRequestResponse },
+  dobbyDesignRequestCreate: { method: 'POST', path: '/api/agent/dobby/design-requests', auth: 'token:dobby:requests', body: DobbyDesignRequestCreateRequest, response: DobbyDesignRequestResponse },
 
   authLogin: { method: 'GET', path: '/auth/login', auth: 'public', response: 'redirect' },
   authCallback: { method: 'GET', path: '/auth/callback', auth: 'public', response: 'redirect' },

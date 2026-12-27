@@ -49,7 +49,7 @@ export const FULFILLMENT_JOB_STATUSES = ['queued', 'claimed', 'held', 'done', 'f
 export const FISCAL_PERIOD_STATUSES = ['open', 'closed', 'locked'] as const;
 
 /** Scopes that Audit log and tokens can grant to a service token (agents / scrapers). */
-export const SERVICE_TOKEN_SCOPES = ['ingest:luma', 'ingest:buildspace', 'agent:jobs', 'calendar:read', 'calendar:write'] as const;
+export const SERVICE_TOKEN_SCOPES = ['ingest:luma', 'ingest:buildspace', 'bot:launchpad-roles', 'agent:jobs', 'calendar:read', 'calendar:write', 'dobby:read', 'dobby:write', 'dobby:requests'] as const;
 export type ServiceTokenScope = (typeof SERVICE_TOKEN_SCOPES)[number];
 
 export const CSV_IMPORT_KINDS = ['luma_guests', 'reflections'] as const;

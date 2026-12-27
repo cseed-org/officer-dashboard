@@ -48,6 +48,43 @@ func TestNotesAreForOfficersOnly(t *testing.T) {
 	}
 }
 
+// Dobby's token acts for an officer who may do all of this, but on its own routes only.
+func TestDobbysTokensDontOpenNotes(t *testing.T) {
+	t.Parallel()
+	e := newDobbyEnv(t)
+	const text = "synthetic-officers-only"
+	paths := []string{hackNotes, notesProject(t, e)}
+	for _, path := range paths {
+		e.mustOK(e.do("PUT", path, map[string]any{"body": text, "base": ""}, e.officer()))
+	}
+	own := map[string]string{"dobby:read": "GET /changes", "dobby:write": "PATCH /events/{id}", "dobby:requests": "GET /request-options"}
+	for _, scopes := range [][]string{{"dobby:read"}, {"dobby:write"}, {"dobby:requests"}, dobbyScopes} {
+		_, token := e.dobbyToken(scopes...)
+		who := dobby(token, discordPriya, "notes-key")
+		for _, scope := range scopes {
+			method, path, _ := strings.Cut(own[scope], " ")
+			if r := e.dobbyCall(method+" "+dobbyBase+path, who); r.Status == 401 || r.Status == 403 {
+				t.Fatalf("%s is not a valid token: %d %s", scope, r.Status, r.Raw)
+			}
+		}
+		for _, path := range paths {
+			what := fmt.Sprint(scopes, " ", path)
+			expectStatus(t, what+" reads", e.do("GET", path, nil, who), 401)
+			expectStatus(t, what+" saves", e.do("PUT", path, map[string]any{"body": "x", "base": text}, who), 401)
+			expectStatus(t, what+" adds", e.do("POST", path+"/entries", map[string]any{"key": "k", "body": "x"}, who), 401)
+			if got := e.mustOK(e.do("GET", path, nil, e.officer())).str("notes", "body"); got != text {
+				t.Errorf("%s: the notes are now %q", what, got)
+			}
+		}
+	}
+	_, token := e.dobbyToken("dobby:read")
+	for _, path := range []string{"/events", "/events/event-hack-night", "/projects", "/changes?cursor=" + e.scalar(`SELECT id FROM audit_log ORDER BY rowid LIMIT 1`).(string)} {
+		if r := e.mustOK(e.get(dobbyBase+path, dobby(token, "", ""))); strings.Contains(string(r.Raw), text) {
+			t.Errorf("%s shows notes: %s", path, r.Raw)
+		}
+	}
+}
+
 // Dobby tells full notes, which an officer has to shorten, from any other 409 by the code.
 func TestFullNotesHaveTheirOwnCode(t *testing.T) {
 	t.Parallel()

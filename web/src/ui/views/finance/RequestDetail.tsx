@@ -15,7 +15,7 @@ import { ErrorState, errorMessage, Loading, Notice } from '../../components/stat
 import { bytes, cap, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../../lib/format';
 import { FileDrop } from './RequestForm';
 import { href } from '../../../lib/routes';
-import { SettlementHoldNotice } from '../../components/SettlementHoldNotice';
+import { OtherApproverNotice, SettlementHoldNotice } from '../../components/SettlementHoldNotice';
 import { DueDate } from '../../components/DueDate';
 import { pacificToday } from '../../../lib/calendar';
 import { usePresence } from '../../../lib/live';
@@ -93,6 +93,7 @@ export default function RequestDetail({
     <div class="fin-detail" data-state="ready" data-request-detail={r.number}>
       <RequestSummary r={r} />
       <SettlementHoldNotice hold={r.settlementHold} canSettle={r.allowedTransitions.some((t) => t === 'fulfilled' || t === 'reimbursed')} maxCents={r.maxSettlementCents} />
+      {r.otherApproverNeeded && <OtherApproverNotice deciding={r.status === 'submitted'} />}
       {(created || uploadFailed > 0 || notice) && (
         <div class="notice-stack" ref={statusRef} tabIndex={-1} data-status-region>
           {created === 'submitted' && <Notice tone="positive">Submitted. Your request is awaiting review.</Notice>}
@@ -117,9 +118,7 @@ export default function RequestDetail({
       />
 
       <section aria-labelledby="details-h">
-        <h3 class="tidy-h" id="details-h">
-          Details
-        </h3>
+        <h3 class="tidy-h" id="details-h">Details</h3>
         <dl class="fin-facts">
           <Fact label={r.actualTotalCents === null ? 'Estimated total' : 'Approved estimate'}>{formatCents(r.totalCents)}</Fact>
           {r.actualTotalCents !== null && (

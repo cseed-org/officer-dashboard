@@ -51,6 +51,7 @@ contract and the routes.
 | Uploads | 30 per IP | receipts, design files, event covers, link icons, welcome pictures, `POST /api/events/import`, `POST /api/ingest/luma` |
 | Connection tests | 20 per person | saves and tests under `/api/settings` |
 | MCP | 120 per agent connection | `/mcp` ([details](mcp.md)) |
+| Dobby | 120 reads and 20 writes per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
 
 Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by default) the client is the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy. IPv6 clients share a budget per /48, and each
@@ -102,6 +103,27 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/admin/users` | `edit_officers` or `deactivate_accounts` |  | `AdminUsersResponse` |  |
 | POST | `/api/admin/users` | `invite_officers` | `AdminUserCreateRequest` | `AdminUserResponse` |  |
 | PATCH | `/api/admin/users/:id` | `edit_officers` or `deactivate_accounts` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner |
+| GET | `/api/agent/dobby/calendar` | token:dobby:read | query `DobbyCalendarQuery` | `DobbyCalendarResponse` |  |
+| GET | `/api/agent/dobby/changes` | token:dobby:read | query `DobbyChangesQuery` | `DobbyChangesResponse` |  |
+| GET | `/api/agent/dobby/design-requests` | token:dobby:requests |  | `DobbyDesignRequestsResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/design-requests` | token:dobby:requests | `DobbyDesignRequestCreateRequest` | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/design-requests/:id` | token:dobby:requests |  | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer` |
+| GET | `/api/agent/dobby/events` | token:dobby:read | query `EventsListQuery` | `DobbyEventsResponse` |  |
+| GET | `/api/agent/dobby/events/:id` | token:dobby:read |  | `DobbyEventResponse` |  |
+| PATCH | `/api/agent/dobby/events/:id` | token:dobby:write | `DobbyEventPatchRequest` | `DobbyEventResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/meetings` | token:dobby:write | `DobbyMeetingCreateRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| PATCH | `/api/agent/dobby/meetings/:id` | token:dobby:write | `DobbyMeetingPatchRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| DELETE | `/api/agent/dobby/meetings/:id` | token:dobby:write | query `DobbyMeetingDeleteQuery` | `OkResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/officers` | token:dobby:read |  | `DobbyOfficersResponse` |  |
+| GET | `/api/agent/dobby/programs` | token:dobby:read |  | `DobbyProgramsResponse` |  |
+| GET | `/api/agent/dobby/projects` | token:dobby:read |  | `DobbyProjectsResponse` |  |
+| PATCH | `/api/agent/dobby/projects/:id` | token:dobby:write | `DobbyProjectPatchRequest` | `DobbyProjectResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/purchase-requests` | token:dobby:requests |  | `DobbyPurchasesResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/purchase-requests` | token:dobby:requests | `DobbyPurchaseCreateRequest` | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/purchase-requests/:id` | token:dobby:requests |  | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer` |
+| POST | `/api/agent/dobby/purchase-requests/:id/attachments` | token:dobby:requests | multipart | `DobbyAttachmentResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/purchase-requests/:id/submit` | token:dobby:requests |  | `DobbyPurchaseResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/request-options` | token:dobby:requests |  | `DobbyRequestOptionsResponse` | for the officer in `X-Dobby-Officer` |
 | GET | `/api/agent/jobs` | token:agent:jobs | query `AgentJobsQuery` | `AgentJobsResponse` |  |
 | POST | `/api/agent/jobs/:id/claim` | token:agent:jobs |  | `AgentJobResponse` |  |
 | POST | `/api/agent/jobs/:id/complete` | token:agent:jobs | `AgentJobCompleteRequest` | `AgentJobResponse` |  |
@@ -110,6 +132,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/analytics/growth` | officer | query `AnalyticsQuery` | `AnalyticsGrowthResponse` |  |
 | GET | `/api/analytics/people` | officer | query `AnalyticsPeopleQuery` | `AnalyticsPeopleResponse` |  |
 | GET | `/api/attachments/:id` | officer |  | binary | requester, uploader or `approve_purchases` |
+| GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
@@ -392,6 +415,11 @@ or a `limit` outside 1–50, is a 400.
   `reimbursed`) or closes their own request (403). The same holds for the purchasing agent: a token never
   sees or claims (409) a job for a request its creator filed, and a completion that arrives anyway is held
   (`job.held_for_review`, 409) for another approver.
+- **Requests filed by a service token.** Requester and approver stay separate here too: whoever created a token
+  that created or submitted a request can deny or cancel it, but not approve it, send it back to approved,
+  settle or close it (403), and nor can a purchasing agent's token they created. Any other approver can. This
+  stays after the token is revoked. `otherApproverNeeded` tells the UI to say so. If nobody else can,
+  someone with **Admin** gives another officer **Approve purchases** in **Settings** → **Teams**.
 - **Settlement: the actual amount replaces the estimate.** While a request is `approved` or `fulfilling`,
   `totalCents` counts as *committed* in budget figures, but not in those of a fiscal year that has not
   started. Settling (`POST /api/requests/:id/transition` or the agent's `/complete`) requires
@@ -577,7 +605,8 @@ What a person may do, ownership and owner recovery are in [Roles and permissions
   removes their owner flag.
 - **Service tokens** are shown once by `POST /api/admin/tokens`; only a SHA-256 hash is stored. A token acts
   with its creator's authority, read on every call: see [Service
-  tokens](integrations.md#service-tokens-and-purchasing-agents).
+  tokens](integrations.md#service-tokens-and-purchasing-agents). `/api/agent/dobby/*` also takes the officer it
+  is for and, on a write, an `Idempotency-Key`: see [Dobby](integrations.md#dobby).
 - **Agents.** `/api/admin/agents` lists and revokes every user's live [MCP](mcp.md) connections;
   `/api/me/agents` only the caller's own.
 - **Audit log.** `GET /api/admin/audit` takes one `entityType`, or several separated by commas.

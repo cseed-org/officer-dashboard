@@ -3,12 +3,12 @@
   "server/internal/accounting/reports.go": 954,
   "server/internal/api/connections.go": 803,
   "server/internal/api/design.go": 1003,
-  "server/internal/api/events.go": 1290,
+  "server/internal/api/events.go": 1227,
   "server/internal/api/finance.go": 845,
   "server/internal/api/launchpad.go": 1037,
   "server/internal/api/officers.go": 933,
   "server/internal/api/portal.go": 1063,
-  "server/internal/api/requests.go": 1011,
+  "server/internal/api/requests.go": 1010,
   "server/internal/files/drive.go": 1153,
   "server/internal/setup/cffake/account.go": 841,
   "server/internal/setup/cfprovision/discover.go": 937,
@@ -36,7 +36,7 @@
   "web/src/ui/views/design/DesignRequestDetail.tsx": 611,
   "web/src/ui/views/design/DesignView.tsx": 511,
   "web/src/ui/views/events/EventEditor.tsx": 521,
-  "web/src/ui/views/finance/RequestDetail.tsx": 727,
+  "web/src/ui/views/finance/RequestDetail.tsx": 726,
   "web/src/ui/views/members/MemberAdmin.tsx": 667,
   "web/src/ui/widgets/grid/WidgetGrid.tsx": 462
 }

@@ -620,7 +620,7 @@ test.describe('finance', { tag: '@size' }, () => {
   const request = {
     id: 'req-1', number: '2027-0001', title: 'Lanyards', vendor: 'Acme', type: 'club_purchase', status: 'submitted', totalCents: 10_000, requester: officer, expenseAccount: account, fund,
     eventId: null, neededBy: null, submittedAt: at, updatedAt: at, itemUrl: null, quantity: 1, unitCostCents: 10_000, taxShipCents: 0, actualTotalCents: null, functionalClass: 'program',
-    justification: 'For the event.', event: null, decidedAt: null, createdAt: at, approvals: [], attachments: [], journalEntryIds: [], allowedTransitions: [] as string[], canEdit: false, maxSettlementCents: null, settlementHold: null,
+    justification: 'For the event.', event: null, decidedAt: null, createdAt: at, approvals: [], attachments: [], journalEntryIds: [], allowedTransitions: [] as string[], canEdit: false, maxSettlementCents: null, otherApproverNeeded: false, settlementHold: null,
   };
   const attachment = { id: 'att-1', kind: 'quote', filename: 'file.pdf', mimeType: 'application/pdf', sizeBytes: 5, storage: 'local', url: '/api/attachments/att-1', uploadedBy: officer, createdAt: at };
   const file = { name: 'file.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') };
