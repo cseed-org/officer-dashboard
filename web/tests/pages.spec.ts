@@ -7,6 +7,8 @@ const PAGES: { path: string; heading: string | RegExp }[] = [
   { path: '/events', heading: 'Events' },
   { path: '/calendar', heading: 'Calendar' },
   { path: '/calendar?view=week', heading: 'Calendar' },
+  { path: '/meeting-notes', heading: 'Meeting Notes' },
+  { path: '/meeting-notes?tab=events', heading: 'Meeting Notes' },
   { path: '/finance', heading: 'Requests & Finance' },
   { path: '/finance?tab=budgets', heading: 'Requests & Finance' },
   { path: '/finance?tab=reports', heading: 'Requests & Finance' },
