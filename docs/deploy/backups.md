@@ -54,7 +54,22 @@ A backup by hand goes to D1 only. Only scheduled backups make the Drive copy.
   daily one is newer.
 - **Weekly membership export** (`d1-weekly`): the newest 4.
 
-When storage runs short, older copies go early; the newest of each kind always stays.
+The first copy of each hour, day and week within these limits stays, however many are uploaded after it. The
+Worker sets a snapshot's time, not the uploader.
+
+**When storage runs short, copies go early,** in this order: more than one of the same hour, day or week,
+hourly ones, daily ones older than a week and weekly exports, up to four hourly ones of the last 24 hours,
+monthly ones, and last the daily ones of the newest seven days. Within a group the oldest goes first. The
+newest of each kind always stays.
+
+- With snapshots over about 4 MB, `hourly` and `6h` therefore keep only a few hourly copies, beside the daily
+  and monthly ones.
+- Of the last 24 hours, a copy made more than five minutes after the hour stays first: the updater's, or one
+  made by hand. **With snapshots over about 10 MB on `hourly` or `6h`, it can be gone after the next two
+  backups.** [Download it](#monthly-restore-drill) if you may need it.
+
+An upload that stopped half way is removed when the next backup starts. So **two hosts must not back up to one
+store:** each would stop the other's uploads.
 
 A change from `hourly` or `6h` to `daily` prunes many hourly snapshots over the next days, which
 sends the "pruned" alert below. If the change comes while a daily promotion waits to be tried again,
@@ -67,8 +82,18 @@ With its `DISCORD_WEBHOOK_URL` secret (`scripts/setup apply` sets it from
 
 - **a snapshot is read:** its ID, kind and creation time. A restore drill sends one;
 - **requests with a missing or wrong bearer:** at most one alert in five minutes, with a count;
-- **a prune deletes more than three snapshots.** Ordinary pruning rarely does. Otherwise it is a bulk
-  deletion, a change of schedule, or a growing database pushing old copies out.
+- **a prune deletes more than three snapshots.** Ordinary pruning rarely does: it is usually a change of
+  schedule, or storage pressure on `hourly` and `6h`;
+- **more daily, weekly or monthly copies than usual are removed before their time to make space:** more than
+  twelve in seven days, or more than two monthly copies in four weeks. The database has grown, or someone is
+  misusing the backup credentials. **This alert can't be turned off.** If the database did not grow, replace the
+  bearer and the Access service token, and check the [snapshots in the store](#find-a-snapshots-id).
+  Hourly copies are not counted.
+
+**A loss below those limits looks like ordinary use of a full store.** Up to twelve daily or weekly copies in
+seven days, even in one day, can go without the alert that can't be turned off. Misuse kept up for a month
+that way costs about a fifth to a half of the daily and weekly copies. Look at the
+[list of snapshots](#find-a-snapshots-id) now and then.
 
 Each alert gives the time, country and network number, never an IP address, header or URL. A request
 without the Access service token never reaches the Worker: it shows only in Cloudflare's Access
@@ -76,13 +101,15 @@ authentication logs.
 
 The backup service sends its own alerts through the webhook in `backup.env`, including one when the
 Worker is older than the image needs. That one is sent once per pair of revisions and stops no backup.
-Each alert can be turned off in
+Each other alert can be turned off in
 [Discord messages](../configuration.md#discord-messages).
 
 ## Redeploy the backup Worker
 
-`scripts/setup apply` never uploads over an existing Worker. Do this when `scripts/setup verify` or
-Discord says that the Worker's revision is too old. Backups continue meanwhile.
+**An update of the dashboard does not update the Worker,** and `scripts/setup apply` never uploads over an
+existing one. Do this when `scripts/setup verify` or Discord says that the Worker's revision is too old.
+Backups continue meanwhile. Revision 7 protects older snapshots from misuse of the upload credentials: until
+you deploy it, they can still be removed that way.
 
 1. **Make a short-lived Cloudflare token** (**Manage account** → **Account API tokens** → **Create
    token** → **Create custom token**), limited to your account and expiring in a day, with

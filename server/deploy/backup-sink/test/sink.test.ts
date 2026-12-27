@@ -54,7 +54,7 @@ test('rejects oversize and malformed manifests before writing', async () => {
  expect((await call('/snapshots','POST',{id:'too-big',kind:'hourly',size:24700001,chunks:14,sha256:'0'.repeat(64)})).status).toBe(400);
  expect((await call('/snapshots','POST',{id:'../../escape',kind:'hourly',size:1,chunks:1,sha256:'0'.repeat(64)})).status).toBe(400);
 });
-test('retention falls back to 24 hourly copies and keeps the daily snapshot', async () => {
+test('retention falls back to 24 hourly copies, with the first of the hour, and keeps the daily snapshot', async () => {
  for (let n=0;n<26;n++) {
   const id='retention'+n;
   expect((await call('/snapshots','POST',{id,kind:'hourly',size:3,chunks:1,sha256:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'})).status).toBe(201);
@@ -63,10 +63,11 @@ test('retention falls back to 24 hourly copies and keeps the daily snapshot', as
  }
  expect((await call('/prune','POST',{hourly:24})).status).toBe(200);
  const snapshots=await (await call('/snapshots')).json() as any[];
- expect(snapshots.filter(s=>s.kind==='hourly')).toHaveLength(24);
+ // All were made in one hour (two if it just turned): its first copy stays beside the newest 24.
+ expect(snapshots.filter(s=>s.kind==='hourly').length-24).toBeOneOf([1,2]);
  expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(1);
 });
-test('daily and weekly retention preserves 30 recent dailies, a monthly recovery point and 4 weeklies', async () => {
+test('daily and weekly retention preserves 30 recent dailies, a monthly recovery point, 4 weeklies and the first of the week', async () => {
  for (const [kind,total] of [['daily',32],['d1-weekly',6]] as const) {
   for (let n=0;n<total;n++) {
    const id=kind+n;
@@ -78,7 +79,7 @@ test('daily and weekly retention preserves 30 recent dailies, a monthly recovery
  await call('/prune','POST',{hourly:48});
  const snapshots=await (await call('/snapshots')).json() as any[];
  expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(31);
- expect(snapshots.filter(s=>s.kind==='d1-weekly')).toHaveLength(4);
+ expect(snapshots.filter(s=>s.kind==='d1-weekly')).toHaveLength(5);
 });
 test('concurrent reservations cannot overcommit storage', async () => {
  const responses=await Promise.all(Array.from({length:12},(_,n)=>call('/snapshots','POST',{id:'budget'+n,kind:'hourly',size:24700000,chunks:13,sha256:'0'.repeat(64)})));
