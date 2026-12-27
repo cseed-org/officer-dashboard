@@ -8,7 +8,7 @@ at `/launchpad` where builders and mentors sign in. API paths below without a pr
 
 | Action | Needs |
 | --- | --- |
-| Read the register; add and edit projects and builders; archive and restore them; add and resolve entries | any officer |
+| Read the register; add and edit projects, their notes and builders; archive and restore them; add and resolve entries | any officer |
 | Cohorts, invites, portal accounts, mentor settings, auto-assign, and deleting a project or builder | **Manage Launchpad** |
 | The check-in schedule | **Organization settings** |
 
@@ -22,6 +22,7 @@ Every change is audited as `buildspace_launchpad.*`. Older audit rows use `build
 - A builder belongs to one project, and its cohort. A project has one track (Software, Hardware, Creative or
   Extended Virtual Reality), up to 10 http(s) links and 0–2 mentors; one without a mentor is flagged. Mentors
   are [External Contacts](api.md#external-contacts) of type mentor or both. Being assigned gives them no officer access.
+- Officers keep [notes](api.md#notes) on a project, on its Overview tab. Builders and mentors never see them.
 - A project never changes cohort. A builder can't move to another cohort, nor to another project once they
   have activity (409).
 - `PUT /projects/:id` and `PUT /people/:id` create or replace the whole form, and the last write wins. A new

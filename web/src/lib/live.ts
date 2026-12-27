@@ -7,8 +7,8 @@
  * read-only view take it as their `presence` prop and work the same without it.
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, ApiCallError } from './api/client';
-import { addDays } from './calendar';
+import { ApiCallError } from './api/client';
+import { readField } from './liveRecords';
 
 export interface LiveUser {
   id: string;
@@ -38,6 +38,8 @@ export interface Presence {
   lastSaved(): Saved | null;
   /** The last text this tab saved in this field (its form called `saved`). */
   ownSave(): Omit<Saved, 'user'> | null;
+  /** This form's save failed, and the record may hold other text: read it, so that the editor takes it or asks. */
+  refresh(): void;
   /** Follow the record (joins it); returns the unsubscribe. */
   subscribe(cb: () => void): () => void;
   /** The cursor entered or left the field. */
@@ -78,17 +80,6 @@ const HEARTBEAT_GRACE = 70_000;
 const POST_TIMEOUT = 5_000;
 const IDLE_CLOSE = 10_000;
 const READ_RETRY = 5_000;
-
-const byId = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id);
-/** A record as its page reads it, so the endpoint's access rules apply. */
-const stored: Record<string, (id: string, within: string) => Promise<object | undefined>> = {
-  event: async (id) => (await api('eventDetail', { params: { id } })).event,
-  contact: async (id) => (await api('contactDetail', { params: { id } })).contact,
-  design: async (id) => (await api('designRequestDetail', { params: { id } })).request,
-  program: async (id) => byId((await api('programsList')).programs, id),
-  project: async (id, cohort) => byId((await api('buildspaceList', { query: { cohort, archived: '1' } })).projects, id),
-  meeting: async (id, day) => byId((await api('orgEvents', { query: { from: addDays(day, -182), to: addDays(day, 183) } })).events, id),
-};
 
 interface Mine {
   record: string;
@@ -184,14 +175,13 @@ class LiveClient {
   }
 
   /** Take what the record holds now. Only the newest read of a field counts. */
-  private async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
+  async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
     const key = record + '\n' + field;
     const at = ++this.clock;
     this.reads.set(key, at);
-    const [kind = '', id = ''] = record.split(':');
     let text: unknown;
     try {
-      text = ((await stored[kind]?.(id, this.records.get(record)?.within ?? '')) as Record<string, unknown> | undefined)?.[field];
+      text = await readField(record, field, this.records.get(record)?.within ?? '');
     } catch (err) {
       if (!(err instanceof ApiCallError && err.status >= 400 && err.status < 500))
         setTimeout(() => this.reads.get(key) === at && void this.reload(record, field, user), READ_RETRY);
@@ -454,6 +444,7 @@ function presenceOn(c: LiveClient, record: string, field: string, opts: Presence
     peers: () => c.peers(record, field),
     lastSaved: () => (overwrites ? c.lastSaved(record, field) : null),
     ownSave: () => (overwrites ? c.ownSave(record, field) : null),
+    refresh: () => void c.reload(record, field),
     subscribe: (cb) => c.subscribe(record, cb, opts.within ?? ''),
     editing: (on, text) => c.setMine(record, field, { editing: on, ...(text !== undefined ? { text } : {}), saved: false }, 0),
     typing: (text) => c.setMine(record, field, { editing: true, text, saved: false }, TYPING_MS),

@@ -40,6 +40,8 @@ interface EditorOptions {
 export interface RichEditor {
   view: EditorView;
   setValue(markdown: string): void;
+  /** Put Markdown above everything, as someone else's change: the cursor stays, and undo leaves it. */
+  prepend(markdown: string): void;
   setEditable(editable: boolean): void;
   setAttributes(attrs: Record<string, string>): void;
   runSlash(item: SlashItem): void;
@@ -50,15 +52,17 @@ export interface RichEditor {
   destroy(): void;
 }
 
+const PREPEND = 'prepend';
+
 /**
  * Refuses an edit that would take the stored Markdown past `max` characters, as a textarea's
  * maxLength refuses input. An edit that shortens it, or keeps it as long, always goes through,
- * and loading a longer value (setValue) is not an edit.
+ * and loading a longer value (setValue, prepend) is not an edit.
  */
 export function lengthCap(max: number) {
   return new Plugin({
     filterTransaction: (tr, state) => {
-      if (!tr.docChanged) return true;
+      if (!tr.docChanged || tr.getMeta(PREPEND)) return true;
       const len = toMarkdown(tr.doc).length;
       return len <= max || len <= toMarkdown(state.doc).length;
     },
@@ -314,6 +318,9 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
       last = md;
       view.updateState(stateFor(md));
       o.onState(view);
+    },
+    prepend(md) {
+      view.dispatch(view.state.tr.insert(0, parseMarkdown(md).content).setMeta(PREPEND, true).setMeta('addToHistory', false));
     },
     setEditable(on) {
       editable = on;

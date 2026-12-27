@@ -31,12 +31,20 @@ export function Rendered({ value }: { value: string }) {
   return render ? <>{render(value)}</> : <p class="rt-pending">{value}</p>;
 }
 
-export function RichTextView({ value, presence, empty, class: cls }: { value: string | null | undefined; presence?: Presence | null; empty?: ComponentChildren; class?: string }) {
+export function RichTextView({ value, presence, empty, class: cls, shorten }: {
+  value: string | null | undefined;
+  presence?: Presence | null;
+  empty?: ComponentChildren;
+  class?: string;
+  /** Show only this much of the text, a colleague's draft included. */
+  shorten?: (md: string) => string;
+}) {
   const peers = usePeers(presence);
   // Someone typing here shows their draft; a save shows the saved text until the page reloads.
   const live = peers.filter((p) => p.editing && p.text !== null).sort((a, b) => b.typedAt - a.typedAt)[0];
   const saved = presence?.lastSaved();
-  const text = live?.text ?? saved?.text ?? value ?? '';
+  const all = live?.text ?? saved?.text ?? value ?? '';
+  const text = shorten ? shorten(all) : all;
   return (
     <div class={`rt rt-view${cls ? ` ${cls}` : ''}`} data-rich-text-view data-live={live ? 'draft' : saved ? 'saved' : undefined}>
       <PeerBar peers={peers} />

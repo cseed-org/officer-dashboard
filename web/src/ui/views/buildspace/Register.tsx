@@ -24,6 +24,7 @@ import { BuilderDrawer, RecordDrawer } from "./Drawers";
 /** One cohort's people, projects, mentors or invites, and what opens over them. */
 export function Register({
   b,
+  held,
   reload,
   loadOlder,
   setNotice,
@@ -36,6 +37,8 @@ export function Register({
   filtersFold,
 }: {
   b: BuildspaceData;
+  /** Why an open project shows an older register (held.ts). */
+  held: string;
   reload: () => void;
   loadOlder: (signal: AbortSignal) => Promise<void>;
   setNotice: (s: string) => void;
@@ -156,7 +159,7 @@ export function Register({
         setNotice={setNotice}
       />
       <BuilderDrawer qs={qs} b={b} person={detailPerson} drawer={personDrawer} lifecycle={{ opts: lifecycleOpts, error: lifecycleError }} reload={reload} loadOlder={loadOlder} />
-      <RecordDrawer qs={qs} b={b} person={detailPerson} project={detailProject} saved={saved} onPerson={personDrawer.open} lifecycle={{ opts: lifecycleOpts, error: lifecycleError }} reload={reload} loadOlder={loadOlder} />
+      <RecordDrawer qs={qs} b={b} person={detailPerson} project={detailProject} saved={saved} onPerson={personDrawer.open} lifecycle={{ opts: lifecycleOpts, error: lifecycleError || held }} reload={reload} loadOlder={loadOlder} />
     </div>
   );
 }

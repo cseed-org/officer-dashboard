@@ -1,0 +1,5 @@
+@layer features {
+.notes-form {display:grid;gap:var(--space-3);}
+.notes-more {justify-self:start;margin-top:var(--space-2);}
+.notes [data-notes-left] {margin-top:var(--space-2);}
+}

@@ -13,6 +13,7 @@ and the text as it changes.
 - The value is plain Markdown in the same column as before, so old plain text shows and saves back unchanged.
   Only an address in angle brackets now shows its brackets.
 - **Safety:** rendering builds elements, never HTML. Raw HTML shows as text. Links keep only `http`, `https` and `mailto`.
+- `shorten` on the view shows part of a text, as the notes do until **Show all notes**.
 - The editor loads on first use, and the text shows plain until then. Previews in cards and tables use `plainText()` from
   `plain.ts`, which never loads it.
 - Short inputs stay plain: bios, link lists, invite emails and finance line notes. So do descriptions of invitations that
@@ -44,6 +45,10 @@ posting too fast 429.
   which save is newest.
 - A tab without edits takes the saved text. A tab with edits shows a warning, and saving there asks first: **Keep yours**
   or **Take theirs**.
+- **Notes** take entries on top at any time ([API](api.md#notes)). The server announces one as a save. An editor with
+  `mergeTop` puts what was added above the text it started from above the unsaved text too, without a question, and the
+  cursor stays. `sent` holds what the form sent without hearing an answer: found stored, it counts as the text started
+  from. `presence.refresh()` reads the record after a failed save, so that the editor asks when it holds other text.
 - Fields that only add an entry, such as comments and check-ins, use `usePresence(record, field, { overwrites: false })`.
   They never send `saved` and never ask.
 
@@ -51,7 +56,7 @@ posting too fast 429.
 the record for each field it is typing in or heard a peer in. A save in another field while the stream was down can be
 missed until the record is reopened.
 
-**Limits.** Nothing is stored. 400 streams, 12 per person, 64 records per tab, 20,000 characters per draft, 40 posts per
+**Limits.** Nothing is stored. 400 streams, 12 per person, 64 records per tab, 60,000 characters per draft, 40 posts per
 5 seconds per tab, and 1 MB of drafts per person and 32 MB in all. A tab 64 events behind is dropped. The limits are in
 `server/internal/live/live.go`.
 

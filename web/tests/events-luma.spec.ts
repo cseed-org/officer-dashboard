@@ -25,7 +25,7 @@ async function open(page: Page, query: string, answers: Record<string, Answer> =
     const url = new URL(route.request().url());
     const own = answers[url.pathname]?.(url, route.request().method());
     if (own === 500) return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Temporary failure' } } });
-    const usual: Record<string, unknown> = { '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false }, '/api/lookups': lookups, '/api/events/ev-1/metrics': { eventId: 'ev-1', totals: item('x').metrics, registrationsByDay: [], reflectionsByDay: [] }, '/api/events/ev-1/luma/guests': { guests: [], counts: { registered: 0, approved: 0, pending: 0, waitlist: 0, declined: 0, checkedIn: 0 } } };
+    const usual: Record<string, unknown> = { '/api/me': { user: me, permissions: [], onboarding: null, orgSetupRequired: false }, '/api/lookups': lookups, '/api/events/ev-1/notes': { notes: { body: '', updatedAt: null } }, '/api/events/ev-1/metrics': { eventId: 'ev-1', totals: item('x').metrics, registrationsByDay: [], reflectionsByDay: [] }, '/api/events/ev-1/luma/guests': { guests: [], counts: { registered: 0, approved: 0, pending: 0, waitlist: 0, declined: 0, checkedIn: 0 } } };
     return route.fulfill({ json: own ?? usual[url.pathname] ?? { items: [], nextCursor: null, deliveredTotal: 0 } });
   });
   await page.route('**/__events*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en" data-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="fixture" style="padding:16px"></main></body></html>` }));
@@ -161,6 +161,26 @@ test('refresh and a guest decision move the Registered tile with the Luma card',
   await page.getByRole('button', { name: 'Approve Sam Lee' }).click();
   await expect(card).toHaveText('31 registered of 40');
   await expect(tile).toHaveText('31');
+});
+
+test('notes being typed stay when the event cannot be loaded again after a refresh', async ({ page }) => {
+  let reads = 0;
+  await open(page, '?id=ev-1', {
+    '/api/events/ev-1': () => (++reads === 2 ? 500 : detail(reads > 2 ? { location: 'Atrium' } : {})),
+    '/api/events/ev-1/luma/refresh': () => ({ luma: { ...luma, registered: 30 } }),
+  });
+  await page.getByRole('button', { name: 'Add notes' }).click();
+  const editor = page.getByRole('textbox', { name: 'Notes' });
+  await editor.click();
+  await page.keyboard.type('Half a thought');
+  await page.locator('[data-luma-refresh]').click();
+  const failed = page.locator('[data-event-detail]').getByRole('alert').filter({ hasText: 'Temporary failure' });
+  await expect(failed).toBeVisible();
+  await expect(editor).toHaveText('Half a thought');
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.locator('[data-event-detail]')).toContainText('Atrium');
+  await expect(editor).toHaveText('Half a thought');
 });
 
 test('reflections show without a day of registrations, and the reason given is certain', async ({ page }) => {

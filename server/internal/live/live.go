@@ -37,7 +37,7 @@ var (
 	MaxConns              = 400   // streams open at once
 	MaxConnsPerUser       = 12    // a person's tabs
 	MaxRecords            = 64    // records one tab follows
-	MaxText               = 20000 // characters in one draft
+	MaxText               = 60000 // characters in one draft: the longest field, notes (store.MaxNotes)
 	MaxBody         int64 = 256 << 10
 	MaxUserBytes          = 1 << 20  // draft text held for one person
 	MaxHubBytes           = 32 << 20 // and for everyone
@@ -139,6 +139,21 @@ func (h *Hub) send(c *conn, b []byte) {
 	case c.out <- b:
 	default:
 		c.close()
+	}
+}
+
+// Saved tells every tab on a record that a field was changed by the server itself, for u: they read
+// the record again, as after a peer's save.
+func (h *Hub) Saved(record, field string, u User) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e := Event{Type: "state", Record: record, Conn: "server", User: &u, Field: field, Saved: true, At: h.now().UnixMilli()}
+	saved := frame(e)
+	e.Saved = false
+	gone := frame(e) // nobody is left in the field: a tab keeps whoever it heard of until told so
+	for c := range h.byRecord[record] {
+		h.send(c, saved)
+		h.send(c, gone)
 	}
 }
 

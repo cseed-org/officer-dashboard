@@ -13,14 +13,13 @@ import { RowMenu } from '../components/people';
 import { StatRow } from '../components/StatRow';
 import { Toolbar, ToolbarSearch } from '../components/Toolbar';
 import { Badge, DataTable, Section } from '../components/kit';
-import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../components/states';
+import { Async, Empty, errorMessage, ErrorState, Loading, Notice, NotReloaded } from '../components/states';
 import { requestColumns, requestLine } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { EventList } from './events/EventList';
+import { EventDescription, EventNotes } from './events/EventText';
 import { HandoffKit } from './events/luma/HandoffKit';
-import { usePresence } from '../../lib/live';
-import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
 import { MovedNotes } from './events/MovedNotes';
@@ -269,17 +268,16 @@ export default function EventsView() {
 
 export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?: () => void; onTitle?: (name: string) => void }) {
   const detail = useApi('eventDetail', { params: { id } });
-  const descLive = usePresence(`event:${id}`, 'description');
-  const loadedName = detail.status === 'ready' ? detail.data.event.name : null;
+  // A failed reload keeps what is here: notes may be half typed.
+  const shown = useLastData(detail);
+  const loadedName = shown?.event.name;
   useEffect(() => {
     if (loadedName) onTitle?.(loadedName);
   }, [loadedName]);
   const metrics = useApi('eventMetrics', { params: { id } });
 
-  if (detail.status === 'loading') return <Loading tiles={4} rows={6} label="Loading the event" />;
-  if (detail.status === 'error') return <ErrorState error={detail.error} onRetry={detail.reload} />;
-
-  const { event: e, requests, spentCents } = detail.data;
+  if (!shown) return detail.status === 'error' ? <ErrorState error={detail.error} onRetry={detail.reload} /> : <Loading tiles={4} rows={6} label="Loading the event" />;
+  const { event: e, requests, spentCents } = shown;
   const m = e.metrics;
   const upcoming = isUpcoming(e);
   const onLuma = e.luma.plan !== 'none' && !e.luma.noLuma;
@@ -293,7 +291,6 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   // With a live Luma count on the tile, the attendance figures below are the imported list.
   const importedLabel = lumaCount !== null ? 'Registered (imported)' : 'Registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
-  const sub = e.location ?? '';
   const toImport = () => {
     const heading = document.getElementById(`import-${e.id}-h`);
     heading?.scrollIntoView({ block: 'start' });
@@ -302,6 +299,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
 
   return (
     <div class="stack event-detail" data-state="ready" data-event-detail={e.id}>
+      {detail.status === 'error' && <NotReloaded error={detail.error} onRetry={detail.reload} />}
       <DrawerTools>
         <RowMenu
           label="More actions"
@@ -326,7 +324,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
               {fmtWeekday(e.startsAt)} {fmtDate(e.startsAt)}, {timeRange(e.startsAt, e.endsAt)}
             </>
           )}
-          {sub ? ` · ${sub}` : ''}
+          {e.location ? ` · ${e.location}` : ''}
         </p>
         <div class="action-row">
           <a class="btn btn--small" href={href.eventEdit(e.id)} data-edit-event>
@@ -369,6 +367,8 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
           and {m.unmatchedReflections === 1 ? "isn't" : "aren't"} counted in the rate. Usually a missed door scan or a typo'd email — fix it in Luma and re-import.
         </Notice>
       )}
+
+      <EventNotes id={e.id} />
 
       <Section title="Turnout" id={`turnout-${e.id}`}>
         <FunnelChart
@@ -454,18 +454,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         />
       </section>
 
-      <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
-        <h2 id={`description-${e.id}-h`}>Description</h2>
-        <RichTextView
-          value={e.description}
-          presence={descLive}
-          empty={
-            <p class="muted">
-              No description yet. <a href={href.eventEdit(e.id)}>Add one</a>
-            </p>
-          }
-        />
-      </section>
+      <EventDescription id={e.id} value={e.description} />
     </div>
   );
 }

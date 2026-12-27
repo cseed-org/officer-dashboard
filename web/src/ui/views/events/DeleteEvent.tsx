@@ -27,7 +27,7 @@ export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string;
   return (
     <div class="stack" data-delete-dialog>
       <p>
-        Delete <strong>{e.name}</strong> from the dashboard? Its guest list and reflections go with it.{onLuma && ' It stays on Luma: remove it there too.'}
+        Delete <strong>{e.name}</strong> from the dashboard? Its guest list, reflections and notes go with it.{onLuma && ' It stays on Luma: remove it there too.'}
       </p>
       {error && (
         <p class="notice notice--negative" role="alert">

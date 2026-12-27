@@ -313,7 +313,7 @@ func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
 	e := newEnv(t)
 	srv := liveServer(e)
 	tab := openLive(t, srv, e.officer())
-	draft := strings.Repeat("😀", 20000) // the longest draft: 80 KB
+	draft := strings.Repeat("😀", live.MaxText) // the longest draft: 240 KB
 	held := 0
 	for i := range 16 {
 		id := "live-" + string(rune('a'+i))

@@ -235,8 +235,9 @@ else, with one service token that holds three scopes:
 | `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings |
 | `dobby:requests` | Create, submit and follow the officer's own purchase and design requests, and attach receipts |
 
-No scope reaches the ledger, budgets, members, contacts, accounts, tokens or settings, and none can approve, deny
-or settle. The answers have no email addresses. The [endpoint table](api.md#endpoints) has every route.
+No scope reaches the ledger, budgets, members, contacts, accounts, tokens, settings or the notes on events and
+projects, and none can approve, deny or settle. The answers have no email addresses. The [endpoint
+table](api.md#endpoints) has every route.
 
 **Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
 tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
@@ -324,6 +325,8 @@ WebP, up to 10 MB, matching their type), so a file changed in Drive isn't served
   Programs/<track>/program.json                  readable program record
   Backups/monthly/ or Backups/weekly/            encrypted database snapshots
 ```
+
+Officers' [notes](api.md#notes) on an event are left out of the readable record: they can name people.
 
 An event folder is found by its trailing `[<event id>]`, so keep that when renaming one by hand. The date is in
 the club time zone (`undated` without one), and the folder is renamed in place when the event changes; one

@@ -1,8 +1,8 @@
-import { safeUrl } from "../../../lib/url";
 import { LoadHistory } from "../../components/LoadHistory";
 import { DueDate } from "../../components/DueDate";
 import type { PurchaseStatus } from "../../../lib/domain";
 import { useLayoutEffect, useState } from "preact/hooks";
+import { hasUnsavedEdits } from "../../../lib/unsaved";
 import type {
   BuildspaceActivity,
   BuildspaceData,
@@ -25,6 +25,7 @@ import { RichTextView } from "../../richtext/RichTextView";
 import { plainText } from "../../richtext/plain";
 import { ActivityBadge, StageBadge } from "./badges";
 import type { LifecycleAction } from "./lifecycle";
+import { ProjectAbout, ProjectNotes } from "./ProjectText";
 import {
   kindLabel,
   VISIBILITY_LABEL,
@@ -71,7 +72,10 @@ export function BuildspaceDetail({
     [message, setMessage] = useState("");
   const { form, busy: sending, send } = useSending(undefined, true);
   // Leaving the form drops what was typed, which a refused entry still needs.
-  useDrawerForm(false, sending);
+  const { leave } = useDrawerForm(false, sending);
+  // A question of its own waits until "Leave without saving?" is gone, or it would go with it. Cancelling it must not bring back the draft.
+  const [draft, setDraft] = useState(0);
+  const drop = (run: () => void) => leave(() => (hasUnsavedEdits() ? (setDraft((n) => n + 1), setTimeout(run)) : run()));
   useLayoutEffect(() => {
     onSending?.(sending);
     return () => onSending?.(false);
@@ -82,9 +86,7 @@ export function BuildspaceDetail({
   const activities = projectActivities(project.id, b, person?.id);
   const mentors = projectMentors(project, b),
     people = projectPeople(project, b);
-  const timeline = activities.filter((a) =>
-    ["weekly", "mentor"].includes(a.kind),
-  );
+  const timeline = activities.filter((a) => ["weekly", "mentor"].includes(a.kind));
   const items =
     tab === "timeline"
       ? timeline
@@ -94,7 +96,6 @@ export function BuildspaceDetail({
           ? activities.filter((a) => a.kind === "purchase")
           : activities.filter((a) => a.kind === "absence");
   const [kind, setKind] = useState<BuildspaceActivity["kind"]>("weekly");
-  const descLive = usePresence(`project:${project.id}`, "description", { within: project.cohortId });
   const bodyLive = usePresence(`project:${project.id}`, "activity", { overwrites: false });
   const [builderId, setBuilderId] = useState(person?.id || "");
   // The server refuses entries and resolves on an archived project, and entries for an archived builder.
@@ -120,7 +121,7 @@ export function BuildspaceDetail({
   return (
     <div class="bs-detail">
       <DrawerTools>
-        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: sending || !!l.disabled, onSelect: l.run }))} />
+        <RowMenu label="More actions" items={lifecycle.filter((l) => l.danger).map((l) => ({ label: l.label, danger: true, disabled: sending || !!l.disabled, onSelect: () => drop(l.run) }))} />
       </DrawerTools>
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {!section && <div class="bs-detail-meta">
@@ -136,13 +137,13 @@ export function BuildspaceDetail({
             <button
               type="button"
               class="btn btn--small"
-              onClick={() => pushEntry({ edit: "project" })}
+              onClick={() => leave(() => pushEntry({ edit: "project" }))}
             >
               Edit project
             </button>
           )}
           {lifecycle.filter((l) => !l.danger).map((l) => (
-            <button key={l.data} type="button" class="btn btn--small" data-lifecycle={l.data} onClick={l.run}>
+            <button key={l.data} type="button" class="btn btn--small" data-lifecycle={l.data} onClick={() => drop(l.run)}>
               {l.label}
             </button>
           ))}
@@ -161,7 +162,7 @@ export function BuildspaceDetail({
           id="bs-record"
           name={project.name}
           active={tab}
-          onChange={(t) => !sending && setTab(t)}
+          onChange={(t) => leave(() => setTab(t))} // notes being typed ask first
           tabs={SECTIONS.map((t) => ({ key: t as string, label: t[0]!.toUpperCase() + t.slice(1) }))}
         />
       )}
@@ -174,17 +175,8 @@ export function BuildspaceDetail({
       >
         {tab === "overview" ? (
           <>
-            <section>
-              <h3>The project</h3>
-              <RichTextView value={project.description} presence={descLive} empty={<p>No description yet.</p>} />
-              {project.links.map((l) => (
-                <p>
-                  <a href={safeUrl(l) ?? undefined} target="_blank" rel="noreferrer">
-                    {l}
-                  </a>
-                </p>
-              ))}
-            </section>
+            <ProjectAbout project={project} />
+            {!person && <ProjectNotes key={draft} id={project.id} locked={locked} />}
             <section>
               <h3>
                 {person ? "Partners" : "Builders"}{" "}
@@ -198,7 +190,7 @@ export function BuildspaceDetail({
                   .map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => onPerson(p.id)}
+                      onClick={() => leave(() => onPerson(p.id))}
                     >
                       <span>{p.name}</span>
                       <span class={missed(p, b) ? "bs-alert" : "bs-muted"}>
@@ -213,7 +205,7 @@ export function BuildspaceDetail({
               {!mentors.length && <p class="bs-muted">No mentor assigned.</p>}
               {mentors.map((m) => (
                 <p>
-                  <button type="button" class="bs-link" onClick={() => pushEntry({ person: null, project: null, contact: m.id })}>
+                  <button type="button" class="bs-link" onClick={() => leave(() => pushEntry({ person: null, project: null, contact: m.id }))}>
                     {m.name}
                   </button>
                   <span class="bs-sub">{[m.org, m.topics.join(", ")].filter(Boolean).join(" · ")}</span>
@@ -318,14 +310,7 @@ export function BuildspaceDetail({
               </Field>
             )}
             <Field id="entry-date" label="Date">
-              <input
-                id="entry-date"
-                class="input"
-                type="date"
-                name="date"
-                required
-                defaultValue={b.today}
-              />
+              <input id="entry-date" class="input" type="date" name="date" required defaultValue={b.today} />
             </Field>
             <Field id="entry-body" label={kind === "absence" ? "Reason / context" : "Update / notes"}>
               <RichText id="entry-body" name="body" required maxLength={10000} size="short" presence={bodyLive} />

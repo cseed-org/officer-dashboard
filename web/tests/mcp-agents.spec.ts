@@ -534,6 +534,8 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   const evId = ev.json?.event?.id;
   await call('update_event', { id: evId, body: { location: 'Room 2' } });
   await call('get_event_metrics', { id: 'event-kickoff' });
+  await call('add_event_note', { id: evId, body: { key: 'sweep', body: 'Moved to Room 2' } });
+  await call('get_event_notes', { id: evId });
   await call('import_event_csv', { kind: 'luma_guests', eventId: evId, dryRun: 'true', filename: 'g.csv', content: 'name,email,approval_status,checked_in_at\nAda,ada@example.org,approved,\n' });
   await call('list_people_reviews');
   await call('set_event_design_need', { id: evId, body: { designNeed: 'needed' } });
@@ -598,6 +600,8 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('update_officer', { id: 'user-priya', body: { title: 'VP Events' } });
   await call('buildspace_overview');
   await call('save_buildspace_project', { id: `bs-sweep-${role}`, body: { name: 'Sweep Project', description: 'd', track: 'Software', stage: 'Building', links: [], mentorIds: [], cohortId: 'cohort-fall-2026' } });
+  await call('add_buildspace_project_note', { id: `bs-sweep-${role}`, body: { key: 'sweep', body: 'Parts arrive next week' } });
+  await call('get_buildspace_project_notes', { id: `bs-sweep-${role}` });
   await call('save_buildspace_person', { id: `bs-sweep-person-${role}`, body: { name: 'Sweep Person', projectId: `bs-sweep-${role}`, joinedOn: '2026-11-01' } });
   await call('log_buildspace_activity', { body: { projectId: `bs-sweep-${role}`, personId: `bs-sweep-person-${role}`, kind: 'request', date: '2026-11-15', body: 'stuck', status: 'open' } });
   await call('resolve_buildspace_activity', { id: 'bs-a2' }, /resolved|Only requests/);
