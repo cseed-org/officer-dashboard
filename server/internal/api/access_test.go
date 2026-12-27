@@ -195,8 +195,8 @@ func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) 
 	// Exercise the real middleware separately from application routing: unknown
 	// descendants and the application roots still require the correct Access app.
 	gated := e.srv.withAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
-	for _, path := range []string{"/api/me", "/oauth/authorize", "/api/agentish/jobs", "/api/ingestion", "/api/agent", "/api/agent/jobs", "/api/ingest", "/api/ingest/buildspace/checkins"} {
-		servicePath := path == "/api/agent" || strings.HasPrefix(path, "/api/agent/") || path == "/api/ingest" || strings.HasPrefix(path, "/api/ingest/")
+	for _, path := range []string{"/api/me", "/oauth/authorize", "/api/agentish/jobs", "/api/ingestion", "/api/bots", "/api/bot", "/api/bot/launchpad-roles", "/api/agent", "/api/agent/jobs", "/api/ingest", "/api/ingest/buildspace/checkins"} {
+		servicePath := path == "/api/agent" || strings.HasPrefix(path, "/api/agent/") || path == "/api/ingest" || strings.HasPrefix(path, "/api/ingest/") || path == "/api/bot" || strings.HasPrefix(path, "/api/bot/")
 		for name, assertion := range map[string]string{"browser": valid, "service": serviceAssertion, "missing": ""} {
 			t.Run(path+"/"+name, func(t *testing.T) {
 				r := httptest.NewRequest("GET", path, nil)

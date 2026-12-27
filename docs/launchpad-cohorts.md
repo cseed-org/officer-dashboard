@@ -182,6 +182,22 @@ same `externalId` with other content is 409, so an edited message can't rewrite 
 and 5xx with backoff, and show 400, 401, 403 and 409 to the operator. Scheduling and saved retries are the
 bot's job.
 
+## Discord roles
+
+`GET /api/bot/launchpad-roles` tells the Discord bot who gets the builder and mentor roles. It needs a service
+token with `bot:launchpad-roles`, created by an officer with **both** **Audit log and tokens** and **Manage
+Launchpad**; give the bot a token of its own with only this scope. Behind Cloudflare Access the path must first be
+[added to the services application](deploy/cloudflare.md#5-create-a-service-token-for-bots).
+
+```json
+{"roles": [{"discordId": "123456789012345678", "kind": "builder"}]}
+```
+
+- It lists accounts that are **active** and linked to Discord. Builders must be in an active cohort, and archived
+  builders and projects are left out. Mentors are listed whether or not they have a project.
+- There are no names, emails, internal IDs or cohorts in it, and reading it changes nothing.
+- The list can be empty. The bot decides what a missing person means; an error is never an empty list.
+
 ## Home calendar sources
 
 - `buildspace-weekly`: one item per builder on each due date, **Done** once that week has their entry. It

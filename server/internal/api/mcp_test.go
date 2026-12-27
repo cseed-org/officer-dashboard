@@ -480,7 +480,7 @@ func TestMCPToolsMatchRoutes(t *testing.T) {
 		if got != tool.Method+" "+pattern {
 			t.Errorf("%s: %s %s routes to %q", tool.Name, tool.Method, tool.Path, got)
 		}
-		if strings.HasPrefix(tool.Path, "/api/admin") || strings.HasPrefix(tool.Path, "/api/ingest") || strings.HasPrefix(tool.Path, "/api/agent") || strings.HasPrefix(tool.Path, "/auth") {
+		if strings.HasPrefix(tool.Path, "/api/admin") || strings.HasPrefix(tool.Path, "/api/ingest") || strings.HasPrefix(tool.Path, "/api/bot") || strings.HasPrefix(tool.Path, "/api/agent") || strings.HasPrefix(tool.Path, "/auth") {
 			t.Errorf("%s exposes %s", tool.Name, tool.Path)
 		}
 		var schema map[string]any

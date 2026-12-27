@@ -1118,6 +1118,21 @@ must(bs.json.activity.filter(a => a.externalId === bsUpdate.externalId).length =
 await call('adminTokenRevoke', {who: directorA, params: {id: bsToken.json.token.id}});
 await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
+// The Discord bot's role list: only its own scope reads it, and a read leaves no trace on the token.
+const rolesToken = await call('adminTokenCreate', {who: directorA, body: {name: 'Discord roles', scopes: ['bot:launchpad-roles'], expiresInDays: 30}});
+const rolesWho = {bearer: rolesToken.json.plaintext};
+const lpRoles = await call('launchpadRoles', {who: rolesWho});
+must(lpRoles.json.roles.some(r => r.kind === 'builder') && lpRoles.json.roles.some(r => r.kind === 'mentor'), 'The role list has the seeded builder and mentor');
+must((await call('adminTokens', {who: directorA})).json.tokens.find(t => t.id === rolesToken.json.token.id).lastUsedAt === null, 'Reading the role list does not stamp the token');
+await call('launchpadRoles', {expect: 401});
+await call('launchpadRoles', {who: officer, expect: 401});
+await call('buildspaceIngest', {who: rolesWho, body: bsUpdate, expect: 403});
+const lumaOnly = await call('adminTokenCreate', {who: directorA, body: {name: 'Another scope', scopes: ['ingest:luma'], expiresInDays: 30}});
+await call('launchpadRoles', {who: {bearer: lumaOnly.json.plaintext}, expect: 403});
+await call('adminTokenRevoke', {who: directorA, params: {id: lumaOnly.json.token.id}});
+await call('adminTokenRevoke', {who: directorA, params: {id: rolesToken.json.token.id}});
+await call('launchpadRoles', {who: rolesWho, expect: 401});
+
 // The check-in due day is an audited setting that needs Organization settings.
 await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
 await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '25:00'}, expect: 400});

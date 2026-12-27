@@ -216,6 +216,7 @@ var otherwise = map[string]map[string]int{
 	"POST /api/members/{id}/merge/look-again": {"only admin": 403},
 	"GET /api/finance/reports/{report}":       {"an officer": 403},
 	"POST /api/ingest/buildspace-launchpad":   {"a limited creator's token for ingest:buildspace": 403},
+	"GET /api/bot/launchpad-roles":            {"a limited creator's token for bot:launchpad-roles": 403},
 	"GET /api/agent/jobs":                     {"a limited creator's token for agent:jobs": 403},
 	"POST /api/agent/jobs/{id}/claim":         {"a limited creator's token for agent:jobs": 403},
 	"POST /api/agent/jobs/{id}/complete":      {"a limited creator's token for agent:jobs": 403},
@@ -285,12 +286,12 @@ func newProber(t *testing.T) *prober {
 	}
 	officerWith("every permission", auth.Permissions())
 
-	for _, scope := range []string{"ingest:luma", "ingest:buildspace", "agent:jobs", "calendar:read", "calendar:write"} {
+	for _, scope := range []string{"ingest:luma", "ingest:buildspace", "bot:launchpad-roles", "agent:jobs", "calendar:read", "calendar:write"} {
 		token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": scope, "scopes": []string{scope}}, e.owner())).str("plaintext")
 		p.callers = append(p.callers, caller{name: "a token for " + scope, by: byToken, scope: scope, who: func() actor { return bearer(token) }})
 	}
 	// The same tokens, from someone with only the permission every token's creator needs.
-	for _, scope := range []string{"ingest:luma", "ingest:buildspace", "agent:jobs", "calendar:read", "calendar:write"} {
+	for _, scope := range []string{"ingest:luma", "ingest:buildspace", "bot:launchpad-roles", "agent:jobs", "calendar:read", "calendar:write"} {
 		token := auth.RandomToken(32)
 		if err := e.db.Write(context.Background(), func(w *store.Queries) error {
 			return w.InsertToken(context.Background(), store.ServiceToken{ID: token, Name: scope, TokenHash: auth.SHA256Hex(token), Prefix: "probe",
@@ -325,7 +326,7 @@ func hookSecret(s string) string { return "whsec_" + base64.StdEncoding.EncodeTo
 var fallbackPaths = map[string]bool{
 	"/api/missing": true, "/api/hooks/missing": true,
 	"/api/health/missing": false, "/api/hooks/luma/missing": false, "/api/hooks/google-calendar/missing": false,
-	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
+	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/bot/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
 }
 
 // firstFlush is a response whose reader leaves once the first part of it arrives.
@@ -545,6 +546,7 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		{"POST /auth/logout", officer},
 		{"GET /api/requests/{id}", public},
 		{"POST /api/ingest/buildspace-launchpad", serviceToken("ingest:buildspace")},
+		{"GET /api/bot/launchpad-roles", serviceToken("bot:launchpad-roles")},
 		{"GET /api/agent/jobs", serviceToken("agent:jobs")},
 		{"POST /api/admin/tokens", holds(auth.AuditLogAndTokens)},
 		{"/api/", officer},
