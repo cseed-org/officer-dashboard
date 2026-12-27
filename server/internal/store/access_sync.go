@@ -19,8 +19,10 @@ type AccessPerson struct {
 	FromExpiredInvite bool
 }
 
-// AccessInvite is a not-yet-accepted invite with an access email (expired ones included).
+// AccessInvite is a not-yet-accepted invite with an access email (expired ones included), or
+// someone waiting in an open group invite.
 type AccessInvite struct {
+	GroupID                          string // the group invite; then InviteID is empty
 	InviteID, Name, Email, InvitedBy string
 	InvitedByName                    *string
 	ExpiresAt                        *int64
@@ -133,7 +135,11 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	}); err != nil {
 		return nil, err
 	}
-	var err error
+	waiting, err := q.accessGroupPeople(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.Invites = append(out.Invites, waiting...)
 	if out.Members, err = q.AccessMembers(ctx); err != nil {
 		return nil, err
 	}
@@ -351,14 +357,16 @@ func (q *Queries) AccessSyncGeneration(ctx context.Context) (int64, error) {
 // AccessInviteGrant is a pending invite whose email the dashboard put in its group.
 type AccessInviteGrant struct {
 	InviteID, Name, Email string
+	GroupID               string // set for someone waiting in a group invite; InviteID is their entry in it
 	InvitedByName         *string
 	ExpiresAt             *int64
 	FirstSentAt           int64 // the earliest of the invite's created and reissued audit entries
 	Reissues              int
 }
 
-// AccessInviteGrants lists every not-yet-accepted invite whose email the dashboard recorded
-// as added (or adding) to its group, with when it was first sent and how often it was reissued.
+// AccessInviteGrants lists every not-yet-accepted invite, and everyone waiting in a group invite,
+// whose email the dashboard recorded as added (or adding) to its group, with when it was first
+// sent and how often it was reissued.
 func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, error) {
 	out := []AccessInviteGrant{}
 	err := iter(q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, u.name, i.expires_at, i.created_at,
@@ -380,6 +388,17 @@ func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, 
 		out = append(out, g)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	err = iter(q.q.QueryContext(ctx, `SELECT p.id, p.group_id, p.name, p.email, u.name, g.expires_at, p.created_at
+ FROM invite_group_people p JOIN invite_groups g ON g.id=p.group_id JOIN access_sync_members m ON m.email=p.email AND m.state IN ('added','adding')
+ LEFT JOIN users u ON u.id=g.created_by WHERE p.joined_at IS NULL ORDER BY p.created_at, p.id`)).each(func(rows *sql.Rows) error {
+		var g AccessInviteGrant
+		err := rows.Scan(&g.InviteID, &g.GroupID, &g.Name, &g.Email, &g.InvitedByName, &g.ExpiresAt, &g.FirstSentAt)
+		out = append(out, g)
+		return err
+	})
 	return out, err
 }
 
@@ -397,7 +416,7 @@ func (q *Queries) ResetAccessMembers(ctx context.Context) error {
 // not match, its sign-in email (audit action access_email.conflict).
 type AccessEmailConflict struct {
 	UserID, Email string
-	// HeldBy is "user" or "invite", and HeldByName that account's or invite's name, when
+	// HeldBy is "user", "invite" or "group", and HeldByName that account's or invite's name, when
 	// someone else already has Email. Both are empty when the person signed in to Cloudflare
 	// with an address that is neither their school nor their personal email.
 	HeldBy, HeldByName string

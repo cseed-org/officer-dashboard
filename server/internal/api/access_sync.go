@@ -101,6 +101,7 @@ type AccessInviteGrantDTO struct {
 	Email       string  `json:"email"`
 	Name        string  `json:"name"`
 	InviteID    string  `json:"inviteId"`
+	GroupID     string  `json:"groupId,omitempty"` // they wait in this group invite
 	InvitedBy   *string `json:"invitedBy"`
 	FirstSentAt string  `json:"firstSentAt"`
 	ExpiresAt   *string `json:"expiresAt"`
@@ -176,7 +177,7 @@ func (c *Ctx) accessSyncStatus() error {
 		return err
 	}
 	for _, g := range grants {
-		out.Invites = append(out.Invites, AccessInviteGrantDTO{Email: g.Email, Name: g.Name, InviteID: g.InviteID, InvitedBy: g.InvitedByName,
+		out.Invites = append(out.Invites, AccessInviteGrantDTO{Email: g.Email, Name: g.Name, InviteID: g.InviteID, GroupID: g.GroupID, InvitedBy: g.InvitedByName,
 			FirstSentAt: isoMs(g.FirstSentAt), ExpiresAt: isoPtr(g.ExpiresAt), Reissues: g.Reissues,
 			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}

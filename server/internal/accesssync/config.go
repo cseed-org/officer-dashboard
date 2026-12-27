@@ -113,7 +113,7 @@ func InviteLive(expiresAt *int64, createdAt, now int64) bool {
 }
 
 // InputFrom turns a database snapshot and the group into the planner's input. Wanted is
-// every active account's access email and every pending, unexpired invite's.
+// every active account's access email and every pending, unexpired invite's, group invites included.
 func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) *Input {
 	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{},
 		ActiveUsers: snap.ActiveUsers, ActiveOwners: snap.ActiveOwners, State: snap.State, GroupID: groupID, Group: g,
@@ -142,7 +142,7 @@ func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) 
 		if i.InvitedByName != nil {
 			by = *i.InvitedByName
 		}
-		in.Wanted[i.Email] = Person{Email: i.Email, Name: i.Name, Source: SourceInvite, InviteID: i.InviteID, InvitedBy: i.InvitedBy, InvitedByName: by}
+		in.Wanted[i.Email] = Person{Email: i.Email, Name: i.Name, Source: SourceInvite, InviteID: i.InviteID, GroupID: i.GroupID, InvitedBy: i.InvitedBy, InvitedByName: by}
 	}
 	// An owner's email is never removed, and that covers the address an owner had before
 	// changing it: a mistyped new address must not cost the owner the one that worked. It

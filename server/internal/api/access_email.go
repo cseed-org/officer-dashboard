@@ -190,8 +190,8 @@ func signInUses(e signInEmails) string {
 	}
 }
 
-// checkAccessEmailFree refuses a sign-in email another account or pending invite already
-// uses. discordID is the person being saved, whose own account or invite never clashes.
+// checkAccessEmailFree refuses a sign-in email another account, pending invite or group invite
+// already uses. discordID is the person being saved, whose own account or invite never clashes.
 // Naming the holder tells the caller nothing new: admins may see every account and invite,
 // and a person saving their own profile is told only that the address is taken.
 func checkAccessEmailFree(ctx context.Context, q *store.Queries, email *string, discordID string) error {
@@ -207,6 +207,9 @@ func checkAccessEmailFree(ctx context.Context, q *store.Queries, email *string, 
 	}
 	if kind == "invite" {
 		return conflict("That email is the sign-in email on the pending invite for " + name + ". Use a different email, or change or revoke that invite first.")
+	}
+	if kind == "group" {
+		return conflict("That email is in a group invite, for " + name + ". Use a different email, or remove them from the group first.")
 	}
 	return conflict("That email is already the sign-in email of " + name + ". Each person needs their own.")
 }

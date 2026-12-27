@@ -488,7 +488,12 @@ func (s *Service) forgetRead() {
 func addedEntry(p Person, email string) map[string]any {
 	entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
 	if p.Source == SourceInvite {
-		entry["inviteId"], entry["invitedBy"] = p.InviteID, p.InvitedBy
+		entry["invitedBy"] = p.InvitedBy
+		if p.GroupID != "" {
+			entry["groupId"] = p.GroupID
+		} else {
+			entry["inviteId"] = p.InviteID
+		}
 	}
 	if p.UserID != "" {
 		entry["userId"] = p.UserID

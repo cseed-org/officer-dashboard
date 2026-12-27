@@ -217,7 +217,7 @@ func limitedRoute(r *http.Request) string {
 	if p == "/oauth/register" && r.Method == http.MethodPost {
 		return "register"
 	}
-	if strings.HasPrefix(p, "/auth/") || p == "/api/portal/invite" || (strings.HasPrefix(p, "/oauth/") && r.Method == http.MethodPost) {
+	if strings.HasPrefix(p, "/auth/") || p == "/api/portal/invite" || p == "/api/join" || (strings.HasPrefix(p, "/oauth/") && r.Method == http.MethodPost) {
 		return "auth"
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {

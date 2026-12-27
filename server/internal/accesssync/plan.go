@@ -54,6 +54,7 @@ const SetupPlaceholderEmail = "nobody@officer-dashboard.invalid"
 type Person struct {
 	Email, Name, Source      string
 	UserID, InviteID         string
+	GroupID                  string // the group invite they wait in
 	InvitedBy, InvitedByName string
 	Owner                    bool
 }
@@ -82,6 +83,7 @@ type Item struct {
 	Name      string   `json:"name,omitempty"`
 	Source    string   `json:"source,omitempty"`
 	InviteID  string   `json:"inviteId,omitempty"`
+	GroupID   string   `json:"groupId,omitempty"`
 	InvitedBy string   `json:"invitedBy,omitempty"`
 	AliasOf   []string `json:"aliasOf,omitempty"`
 	Note      string   `json:"note,omitempty"`
@@ -256,7 +258,7 @@ func Build(in *Input) *Plan {
 		if !ok {
 			return Item{Email: email}
 		}
-		it := Item{Email: email, Name: w.Name, Source: w.Source, InviteID: w.InviteID, InvitedBy: w.InvitedByName}
+		it := Item{Email: email, Name: w.Name, Source: w.Source, InviteID: w.InviteID, GroupID: w.GroupID, InvitedBy: w.InvitedByName}
 		for _, other := range aliases[aliasKey(email)] {
 			if other != email {
 				it.AliasOf = append(it.AliasOf, other)
