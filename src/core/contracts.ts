@@ -1290,8 +1290,8 @@ export const AccessSyncItem = z.object({
   takenOver: z.boolean().optional(),
 });
 export type AccessSyncItem = z.infer<typeof AccessSyncItem>;
-/** scope: all (nothing is written), removals (additions go on) or account_removals (only removals of account emails wait). */
-export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals']), approvable: z.boolean() });
+/** scope: all (nothing is written), removals (additions go on), account_removals (only removals of account emails wait) or group_adds (only the people of group invites wait). */
+export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals', 'group_adds']), approvable: z.boolean() });
 export type AccessSyncHold = z.infer<typeof AccessSyncHold>;
 export const AccessSyncPlan = z.object({
   adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
@@ -1788,8 +1788,8 @@ export const InviteGroupMissing = z.enum(['verification', 'verified_email', 'sea
 /** Open groups, and those that ended in the last 7 days. */
 export const InviteGroupsResponse = z.object({ groups: z.array(InviteGroup), available: z.boolean(), missing: z.array(InviteGroupMissing), accessSync: z.boolean() });
 export type InviteGroupsResponse = z.infer<typeof InviteGroupsResponse>;
-/** account_off: also a former officer, for a caller without edit_officers. repeated: earlier in the same list. */
-export const InviteGroupSkipReason = z.enum(['officer', 'former_officer', 'account_off', 'invited', 'in_group', 'in_this_group', 'repeated']);
+/** account_off: also a former officer, for a caller without edit_officers. former_member: a member marked as a former officer, with no account that is known. repeated: earlier in the same list. */
+export const InviteGroupSkipReason = z.enum(['officer', 'former_officer', 'former_member', 'account_off', 'invited', 'in_group', 'in_this_group', 'repeated']);
 export type InviteGroupSkipReason = z.infer<typeof InviteGroupSkipReason>;
 export const InviteGroupSkipped = z.object({ name: z.string(), email: z.string(), reason: InviteGroupSkipReason });
 /** What added people wait for in Cloudflare. off: nothing adds them, so someone does by hand. approved: more than 10, and the caller approved exactly these. held: waits for someone with approve_sign_in_changes. */

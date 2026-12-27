@@ -302,7 +302,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
 					return err
 				}
-				action, entry := "access.added", addedEntry(in.Wanted[email], email)
+				action, entry := "access.added", addedEntry(in.Wanted[email], email, landedApproved(st, plan))
 				if prior == StateMissing {
 					action = "access.readded_by_hand"
 				}
@@ -484,13 +484,17 @@ func (s *Service) forgetRead() {
 }
 
 // addedEntry is the access.added audit detail, the same on the normal and the recovery path:
-// an invite grant names the invite and who sent it (F-5, F-6).
-func addedEntry(p Person, email string) map[string]any {
+// an invite grant names the invite and who sent it (F-5, F-6). approved: someone approved the plan
+// that added it, so g3Groups doesn't count it.
+func addedEntry(p Person, email string, approved bool) map[string]any {
 	entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
 	if p.Source == SourceInvite {
 		entry["invitedBy"] = p.InvitedBy
 		if p.GroupID != "" {
 			entry["groupId"] = p.GroupID
+			if approved {
+				entry["approved"] = true
+			}
 		} else {
 			entry["inviteId"] = p.InviteID
 		}

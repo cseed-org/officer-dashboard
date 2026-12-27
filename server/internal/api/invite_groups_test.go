@@ -731,7 +731,6 @@ func TestInviteGroupApprovesNothingElse(t *testing.T) {
 	many := groupBody(several("Many", 11))
 	stays := func(label string, g *groupEnv, who actor, want string) {
 		t.Helper()
-		before := len(g.fake.Emails())
 		r := g.mustOK(g.post("/api/invite-groups", many, who))
 		if r.str("access") != want {
 			t.Errorf("%s: access %q, want %q", label, r.str("access"), want)
@@ -740,8 +739,9 @@ func TestInviteGroupApprovesNothingElse(t *testing.T) {
 			t.Errorf("%s: approved", label)
 		}
 		g.pass()
-		if n := len(g.fake.Emails()); n != before {
-			t.Errorf("%s: the group went from %d to %d", label, before, n)
+		// Only the people of the group wait: a single invite or a removal next to them goes on.
+		if got := strings.Join(g.fake.Emails(), " "); strings.Contains(got, "many") {
+			t.Errorf("%s: people of the group were added: %s", label, got)
 		}
 	}
 

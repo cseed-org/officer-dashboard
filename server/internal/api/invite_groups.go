@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"officerdashboard/internal/accesssync"
@@ -61,6 +62,7 @@ type InviteGroupSkippedDTO struct {
 const (
 	skippedRepeated    = "repeated"       // the same email is earlier in the list
 	skippedInThisGroup = "in_this_group"  // already waiting in this group
+	skippedMarked      = "former_member"  // no account, but a member marked as a former officer
 	skippedFormer      = "former_officer" // only Edit officers is told; others get account_off
 )
 
@@ -110,9 +112,10 @@ func (c *Ctx) groupInviteAvailable() error {
 	return fail(409, "not_configured", "Group invites aren't set up on this server. The Officers page says what is missing.")
 }
 
-// verifiedEmail is the email of this request's verified Cloudflare Access assertion ("" for none).
+// verifiedEmail is the email of this request's verified Cloudflare Access assertion ("" for none, or
+// for one that had other characters than ASCII before it was lowered).
 func (c *Ctx) verifiedEmail() string {
-	email, _ := c.R.Context().Value(accessEmailKey{}).(string)
+	email, _ := c.R.Context().Value(accessASCIIEmailKey{}).(string)
 	return email
 }
 
@@ -272,7 +275,7 @@ func (c *Ctx) inviteGroupCreate() error {
 		return nil
 	}
 	link := c.S.groupLink(token, c)
-	return c.groupChanged(g.ID, InviteGroupChangeDTO{Link: &link, Skipped: skipped}, true)
+	return c.groupChanged(g.ID, InviteGroupChangeDTO{Link: &link, Skipped: skipped}, groupEmails(fresh))
 }
 
 // sortGroupPeople splits the rows of a request into who can be added to a group and who is skipped.
@@ -301,8 +304,15 @@ func (c *Ctx) sortGroupPeople(ctx context.Context, q *store.Queries, groupID str
 // is off is a former officer's is only for Edit officers, as in hasAccount.
 func (c *Ctx) groupEmailTaken(ctx context.Context, q *store.Queries, groupID, email, exceptID string) (string, error) {
 	t, err := q.GroupEmailTaken(ctx, email, exceptID)
-	if err != nil || t == nil {
+	if err != nil {
 		return "", err
+	}
+	if t == nil {
+		marked, err := c.markedFormer(ctx, q, email)
+		if err != nil || !marked {
+			return "", err
+		}
+		return skippedMarked, nil
 	}
 	switch {
 	case t.Kind == store.TakenByGroup && t.GroupID == groupID:
@@ -316,6 +326,33 @@ func (c *Ctx) groupEmailTaken(ctx context.Context, q *store.Queries, groupID, em
 		}
 	}
 	return t.Kind, nil
+}
+
+// markedFormer reports whether a member with this email is marked as a former officer, by the rule of
+// the list under Former officers: someone whose account is on is a current officer.
+func (c *Ctx) markedFormer(ctx context.Context, q *store.Queries, email string) (bool, error) {
+	marked, err := q.MarkedMembersWithEmail(ctx, email)
+	if err != nil || len(marked) == 0 {
+		return false, err
+	}
+	users, err := q.Users(ctx)
+	if err != nil {
+		return false, err
+	}
+	matches, err := c.officerMatches(ctx, q, users)
+	if err != nil {
+		return false, err
+	}
+	current, err := c.currentOfficerMembers(ctx, q, users, matches)
+	return slices.ContainsFunc(marked, func(id string) bool { return !current[id] }), err
+}
+
+func groupEmails(people []store.GroupPerson) []string {
+	out := []string{}
+	for _, p := range people {
+		out = append(out, deref(p.Email))
+	}
+	return out
 }
 
 func addGroupPeople(ctx context.Context, q *store.Queries, groupID string, people []store.GroupPerson) error {
@@ -428,7 +465,7 @@ func (c *Ctx) inviteGroupAddPeople() error {
 	if err != nil {
 		return err
 	}
-	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{Skipped: skipped}, len(fresh) > 0)
+	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{Skipped: skipped}, groupEmails(fresh))
 }
 
 // groupWrite runs a change that keeps people coming in: the caller must still be allowed to give
@@ -469,7 +506,7 @@ func (c *Ctx) inviteGroupUpdate() error {
 	}); err != nil {
 		return err
 	}
-	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, false)
+	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, nil)
 }
 
 func (c *Ctx) inviteGroupPersonUpdate() error {
@@ -485,7 +522,7 @@ func (c *Ctx) inviteGroupPersonUpdate() error {
 	}); err != nil {
 		return err
 	}
-	moved := false
+	var moved []string
 	ctx := c.Context()
 	if err := c.groupWrite(func(q *store.Queries, g *store.InviteGroup) error {
 		p, err := c.groupWaiting(g)
@@ -499,7 +536,8 @@ func (c *Ctx) inviteGroupPersonUpdate() error {
 		if email.Set {
 			after.Email = email.V
 		}
-		if moved = after.Email != deref(p.Email); moved {
+		if after.Email != deref(p.Email) {
+			moved = []string{after.Email}
 			reason, err := c.groupEmailTaken(ctx, q, g.ID, after.Email, p.ID)
 			if err != nil {
 				return err
@@ -523,6 +561,7 @@ var groupTakenMsg = map[string]string{
 	store.TakenByOfficer:    "An officer already has this email",
 	store.TakenByAccountOff: "This email belongs to an account that is off",
 	skippedFormer:           "This email belongs to a former officer",
+	skippedMarked:           "This email belongs to a member who is marked as a former officer",
 	store.TakenByInvite:     "There is already an invite for this email",
 	store.TakenByGroup:      "This email is already in another group",
 	skippedInThisGroup:      "This email is already in this group",
@@ -541,7 +580,7 @@ func (c *Ctx) inviteGroupPersonRemove() error {
 	}); err != nil {
 		return err
 	}
-	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, false)
+	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, nil)
 }
 
 func (c *Ctx) inviteGroupEnd() error {
@@ -554,7 +593,7 @@ func (c *Ctx) inviteGroupEnd() error {
 	}); err != nil {
 		return err
 	}
-	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, false)
+	return c.groupChanged(c.R.PathValue("id"), InviteGroupChangeDTO{}, nil)
 }
 
 func (c *Ctx) groupRemoval(fn func(ctx context.Context, q *store.Queries, g *store.InviteGroup) error) error {
@@ -576,13 +615,14 @@ func (c *Ctx) groupRemoval(fn func(ctx context.Context, q *store.Queries, g *sto
 }
 
 // groupChanged tells the Access sync about a saved change and answers with the group as it is now.
-// added: the group has an email it didn't have, so the answer says what that person waits for.
-func (c *Ctx) groupChanged(id string, out InviteGroupChangeDTO, added bool) error {
+// added are the emails this request added or changed: the answer says what those people wait for,
+// and an approval covers only them.
+func (c *Ctx) groupChanged(id string, out InviteGroupChangeDTO, added []string) error {
 	ctx := context.WithoutCancel(c.Context())
-	if added {
+	if len(added) > 0 {
 		state := "off"
 		if svc := c.S.cfg.AccessSync; svc != nil {
-			state = svc.AddGroupInvite(ctx, id, c.groupApprover)
+			state = svc.AddGroupInvite(ctx, id, added, c.groupApprover)
 		}
 		out.Access = &state
 	}

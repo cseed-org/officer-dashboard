@@ -7,6 +7,7 @@ export const GROUP_MAX = 50;
 export const SKIP_REASON: Record<InviteGroupSkipReason, string> = {
   officer: 'Already an officer',
   former_officer: 'A former officer: make them an officer again on their page',
+  former_member: 'Marked as a former officer in Members: invite them on their own',
   account_off: 'Their account is turned off',
   invited: 'Already has an invite of their own',
   in_group: 'Already in another group',
@@ -31,7 +32,7 @@ export interface GroupOutcome {
 export function accessNotice(access: InviteGroupAccess | null): string | null {
   switch (access) {
     case 'held':
-      return 'They get no sign-in code yet: someone with Approve sign-in changes has to approve the new emails in Settings › Sign-in list.';
+      return 'They get no sign-in code yet: someone with Approve sign-in changes has to look through what is waiting in Settings › Sign-in list and approve it.';
     case 'not_started':
       return 'They get no sign-in code until someone with Approve sign-in changes approves the first sync.';
     case 'paused':

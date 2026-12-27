@@ -193,12 +193,13 @@ type EmailTaken struct {
 }
 
 // GroupEmailTaken looks an email up among accounts, open invites and the people waiting in a group,
-// except the person exceptID. Unlike AccessEmailHolder it also finds an account or invite by an
+// except the person exceptID. An account's old contact email counts too, as it was typed (trimmed and
+// in any case). Unlike AccessEmailHolder it also finds an account or invite by an
 // email it doesn't sign in with: the same person needs no second account. nil when nobody has it.
 func (q *Queries) GroupEmailTaken(ctx context.Context, email, exceptID string) (*EmailTaken, error) {
 	var t EmailTaken
 	err := q.q.QueryRowContext(ctx, `SELECT kind, user_id, group_id FROM (
- SELECT CASE active WHEN 1 THEN 'officer' ELSE 'account_off' END AS kind, id AS user_id, '' AS group_id, CASE active WHEN 1 THEN 0 ELSE 1 END AS n FROM users WHERE ?1 IN (access_email,school_email,personal_email)
+ SELECT CASE active WHEN 1 THEN 'officer' ELSE 'account_off' END AS kind, id AS user_id, '' AS group_id, CASE active WHEN 1 THEN 0 ELSE 1 END AS n FROM users WHERE ?1 IN (access_email,school_email,personal_email,lower(trim(email,char(9,10,13,32))))
  UNION ALL SELECT 'invited', '', '', 2 FROM invites WHERE accepted_at IS NULL AND ?1 IN (access_email,school_email,personal_email)
  UNION ALL SELECT 'in_group', '', group_id, 3 FROM invite_group_people WHERE email=?1 AND id<>?2) ORDER BY n LIMIT 1`, email, exceptID).Scan(&t.Kind, &t.UserID, &t.GroupID)
 	if errors.Is(err, sql.ErrNoRows) {

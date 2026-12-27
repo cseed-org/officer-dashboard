@@ -117,7 +117,7 @@ func InviteLive(expiresAt *int64, createdAt, now int64) bool {
 func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) *Input {
 	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{},
 		ActiveUsers: snap.ActiveUsers, ActiveOwners: snap.ActiveOwners, State: snap.State, GroupID: groupID, Group: g,
-		RecentRemovals: snap.RecentRemovals, QueuedRevocations: snap.QueuedRevocations}
+		RecentRemovals: snap.RecentRemovals, RecentGroupAdds: snap.RecentGroupAdds, QueuedRevocations: snap.QueuedRevocations}
 	for _, p := range snap.People {
 		if p.IsOwner {
 			in.OwnerEmails[p.Email] = true

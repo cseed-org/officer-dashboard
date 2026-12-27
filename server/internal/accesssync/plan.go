@@ -40,7 +40,8 @@ const (
 	// one to three emails can still turn one person off without an approval (F-11). Emptying
 	// the group is still held, by G4.
 	HoldQuarterFloor = 4
-	// HoldWindow is how far back removals count toward G3, besides this pass's (F-10).
+	// HoldWindow is how far back removals and the additions of group invites count toward G3,
+	// besides this pass's (F-10).
 	HoldWindow = 24 * time.Hour
 )
 
@@ -68,6 +69,8 @@ type Input struct {
 	OwnerEmails map[string]bool
 	// RecentRemovals is how many account emails the dashboard removed in the last HoldWindow.
 	RecentRemovals int
+	// RecentGroupAdds is how many emails of group invites it added in that time without an approval.
+	RecentGroupAdds int
 	// QueuedRevocations is how many session endings are still waiting to be sent.
 	QueuedRevocations int
 	ActiveUsers       int
@@ -98,8 +101,9 @@ type Item struct {
 type Hold struct {
 	Guard  string `json:"guard"`
 	Reason string `json:"reason"`
-	// Scope is "all" (nothing is written), "removals" (additions still go through) or
-	// "account_removals" (only removals of account emails wait).
+	// Scope is "all" (nothing is written), "removals" (additions still go through),
+	// "account_removals" (only removals of account emails wait) or "group_adds" (only the
+	// additions of group invites wait).
 	Scope string `json:"scope"`
 	// Approvable: someone with Approve sign-in changes can approve this exact plan. The size limit can't be approved.
 	Approvable bool `json:"approvable"`
@@ -158,7 +162,11 @@ var (
 	// G3: hold a pass with many changes.
 	g3Size = func(in *Input, p *Plan, managed int) *Hold {
 		// Only removals of account emails count (review R-3).
+		// Additions g3Groups holds aren't written, so they stop nothing else.
 		r, a := 0, len(p.Adds)
+		if g3Groups(in, p) != nil {
+			a -= groupAdds(p)
+		}
 		for _, it := range p.Removes {
 			if it.Account {
 				r++
@@ -183,6 +191,21 @@ var (
 				Reason: countNoun(r, "removal is", "removals are") + " waiting for approval: " + strconv.Itoa(window) + " in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve " + pick(r, "it", "them") + ", or " + pick(r, "it goes", "they go") + " through once earlier removals are 24 hours old."}
 		}
 		return nil
+	}
+	// G3 for group invites: one person can add many with them, so their additions are also counted
+	// over the last 24 hours, across groups and inviters. Only they wait.
+	g3Groups = func(in *Input, p *Plan) *Hold {
+		n := groupAdds(p)
+		if n == 0 || n+in.RecentGroupAdds <= HoldAdditions {
+			return nil
+		}
+		reason := countNoun(n, "person", "people") + " from group invites " + pick(n, "waits", "wait") + " for someone with Approve sign-in changes: "
+		if in.RecentGroupAdds == 0 {
+			reason += "more than " + strconv.Itoa(HoldAdditions) + " at once need an approval."
+		} else {
+			reason += "with the " + strconv.Itoa(in.RecentGroupAdds) + " added without an approval in the last 24 hours, that is over the limit of " + strconv.Itoa(HoldAdditions) + "."
+		}
+		return &Hold{Guard: "G3", Scope: "group_adds", Approvable: true, Reason: reason}
 	}
 	// G4: hold a pass that would empty the group (the setup placeholder aside), or runs on a database with no active owner or account.
 	g4Empty = func(in *Input, p *Plan) *Hold {
@@ -343,13 +366,24 @@ func Build(in *Input) *Plan {
 	}
 	p.RulesAfter = p.RulesBefore - removed + len(p.Adds)
 
-	for _, h := range []*Hold{gWrongGroup(in, p), gLimit(in, p), g3Size(in, p, managed), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
+	for _, h := range []*Hold{gWrongGroup(in, p), gLimit(in, p), g3Size(in, p, managed), g3Groups(in, p), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
 		if h != nil {
 			p.Holds = append(p.Holds, *h)
 		}
 	}
 	p.Fingerprint = planFingerprint(p)
 	return p
+}
+
+// groupAdds is how many of a plan's additions are people waiting in group invites.
+func groupAdds(p *Plan) int {
+	n := 0
+	for _, it := range p.Adds {
+		if it.GroupID != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // FromAccount reports whether the dashboard added this email for an account, judged by where
@@ -378,7 +412,7 @@ func memberSource(p Person) *string {
 // Decide applies the holds no one has approved: what this pass may write.
 func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	lifted := approved != nil && *approved == p.Fingerprint
-	all, removals, accounts := false, false, false
+	all, removals, accounts, groups := false, false, false, false
 	for _, h := range p.Holds {
 		if lifted && h.Approvable {
 			continue
@@ -389,12 +423,17 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 			removals = true
 		case "account_removals":
 			accounts = true
+		case "group_adds":
+			groups = true
 		default:
 			all = true
 		}
 	}
 	if !all {
 		for _, it := range p.Adds {
+			if groups && it.GroupID != "" {
+				continue
+			}
 			add = append(add, it.Email)
 		}
 		if !removals {

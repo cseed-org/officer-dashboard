@@ -82,6 +82,8 @@ type AccessSnapshot struct {
 	ActiveUsers, ActiveOwners int
 	// RecentRemovals is how many account emails the sync removed since the time AccessSnapshot was given.
 	RecentRemovals int
+	// RecentGroupAdds is how many emails of group invites it added since then without an approval.
+	RecentGroupAdds int
 	// QueuedRevocations is how many session endings are still queued.
 	QueuedRevocations int
 	State             AccessSyncState
@@ -110,8 +112,8 @@ const accessPeopleSQL = `SELECT u.id, u.name, u.access_email, u.active, u.is_own
  FROM users u WHERE u.access_email IS NOT NULL ORDER BY u.rowid`
 
 // AccessSnapshot reads the people, invites, members, counts and state the planner needs;
-// removedSince bounds RecentRemovals. Run it inside ReadTx so every part comes from the same snapshot.
-func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*AccessSnapshot, error) {
+// since bounds RecentRemovals and RecentGroupAdds. Run it inside ReadTx so every part comes from the same snapshot.
+func (q *Queries) AccessSnapshot(ctx context.Context, since int64) (*AccessSnapshot, error) {
 	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
 	if err := iter(q.q.QueryContext(ctx, accessPeopleSQL)).each(func(rows *sql.Rows) error {
 		var p AccessPerson
@@ -157,7 +159,9 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
 		return nil, err
 	}
-	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>? AND json_extract(after_json,'$.account')=1`, removedSince).Scan(&out.RecentRemovals); err != nil {
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE action='access.removed' AND json_extract(after_json,'$.account')=1),
+ count(*) FILTER (WHERE action='access.added' AND json_extract(after_json,'$.groupId') IS NOT NULL AND json_extract(after_json,'$.approved') IS NULL)
+ FROM audit_log WHERE entity_type='access_sync' AND action IN ('access.removed','access.added') AND created_at>?`, since).Scan(&out.RecentRemovals, &out.RecentGroupAdds); err != nil {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM access_sync_revocations`).Scan(&out.QueuedRevocations); err != nil {

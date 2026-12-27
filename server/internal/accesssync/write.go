@@ -33,6 +33,12 @@ func (s *Service) writeIntents(ctx context.Context, in *Input, plan *Plan, add, 
 	})
 }
 
+// landedApproved reports whether the unconfirmed write this pass finds in the group was an approved
+// one: writeIntents keeps an approval next to a pending write only for that write.
+func landedApproved(st store.AccessSyncState, plan *Plan) bool {
+	return st.HeldPlan == nil && st.ApprovedFingerprint != nil && st.PendingFingerprint != nil && *st.PendingFingerprint == plan.GroupFingerprint
+}
+
 // recordWrite records a verified write. It returns how many removals were quick ones.
 func (s *Service) recordWrite(ctx context.Context, in *Input, add, remove []string, after *Group, lifted bool, now int64) (quick int, err error) {
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
@@ -40,7 +46,7 @@ func (s *Service) recordWrite(ctx context.Context, in *Input, add, remove []stri
 			if err := w.SetAccessMember(ctx, email, StateAdded, &now, nil, memberSource(in.Wanted[email]), now); err != nil {
 				return err
 			}
-			if err := s.audit(ctx, w, "access.added", email, addedEntry(in.Wanted[email], email), now); err != nil {
+			if err := s.audit(ctx, w, "access.added", email, addedEntry(in.Wanted[email], email, lifted), now); err != nil {
 				return err
 			}
 		}
