@@ -145,6 +145,7 @@ type Server struct {
 	mcpGrantMu                  sync.Mutex
 	mcpGrantInFlight            map[string]int // per-grant fairness within the global budget
 	trustedProxies              []*net.IPNet
+	plainHTTPRefusals           refusalLog // withHTTPSOnly
 
 	memberMu         sync.Mutex
 	memberEmails     map[string]string
@@ -331,6 +332,7 @@ func (s *Server) Handler() http.Handler {
 	s.inner = h
 	h = s.withRateLimit(h)
 	h = s.withAccess(h)
+	h = s.withHTTPSOnly(h)
 	h = s.withAPIHygiene(h)
 	h = s.withForwardedHostCheck(h)
 	h = s.withRecover(h)

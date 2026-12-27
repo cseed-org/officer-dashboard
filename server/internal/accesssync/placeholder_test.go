@@ -10,9 +10,8 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// The production shape behind the Dec 2026 report: the group `dashboard setup` made, holding only
-// the placeholder, three pending invites, and a sync token that may not end sessions (403 on
-// revoke_user).
+// The group `dashboard setup` made, holding only the placeholder, three pending invites, and a
+// sync token that may not end sessions (403 on revoke_user).
 
 const placeholderGroup = `{"id":"` + testGroup + `","name":"Officer Dashboard sign-in emails","include":[{"email":{"email":"` + SetupPlaceholderEmail + `"}}],"exclude":[],"require":[],"is_default":false,"created_at":"2026-11-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"}`
 
@@ -40,15 +39,15 @@ func TestInviteEmailsReachAGroupHoldingOnlyThePlaceholderWhileRevokeIsRefused(t 
 	e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 403, Times: 5})
 	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`) // queues a revoke the token can't send
 	exp := e.clock.Add(7 * 24 * time.Hour)
-	e.invite("inv-v", "100000000000000901", "vtcher@uw.edu", exp)
-	e.invite("inv-a", "100000000000000902", "aviagola@uw.edu", exp)
-	e.invite("inv-t", "100000000000000903", "tkheiry@uw.edu", exp)
+	e.invite("inv-1", "100000000000000901", "invitee1@example.org", exp)
+	e.invite("inv-2", "100000000000000902", "invitee2@example.org", exp)
+	e.invite("inv-3", "100000000000000903", "invitee3@example.org", exp)
 	e.mustPass()
 
 	want := []string{SetupPlaceholderEmail, "owner@example.org", "director@example.org", "ava@example.org", "riley@example.org",
-		"vtcher@uw.edu", "aviagola@uw.edu", "tkheiry@uw.edu"}
+		"invitee1@example.org", "invitee2@example.org", "invitee3@example.org"}
 	e.group(want...)
-	for _, m := range []string{"vtcher@uw.edu", "aviagola@uw.edu", "tkheiry@uw.edu"} {
+	for _, m := range []string{"invitee1@example.org", "invitee2@example.org", "invitee3@example.org"} {
 		if e.members()[m] != StateAdded {
 			t.Fatalf("members = %v: %s not recorded as added", e.members(), m)
 		}
