@@ -101,7 +101,7 @@ export const panelById = (id: PanelId) => PANELS.find((p) => p.id === id)!;
 /** While organization setup is unfinished its owner may reach these, and nothing else in Settings (lib/session.ts). */
 const DURING_SETUP: ReadonlySet<PanelId> = new Set(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
 
-export const meets = (me: CurrentUser, need: Permission | 'owner') => (need === 'owner' ? me.isOwner : can(me, need));
+const meets = (me: CurrentUser, need: Permission | 'owner') => (need === 'owner' ? me.isOwner : can(me, need));
 
 /** The panels a person has. `officerCalendars`: the club calendar is set up, so officers can have calendars of their own. */
 export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCalendars: boolean }): SettingsPanel[] {
@@ -111,6 +111,16 @@ export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCa
       (p.id !== 'officer-calendars' || officerCalendars) &&
       (!(me.isOwner && me.orgSetupRequired) || DURING_SETUP.has(p.id)),
   ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || meets(me, w[2])) }));
+}
+
+/** Why someone who asked for a panel doesn’t see it. */
+export function missingText(id: PanelId, me: CurrentUser): string {
+  const panel = panelById(id);
+  if (!panel.needs || panel.needs.some((p) => meets(me, p))) return `${panel.name} isn’t available right now.`;
+  const permissions = panel.needs.filter((p) => p !== 'owner');
+  if (!permissions.length) return `Only an owner can open ${panel.name}.`;
+  const names = permissions.map((p) => TEAM_PERMISSIONS[p][0]);
+  return `${panel.name} needs the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]} permission.`;
 }
 
 /** `word`: what matched, shown under the panel's name. `label`: the text in the panel to go to; none when the name itself matched, or the words name an action. */

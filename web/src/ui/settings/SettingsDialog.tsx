@@ -7,8 +7,7 @@ import { pageOf } from '../../lib/records';
 import { forgetDrafts } from '../../lib/drafts';
 import { can, clearCachedSession, type CurrentUser } from '../../lib/session';
 import { onLeaveSettings, type SettingsRequest } from '../../lib/settingsOpen';
-import { GROUPS, meets, panelById, PANELS, resolveSettings, searchSettings, visiblePanels, type PanelId, type SettingsHit } from '../../lib/settingsPanels';
-import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
+import { GROUPS, missingText, panelById, resolveSettings, searchSettings, visiblePanels, type PanelId, type SettingsHit } from '../../lib/settingsPanels';
 import { unsavedForms } from '../../lib/unsaved';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
@@ -569,13 +568,4 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
       </section>
     </dialog>
   );
-}
-
-function missingText(id: PanelId, me: CurrentUser): string {
-  const panel = PANELS.find((p) => p.id === id)!;
-  if (!panel.needs || panel.needs.some((p) => meets(me, p))) return `${panel.name} isn’t available right now.`;
-  const permissions = panel.needs.filter((p) => p !== 'owner');
-  if (!permissions.length) return `Only an owner can open ${panel.name}.`;
-  const names = permissions.map((p) => TEAM_PERMISSIONS[p][0]);
-  return `${panel.name} needs the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]} permission.`;
 }
