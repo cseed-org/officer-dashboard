@@ -66,6 +66,7 @@ names a Cloudflare setup step.
 | A bot challenge or WAF block | [Bot checks](cloudflare.md#6-turn-off-bot-checks-for-agents) |
 | Cached responses | [Cache rule](cloudflare.md#7-never-cache-the-agent-paths) |
 | Unprotected consent page | [Whole-site Access application](cloudflare.md#3-protect-the-whole-site-with-an-access-application) |
+| Plain http reaches the dashboard, or an agent gets 400 "https only" | Use the `https://` address, and turn on [Always Use HTTPS](cloudflare.md#9-send-plain-http-to-https) |
 | Service token refused | [Bot service-token application](cloudflare.md#5-create-a-service-token-for-bots), token expiry, and headers |
 
 The backup hostname uses its own Access service token and bearer; dashboard

@@ -327,6 +327,7 @@ func (s *Server) Handler() http.Handler {
 	s.inner = h
 	h = s.withRateLimit(h)
 	h = s.withAccess(h)
+	h = s.withHTTPSOnly(h)
 	h = s.withAPIHygiene(h)
 	h = s.withForwardedHostCheck(h)
 	h = s.withRecover(h)

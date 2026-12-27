@@ -146,7 +146,9 @@ func TestMCPDiscoveryAndUnauthenticated(t *testing.T) {
 func TestOAuthRegisterValidatesRedirects(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	for _, bad := range []string{"javascript:alert(1)", "http://evil.example/cb", "data:text/html,x", "https://ok.example/cb#frag", "not a url"} {
+	for _, bad := range []string{"javascript:alert(1)", "http://evil.example/cb", "data:text/html,x", "https://ok.example/cb#frag", "not a url",
+		"mailto:a@example.org", "MAILTO:a@example.org", "tel:+12065550100", "view-source:https://ok.example/cb", "filesystem:https://ok.example/temporary/x",
+		"ms-settings:privacy", "ms-word:ofe|u|https://ok.example/x", "search-ms:query=x", "ldap://ok.example/cb", "smb://ok.example/cb", "intent://ok.example/cb"} {
 		r := e.do("POST", "/oauth/register", map[string]any{"client_name": "x", "redirect_uris": []string{bad}}, loopback(anon))
 		if r.Status != 400 || r.str("error") != "invalid_redirect_uri" {
 			t.Fatalf("%s accepted: %d %s", bad, r.Status, r.Raw)
@@ -154,7 +156,8 @@ func TestOAuthRegisterValidatesRedirects(t *testing.T) {
 	}
 	expectStatus(t, "no uris", e.do("POST", "/oauth/register", map[string]any{"client_name": "x"}, loopback(anon)), 400)
 	expectStatus(t, "confidential client", e.do("POST", "/oauth/register", map[string]any{"redirect_uris": []string{testRedirect}, "token_endpoint_auth_method": "client_secret_basic"}, loopback(anon)), 400)
-	for _, good := range []string{"https://claude.ai/api/mcp/auth_callback", "http://localhost:6274/oauth/callback", "cursor://anysphere.cursor-retrieval/oauth/callback"} {
+	for _, good := range []string{"https://claude.ai/api/mcp/auth_callback", "http://localhost:6274/oauth/callback", "http://[::1]:3000/cb", "cursor://anysphere.cursor-retrieval/oauth/callback",
+		"vscode://vscode.github-authentication/did-authenticate", "vscode-insiders://x.y/cb", "claude://oauth/callback", "windsurf://x/cb", "com.example.app:/oauth"} {
 		registerClient(t, e, "ok", good)
 	}
 }

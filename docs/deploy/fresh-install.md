@@ -575,7 +575,7 @@ that a newer release removed is left behind.
 
 **With `scripts/setup`:** steps C and D do this, except the parts they print as manual.
 
-Follow [Cloudflare setup](cloudflare.md), steps 0 to 8. Save the tunnel token for step 5. The dashboard
+Follow [Cloudflare setup](cloudflare.md), steps 0 to 9. Save the tunnel token for step 5. The dashboard
 hostname must match `APP_URL`. The backup service uses a separate hostname, such as `backups.example.org`
 (step 4).
 
