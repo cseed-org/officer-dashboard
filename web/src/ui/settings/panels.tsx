@@ -8,6 +8,7 @@ import AdminUsersView from './panels/AdminUsersView';
 import { AgentsPanel } from './panels/AgentsPanel';
 import AuditLog from './panels/AuditLog';
 import { BotsPanel } from './panels/BotsPanel';
+import { BotSettingsPanel } from './panels/BotSettingsPanel';
 import { CalendarInvitesPanel } from './panels/CalendarInvitesPanel';
 import { ClubLinksPanel } from './panels/ClubLinksPanel';
 import { DiscordPanel } from './panels/DiscordPanel';
@@ -44,13 +45,14 @@ export function SettingsPanelBody({ id, me, status, sync, attention, onReplayInt
     case 'club-links': return <ClubLinksPanel />;
     case 'welcome-pictures': return <WelcomePicturesPanel />;
     case 'discord': return <DiscordPanel />;
+    case 'bot-settings': return <BotSettingsPanel />;
     case 'luma': return <LumaSettingsPanel isOwner={me.isOwner} />;
     case 'officer-calendars': return <OfficerCalendarsPanel />;
     case 'accounts': return <AdminUsersView me={me} />;
     // The sync's install step changes with it, for someone who has both panels.
     case 'sign-in-list': return <SignInListPanel isOwner={me.isOwner} sync={sync} onChanged={() => can(me, 'manage_connections') && status.reload()} />;
     case 'service-tokens': return <AdminTokensView />;
-    case 'bots': return <BotsPanel />;
+    case 'bots': return <BotsPanel isOwner={me.isOwner} />;
     case 'audit-log': return <AuditLog />;
     case 'connections': return <ConnectionsSettings me={me} status={status} sync={sync} attention={attention} />;
     case 'google-accounts': return <GoogleAccountsSettings status={status} />;

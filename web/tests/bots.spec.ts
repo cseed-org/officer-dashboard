@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { checkLines, keyHints, stopsBotsText } from '../src/lib/bots';
 import type { BotKey, BotView } from '../src/lib/contracts';
-import { devSignIn, markTourSeen, overflow } from './helpers';
+import { devSignIn, markTourSeen, overflow, ownerLoginAvailable } from './helpers';
 import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { shotsDir } from './shots';
 
@@ -66,9 +66,9 @@ test.describe('without a browser', () => {
   });
 });
 
-async function open(page: Page, bots: BotView[]) {
+async function open(page: Page, bots: BotView[], as = 'coordinator') {
   await page.route('**/api/settings/bots', (r) => r.fulfill({ json: { bots } }));
-  await devSignIn(page, { as: 'coordinator' }, '/settings#bots');
+  await devSignIn(page, { as }, '/settings#bots');
   await markTourSeen(page);
   const panel = settingsPanel(page, 'bots');
   await expect(panel.locator('[data-bot]')).toHaveCount(2);
@@ -87,6 +87,7 @@ test('a bot that runs, and one that never called', async ({ page }) => {
   await expect(dobby.locator('[data-bot-key="Dobby"]')).toContainText('Stops working if Sample Owner leaves.');
   const other = panel.locator('[data-bot="public"]');
   await expect(other).toContainText('Never reported');
+  await expect(other.getByRole('link')).toHaveCount(0); // only owners have its settings
   await expect(other).toContainText('No key, so it can’t use the dashboard.');
   await expect(other.locator('[data-check]')).toHaveCount(0);
 });
@@ -140,4 +141,11 @@ test('an officer without Audit log and tokens has no Bots panel, and the server 
   await expect(settingsDialog(page).locator('.st-list [data-panel="profile"]')).toHaveCount(1);
   await expect(settingsDialog(page).locator('.st-list [data-panel="bots"]')).toHaveCount(0);
   expect((await page.request.get('/api/settings/bots')).status()).toBe(403);
+});
+
+test('an owner gets from the Discord bot’s state to its settings', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  const panel = await open(page, [bot(), never], 'owner');
+  await panel.locator('[data-bot="public"]').getByRole('link', { name: 'Settings › Discord bot' }).click();
+  await expect(settingsPanel(page, 'bot-settings')).toBeVisible();
 });

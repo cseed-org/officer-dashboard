@@ -9,7 +9,7 @@ import { PanelHeading, SettingFold } from '../parts';
 import './bots-panel.css';
 
 /** Settings > Bots: is each bot running, what does it say about itself, and which keys does it have. */
-export function BotsPanel() {
+export function BotsPanel({ isOwner }: { isOwner: boolean }) {
   const state = useApi('settingsBots');
   const { reload } = state;
   // The bots report every minute.
@@ -22,7 +22,7 @@ export function BotsPanel() {
       <Async state={state} loading={<Loading rows={4} label="Loading the bots" />}>
         {(d) => (
           <>
-            {d.bots.map((b) => <BotSection key={b.bot} bot={b} />)}
+            {d.bots.map((b) => <BotSection key={b.bot} bot={b} isOwner={isOwner} />)}
             <div class="folds"><ReplaceKey /></div>
             <p class="snote">
               After 15 minutes of silence the club’s Discord channel gets one message, and one when the bot is back. The messages the dashboard itself sends come from another bot, set up in Connections.
@@ -34,14 +34,16 @@ export function BotsPanel() {
   );
 }
 
-function BotSection({ bot }: { bot: BotView }) {
+function BotSection({ bot, isOwner }: { bot: BotView; isOwner: boolean }) {
   const { name, about } = BOTS[bot.bot];
   const state = STATES[bot.state];
   const heard = bot.lastSeenAt !== null;
   return (
     <section class="bot" aria-labelledby={`bot-${bot.bot}`} data-bot={bot.bot} data-bot-state={bot.state}>
       <PanelHeading id={`bot-${bot.bot}`} aside={<Badge tone={state.tone}>{state.label}</Badge>}>{name}</PanelHeading>
-      <p class="snote">{about}</p>
+      <p class="snote">
+        {about}{bot.bot === 'public' && isOwner && <> Its roles, channels and practice mode are in <a href="/settings#bot-settings">Settings › Discord bot</a>.</>}
+      </p>
       <p class="bot-says">{state.says}</p>
       {heard && (
         <dl class="st-facts">

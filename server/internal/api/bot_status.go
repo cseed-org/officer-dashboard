@@ -44,7 +44,7 @@ const botAPIVersion = 1
 
 // botFeatures are the words for what this dashboard has for bots. A new bot route adds its word; none
 // is ever taken away while an older bot may look for it.
-var botFeatures = []string{"launchpad-roles", "dobby"}
+var botFeatures = []string{"launchpad-roles", "dobby", "settings"}
 
 var botCheckRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
