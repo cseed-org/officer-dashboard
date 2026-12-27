@@ -255,7 +255,7 @@ async function toApiError(res: Response): Promise<ApiCallError> {
   return new ApiCallError(res.status, code, message);
 }
 
-/** Field errors from a 400 response (zod `flatten()` shape), keyed by field. */
+/** Field errors from a 400 or 409 response (zod `flatten()` shape), keyed by field. */
 export function fieldErrors(err: unknown): Record<string, string> {
   if (!(err instanceof ApiCallError) || (err.code !== 'bad_request' && err.code !== 'conflict')) return {};
   const d = err.details as { fieldErrors?: Record<string, string[] | undefined> } | undefined;
