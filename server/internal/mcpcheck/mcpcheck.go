@@ -308,13 +308,13 @@ func (c *checker) fail(name string, r *response, err error, expected string) {
 			c.add(Fail, name, i.what, hints[i.kind])
 			return
 		}
-		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), schemeHint(r))
+		c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected %s", r.StatusCode, snippet(r), expected), c.schemeHint(r))
 	}
 }
 
 // schemeHint explains the dashboard's 400 for plain http when it answers an https call.
-func schemeHint(r *response) string {
-	if r.StatusCode != http.StatusBadRequest || !bytes.Contains(r.body, []byte("https only")) {
+func (c *checker) schemeHint(r *response) string {
+	if !strings.HasPrefix(c.base, "https://") || r.StatusCode != http.StatusBadRequest || !bytes.Contains(r.body, []byte("https only")) {
 		return ""
 	}
 	return "the dashboard was told that this https request came over plain http: a proxy in TRUSTED_PROXIES must send X-Forwarded-Proto with the visitor's scheme (docs/deploy/other-setups.md)"
@@ -456,7 +456,7 @@ func (c *checker) token() {
 		return
 	}
 	if m := r.json(); m == nil || m["error"] != "invalid_grant" {
-		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), or(schemeHint(r), hints[kindEdge]))
+		c.add(Fail, name, "400 is not the dashboard's OAuth error "+snippet(r), or(c.schemeHint(r), hints[kindEdge]))
 		return
 	}
 	c.add(Pass, name, `400 {"error":"invalid_grant"} from the dashboard`, "")

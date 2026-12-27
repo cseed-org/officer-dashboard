@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -69,10 +70,16 @@ func TestWrongForwardedSchemeIsNamed(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	}, loopback)
-	res, out, ok := check(t, ts.URL, false)
+	secure := httptest.NewTLSServer(ts.Config.Handler)
+	t.Cleanup(secure.Close)
+	res, out, ok := checkWith(t, Options{URL: secure.URL, Client: secure.Client()})
 	for _, name := range []string{"POST /mcp without a token", "POST /oauth/token", "POST /api/ingest/luma"} {
 		if r := find(res, name); ok || r.Status != Fail || !strings.Contains(r.Hint, "TRUSTED_PROXIES") || !strings.Contains(r.Hint, "X-Forwarded-Proto") {
 			t.Errorf("%s: %+v\n%s", name, r, out)
 		}
+	}
+	// The same answer to an http address is right, so the proxy is not to blame.
+	if _, out, ok := check(t, ts.URL, false); ok || strings.Contains(out, "TRUSTED_PROXIES") {
+		t.Errorf("checked over http:\n%s", out)
 	}
 }
