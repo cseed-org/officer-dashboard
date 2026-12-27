@@ -258,6 +258,8 @@ WebP, up to 10 MB, matching their type), so a file changed in Drive isn't served
   Backups/monthly/ or Backups/weekly/            encrypted database snapshots
 ```
 
+Officers' [notes](api.md#notes) on an event are left out of the readable record: they can name people.
+
 An event folder is found by its trailing `[<event id>]`, so keep that when renaming one by hand. The date is in
 the club time zone (`undated` without one), and the folder is renamed in place when the event changes; one
 already named with the event's Pacific date keeps it. Files

@@ -132,6 +132,9 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PUT | `/api/buildspace-launchpad/projects/:id` | officer | `BuildspaceProjectBody` | `{ project }` |  |
 | DELETE | `/api/buildspace-launchpad/projects/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/projects/:id/archive` | officer |  | `LaunchpadOk` |  |
+| GET | `/api/buildspace-launchpad/projects/:id/notes` | officer |  | `NotesResponse` |  |
+| PUT | `/api/buildspace-launchpad/projects/:id/notes` | officer | `NotesSaveRequest` | `NotesResponse` |  |
+| POST | `/api/buildspace-launchpad/projects/:id/notes/entries` | officer | `NoteEntryRequest` | `NoteEntryResponse` |  |
 | POST | `/api/buildspace-launchpad/projects/:id/restore` | officer |  | `LaunchpadOk` |  |
 | PUT | `/api/buildspace-launchpad/schedule` | `organization_settings` | `BuildspaceScheduleBody` | `BuildspaceSchedule` |  |
 | GET | `/api/calendar/feed` | officer | query `{ start, end, sources }` | `CalendarFeed` |  |
@@ -177,6 +180,9 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/events/:id/luma/guests/:guestId` | officer | `LumaGuestSetRequest` | `LumaGuestsResponse` |  |
 | POST | `/api/events/:id/luma/refresh` | officer |  | `LumaRefreshResponse` |  |
 | GET | `/api/events/:id/metrics` | officer |  | `EventMetricsResponse` |  |
+| GET | `/api/events/:id/notes` | officer |  | `NotesResponse` |  |
+| PUT | `/api/events/:id/notes` | officer | `NotesSaveRequest` | `NotesResponse` |  |
+| POST | `/api/events/:id/notes/entries` | officer | `NoteEntryRequest` | `NoteEntryResponse` |  |
 | POST | `/api/events/import` | officer | multipart | `CsvImportResponse` |  |
 | GET | `/api/finance/accounts` | `approve_purchases` |  | `ChartOfAccountsResponse` |  |
 | GET | `/api/finance/budgets` | officer | query `FinanceQuery` | `BudgetsResponse` |  |
@@ -534,6 +540,28 @@ Every officer can create, edit and delete events and set the cover.
 - **Delete** takes guests, reflections and the cover along. 409 while purchase requests point at the event,
   until they are moved. The Luma event must be removed in Luma.
 - **Notion.** `notion.placeholder` is `true`: the link is a [stub](integrations.md).
+
+## Notes
+
+Each event and each Buildspace project has notes: one Markdown text, up to 20,000 characters, with the latest entry
+first. `GET` and `PUT` are at `/api/events/:id/notes` and `/api/buildspace-launchpad/projects/:id/notes`, and `POST …/entries`
+adds to them. Whoever may read or edit the record may read or edit its notes: every officer. An archived project's
+notes can only be read (409).
+
+- **Not in other answers.** Notes are kept apart from the event and the project, so lists, details, the builders' and
+  mentors' portal and the readable Drive export don't carry them.
+- **Adding an entry.** `POST …/entries` with `key`, `body` (Markdown, 1 to 1,500 characters), and optionally `date`
+  (today in the club time zone by default) and `sourceUrl` (http or https) puts `### Discussed Dec 26`, the body and a
+  **Source** link on top. The heading names the year when it isn't the current one. Nothing below is touched, and open
+  tabs hear of it.
+- **The same `key` again** on the same record answers `added: false` and changes nothing, also after someone edited or
+  removed the entry. With another `body` or `sourceUrl` it is a 409. A different `date` is ignored, so a retry past
+  midnight is still the same entry.
+- **Saving.** `PUT` takes `body` and `base`, the exact text the change started from. Entries added since then stay on
+  top of `body`. Any other change since then is a 409, and nothing is stored: read the notes again and send them as `base`.
+- **Full.** An entry or a save that would pass 20,000 characters is a 409, and its key stays unused.
+- **Audit.** `event.notes_saved`, `event.note_added` and `buildspace_launchpad.project.` with the same endings hold
+  sizes, the date and the key, never the text.
 
 ## Officers, invites and sign-in
 
@@ -986,7 +1014,8 @@ passed on: the row is the new person's from then on, under the new name.
   and the entries that one lists, of the five kinds that name two people, and nothing else on an entry can
   change.
 - Delete leaves the officer account itself and its history, calendar invitations that were already sent, and
-  any external contact, donor or Launchpad account with the same email. Backups keep their copies until they
+  any external contact, donor or Launchpad account with the same email. Nor does it search what officers wrote freely, such as descriptions
+  and [notes](#notes) on events and projects: take a name out there by hand. Backups keep their copies until they
   expire ([retention](deploy/backups.md#retention-in-the-backup-worker)). Audit entries about searches of the whole directory are
   not blanked, and older ones can hold the text that was searched, often a name or an email.
 - Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a deleted person

@@ -126,6 +126,10 @@ func TestExportIncludesOnlyAllowedEventData(t *testing.T) {
 		if _, err := q.AttachGuests(ctx, "ev1", []store.GuestIn{{ID: "guest", Email: email, Name: ptr("Private Guest"), CheckedInAt: &checked}}, store.GuestSource{Kind: store.SourceCSV}, 0); err != nil {
 			return err
 		}
+		// Officers' notes name people and stay in the dashboard.
+		if _, err := q.SaveNotes(ctx, store.EventNotes("ev1"), "", "synthetic-note-secret", 0); err != nil {
+			return err
+		}
 		return q.UpsertReflections(ctx, "ev1", []store.ReflectionIn{{ID: "reflection", Email: email, SubmittedAt: 1}}, 0)
 	})
 	if err != nil {
@@ -174,7 +178,7 @@ func TestExportIncludesOnlyAllowedEventData(t *testing.T) {
 		if !strings.HasPrefix(c.URL.Path, "/upload/") {
 			continue
 		}
-		for _, secret := range []string{"@", "+1-206-555-0189", "synthetic-secret-hash", "synthetic-discord-id", "synthetic-vendor-secret", "synthetic-justification-secret", avatar, "Private Guest"} {
+		for _, secret := range []string{"@", "+1-206-555-0189", "synthetic-secret-hash", "synthetic-discord-id", "synthetic-vendor-secret", "synthetic-justification-secret", "synthetic-note-secret", avatar, "Private Guest"} {
 			if strings.Contains(string(c.Body), secret) {
 				t.Errorf("export contains private value %q", secret)
 			}

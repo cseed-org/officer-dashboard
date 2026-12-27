@@ -26,7 +26,7 @@ A connection ends 180 days after it was allowed, however often it is used. Conne
 
 ## Tools
 
-92 tools, one per API endpoint. Deletes, period closes, replacing a year's budgets or the Buildspace schedule, and purchase
+96 tools, one per API endpoint. Deletes, period closes, replacing a year's budgets or the Buildspace schedule, and purchase
 transitions are marked `destructiveHint`, so clients ask first. Unknown or missing arguments are refused with the list of
 valid ones.
 
@@ -46,6 +46,7 @@ valid ones.
 - `/api/admin/*`: owners, accounts, service tokens and the Access sync, so an agent never manages credentials;
 - team changes, because teams grant permissions: `update_officer` and `update_my_profile` refuse a different team list;
 - officer invites;
+- replacing the notes of an event or project: an agent adds an entry, which can't take anyone's text away;
 - the builder and mentor portal (`/api/portal/*`), whose sessions can't reach `/mcp` either;
 - People analytics, file downloads, Cloudflare sync, the service-token API and the dev sign-in.
 

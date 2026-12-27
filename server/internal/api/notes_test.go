@@ -1,0 +1,157 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"officerdashboard/internal/store"
+)
+
+const hackNotes = "/api/events/event-hack-night/notes"
+
+func notesProject(t *testing.T, e *testEnv) string {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		return q.SaveBuildspaceProject(ctx, store.BuildspaceProject{ID: "noted", Name: "Noted", Track: "Software", Stage: "Building", Links: []string{}, MentorIDs: []string{}, CohortID: "cohort-fall-2026"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return "/api/buildspace-launchpad/projects/noted/notes"
+}
+
+func TestNotesAreForOfficersOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	entry := map[string]any{"key": "k", "body": "Venue moved"}
+	save := map[string]any{"body": "x", "base": ""}
+	for _, path := range []string{hackNotes, notesProject(t, e)} {
+		for who, a := range map[string]actor{"nobody": anon, "a service token": bearer("not-a-token")} {
+			expectStatus(t, who+" reads", e.do("GET", path, nil, a), 401)
+			expectStatus(t, who+" saves", e.do("PUT", path, save, a), 401)
+			expectStatus(t, who+" adds", e.do("POST", path+"/entries", entry, a), 401)
+		}
+		expectStatus(t, "adds", e.do("POST", path+"/entries", entry, e.officer()), 200)
+		if got := e.mustOK(e.do("GET", path, nil, e.officer())).str("notes", "body"); got != "### Discussed Oct 31\n\nVenue moved" {
+			t.Errorf("%s: %q", path, got)
+		}
+	}
+	for _, path := range []string{"/api/events/missing/notes", "/api/buildspace-launchpad/projects/missing/notes"} {
+		expectStatus(t, "missing read", e.do("GET", path, nil, e.officer()), 404)
+		expectStatus(t, "missing save", e.do("PUT", path, save, e.officer()), 404)
+		expectStatus(t, "missing add", e.do("POST", path+"/entries", entry, e.officer()), 404)
+	}
+}
+
+func TestArchivedProjectNotesAreReadOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	path := notesProject(t, e)
+	e.mustOK(e.do("POST", "/api/buildspace-launchpad/projects/noted/archive", nil, e.officer()))
+	expectStatus(t, "read", e.do("GET", path, nil, e.officer()), 200)
+	expectStatus(t, "save", e.do("PUT", path, map[string]any{"body": "x", "base": ""}, e.officer()), 409)
+	expectStatus(t, "add", e.do("POST", path+"/entries", map[string]any{"key": "k", "body": "x"}, e.officer()), 409)
+}
+
+// Notes name people, and Delete can't blank an entry about an event: the log has no text of theirs.
+func TestNotesAuditHoldsNoText(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	who := e.officer()
+	e.mustOK(e.do("PUT", hackNotes, map[string]any{"body": "Synthetic Person brings snacks", "base": ""}, who))
+	add := map[string]any{"key": "k", "body": "Synthetic Person has the keys", "sourceUrl": "https://example.org/synthetic"}
+	e.mustOK(e.do("POST", hackNotes+"/entries", add, who))
+	e.mustOK(e.do("POST", hackNotes+"/entries", add, who)) // adds nothing, and says nothing
+	rows, err := e.db.R.Query(`SELECT action, actor_user_id, coalesce(before_json,'')||coalesce(after_json,'') FROM audit_log WHERE entity_id = 'event-hack-night' AND action LIKE 'event.note%' ORDER BY action`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var actions []string
+	for rows.Next() {
+		var action, actor, text string
+		if err := rows.Scan(&action, &actor, &text); err != nil {
+			t.Fatal(err)
+		}
+		actions = append(actions, action)
+		if actor != "user-priya" || strings.Contains(strings.ToLower(text), "synthetic") {
+			t.Errorf("%s by %s: %s", action, actor, text)
+		}
+	}
+	if got := strings.Join(actions, " "); got != "event.note_added event.notes_saved" {
+		t.Fatalf("audited: %s", got)
+	}
+}
+
+// Through the whole server: entries land while officers save, and nothing either wrote is lost.
+func TestNotesRaceOverHTTP(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	priya, marcus := e.officer(), e.as("user-marcus")
+	var wg sync.WaitGroup
+	for i := range 10 {
+		wg.Go(func() {
+			for range 2 {
+				if r := e.do("POST", hackNotes+"/entries", map[string]any{"key": fmt.Sprint(i), "body": fmt.Sprintf("entry-%d.", i)}, marcus); r.Status != http.StatusOK {
+					t.Errorf("add: %d %s", r.Status, r.Raw)
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for i := range 10 {
+			base := e.do("GET", hackNotes, nil, priya).str("notes", "body")
+			if r := e.do("PUT", hackNotes, map[string]any{"base": base, "body": base + fmt.Sprintf("\n\ntyped-%d.", i)}, priya); r.Status != http.StatusOK {
+				t.Errorf("save: %d %s", r.Status, r.Raw)
+			}
+		}
+	})
+	wg.Wait()
+	body := e.do("GET", hackNotes, nil, priya).str("notes", "body")
+	for i := range 10 {
+		for _, want := range []string{fmt.Sprintf("entry-%d.", i), fmt.Sprintf("typed-%d.", i)} {
+			if n := strings.Count(body, want); n != 1 {
+				t.Errorf("%s is there %d times", want, n)
+			}
+		}
+	}
+}
+
+// An open tab hears of an entry, whoever added it, and reads the notes again.
+func TestNoteEntryReachesOpenTabs(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	tab := openLive(t, liveServer(e), e.officer())
+	tab.must(map[string]any{"op": "join", "record": "event:event-hack-night"})
+	tab.must(map[string]any{"op": "typing", "record": "event:event-hack-night", "field": "notes", "editing": true, "text": "Typing"})
+	e.mustOK(e.do("POST", hackNotes+"/entries", map[string]any{"key": "k", "body": "Venue moved"}, e.as("user-marcus")))
+	if ev := tab.next("state"); !ev.Saved || ev.Editing || ev.Text != nil || ev.Field != "notes" || ev.User.ID != "user-marcus" {
+		t.Fatalf("heard %+v", ev)
+	}
+}
+
+// Builders and mentors have no way to a project's notes: no route, and nothing in what they do get.
+func TestPortalNeverShowsNotes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const path, secret = "/api/buildspace-launchpad/projects/bs-moss/notes", "synthetic-officers-only"
+	e.mustOK(e.do("PUT", path, map[string]any{"body": secret, "base": ""}, e.officer()))
+	e.mustOK(e.do("POST", path+"/entries", map[string]any{"key": "k", "body": secret}, e.officer()))
+	for account, home := range map[string]string{"lp-account-alex": "/api/portal/builder", "lp-account-maya": "/api/portal/mentor"} {
+		who := e.portalLogin(account)
+		expectStatus(t, account+" reads", e.do("GET", path, nil, who), 401)
+		expectStatus(t, account+" saves", e.do("PUT", path, map[string]any{"body": "", "base": secret}, who), 401)
+		expectStatus(t, account+" adds", e.do("POST", path+"/entries", map[string]any{"key": "p", "body": "x"}, who), 401)
+		if r := e.mustOK(e.do("GET", home, nil, who)); !strings.Contains(string(r.Raw), "bs-moss") || strings.Contains(string(r.Raw), secret) {
+			t.Errorf("%s: the project is missing, or shows its notes: %s", home, r.Raw)
+		}
+	}
+	// Nor does the officers' own list carry them: they are read one record at a time.
+	if r := e.mustOK(e.do("GET", "/api/buildspace-launchpad", nil, e.officer())); strings.Contains(string(r.Raw), secret) {
+		t.Error("the project list carries notes")
+	}
+}

@@ -8,8 +8,9 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { usePeers, type Presence } from '../../lib/live';
-import type { LineTarget, RichEditor, SlashState } from './editor';
+import type { LineTarget, RichEditor } from './editor';
 import { LineMenu } from './LineMenu';
+import { placeMenu, type Menu } from './menuPlace';
 import { PeerBar } from './Presence';
 import { Rendered } from './RichTextView';
 
@@ -20,6 +21,9 @@ const loadEditor = () =>
     loading = null;
     throw e;
   }));
+
+/** What `text` has above `below`, when that is all it has more. */
+const addedAbove = (text: string, below: string) => (!below ? text : text.endsWith(`\n\n${below}`) ? text.slice(0, -below.length - 2) : null);
 
 const PLACEHOLDER = 'Write something, or type / for commands';
 
@@ -52,12 +56,14 @@ interface RichTextProps {
   size?: 'short' | 'normal';
   /** Someone else saved this field, taken here or not: what the form counts as saved changes with it. */
   onAdopt?: (value: string) => void;
+  /**
+   * Entries are added on top of this field (notes). A save that only added text above what this editor
+   * started from goes above the unsaved changes here too, without a question.
+   */
+  mergeTop?: boolean;
   /** What the record holds, when `value` can be unsaved text from before this editor opened. */
   base?: string;
 }
-
-/** Where the slash menu sits, relative to the field: below the caret, or above it (`bottom`). */
-type Menu = { s: SlashState; left: number; top?: number; bottom?: number; max: number };
 
 // When the pointer last went down: focus that follows it is a click, anything else came from
 // the keyboard (Tab, a skip link, a label shortcut). Text fields always match :focus-visible,
@@ -65,33 +71,6 @@ type Menu = { s: SlashState; left: number; top?: number; bottom?: number; max: n
 let pointerAt = 0;
 if (typeof document !== 'undefined') document.addEventListener('pointerdown', () => (pointerAt = Date.now()), true);
 const byKeyboard = () => Date.now() - pointerAt > 600;
-
-const MENU_MAX = 300;
-const MENU_GAP = 4;
-
-/** The part of the viewport `el` can show: the window, cut by every scrolling or clipping ancestor. */
-function visibleBand(el: HTMLElement): { top: number; bottom: number } {
-  let top = 0;
-  let bottom = window.visualViewport?.height ?? window.innerHeight;
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) continue;
-    const r = p.getBoundingClientRect();
-    top = Math.max(top, r.top);
-    bottom = Math.min(bottom, r.bottom);
-  }
-  return { top, bottom };
-}
-
-/** Below the caret when the menu fits there; otherwise on whichever side has more room, capped to it. */
-function placeMenu(s: SlashState, caret: { top: number; bottom: number; left: number }, root: HTMLElement): Menu {
-  const box = root.getBoundingClientRect();
-  const band = visibleBand(root);
-  const below = band.bottom - caret.bottom - MENU_GAP * 2;
-  const above = caret.top - band.top - MENU_GAP * 2;
-  const left = Math.max(0, Math.min(caret.left - box.left, box.width - 260));
-  if (below >= MENU_MAX || below >= above) return { s, left, top: caret.bottom - box.top + MENU_GAP, max: Math.max(96, Math.min(MENU_MAX, below)) };
-  return { s, left, bottom: box.bottom - caret.top + MENU_GAP, max: Math.min(MENU_MAX, above) };
-}
 
 export function RichText(props: RichTextProps) {
   const { presence, maxLength } = props;
@@ -150,6 +129,11 @@ export function RichText(props: RichTextProps) {
   const replace = (md: string) => {
     ed.current?.setValue(md);
     emit(md);
+  };
+  const prepend = (md: string) => {
+    if (ed.current) ed.current.prepend(md); // the cursor and what is being typed stay
+    else emit(`${md}\n\n${latest.current}`);
+    if (!focusedRef.current) live.current?.editing(false); // not a sign of someone typing here
   };
   const setConflictBoth = (c: { name: string; text: string } | null) => {
     conflictRef.current = c;
@@ -271,6 +255,15 @@ export function RichText(props: RichTextProps) {
     props.onAdopt?.(saved.text);
     if (saved.text === latest.current) baseline.current = saved.text;
     if (saved.text === baseline.current && (!asked || saved.text === latest.current)) return;
+    // Above what this editor started from, or above its own text when a save got through and its answer did not.
+    const below = [asked?.text ?? baseline.current, latest.current, ''].find((t, i) => (t || i === 2) && addedAbove(saved.text, t) !== null)!;
+    const top = props.mergeTop && latest.current !== baseline.current && (below || !baseline.current) ? addedAbove(saved.text, below) : null;
+    if (top) {
+      prepend(top);
+      if (asked) return setConflictBoth({ name: asked.name, text: saved.text }); // still unanswered
+      baseline.current = saved.text;
+      return setAdopted(saved.user.name);
+    }
     if (latest.current === baseline.current) {
       // Nothing changed here: take their version, so saving this form keeps it.
       baseline.current = saved.text;

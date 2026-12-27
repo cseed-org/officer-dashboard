@@ -78,6 +78,10 @@ export const ATTACHMENT_MIME_TYPES = [
 ] as const;
 export const CSV_MAX_BYTES = 5 * 1024 * 1024;
 
+/** Characters in a record's notes, and in one entry added to them (server/internal/store/notes.go). */
+export const NOTES_MAX = 20_000;
+export const NOTE_ENTRY_MAX = 1500;
+
 export const SEARCH_KINDS = ['event', 'request', 'user', 'account', 'contact'] as const;
 export const DESIGN_STAGES = ['new', 'accepted', 'in-progress', 'in-review', 'delivered'] as const;
 export const DESIGN_TYPES = ['poster', 'social', 'slides', 'merch', 'video', 'other'] as const;

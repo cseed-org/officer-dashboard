@@ -1250,6 +1250,110 @@
       }
     },
     {
+      "name": "get_event_notes",
+      "title": "Get event notes",
+      "description": "Officers' notes on one event, as Markdown: what was discussed and decided, the latest entry first.",
+      "endpoint": "eventNotes",
+      "method": "GET",
+      "path": "/api/events/:id/notes",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "annotations": {
+        "title": "Get event notes",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id (from a list_* or search result)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_event_note",
+      "title": "Add event note",
+      "description": "Add one dated entry on top of an event's notes, without touching the rest. Keep it to decisions, changes and tasks: 1,500 characters at most. Send the same `key` when you retry, so that the entry is added once.",
+      "endpoint": "eventNoteAdd",
+      "method": "POST",
+      "path": "/api/events/:id/notes/entries",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "annotations": {
+        "title": "Add event note",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id (from a list_* or search result)."
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused."
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500,
+                "description": "Short Markdown. The heading \"Discussed <date>\" is added."
+              },
+              "date": {
+                "description": "The day it was discussed. Defaults to today in the club time zone.",
+                "type": "string",
+                "format": "date"
+              },
+              "sourceUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "body"
+            ],
+            "description": "The JSON request body."
+          }
+        },
+        "required": [
+          "id",
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "get_event_metrics",
       "title": "Event metrics",
       "description": "Registration, check-in and reflection metrics for one event.",
@@ -4346,6 +4450,110 @@
               "stage",
               "links",
               "mentorIds"
+            ],
+            "description": "The JSON request body."
+          }
+        },
+        "required": [
+          "id",
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_buildspace_project_notes",
+      "title": "Get Buildspace project notes",
+      "description": "Officers' notes on one Buildspace project, as Markdown, the latest entry first. Builders and mentors never see them.",
+      "endpoint": "buildspaceNotes",
+      "method": "GET",
+      "path": "/api/buildspace-launchpad/projects/:id/notes",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "annotations": {
+        "title": "Get Buildspace project notes",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id (from a list_* or search result)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_buildspace_project_note",
+      "title": "Add Buildspace project note",
+      "description": "Add one dated entry on top of a Buildspace project's notes, without touching the rest. Keep it to decisions, changes and tasks: 1,500 characters at most. Send the same `key` when you retry, so that the entry is added once.",
+      "endpoint": "buildspaceNoteAdd",
+      "method": "POST",
+      "path": "/api/buildspace-launchpad/projects/:id/notes/entries",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "annotations": {
+        "title": "Add Buildspace project note",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id (from a list_* or search result)."
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused."
+              },
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1500,
+                "description": "Short Markdown. The heading \"Discussed <date>\" is added."
+              },
+              "date": {
+                "description": "The day it was discussed. Defaults to today in the club time zone.",
+                "type": "string",
+                "format": "date"
+              },
+              "sourceUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "body"
             ],
             "description": "The JSON request body."
           }

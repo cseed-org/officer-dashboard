@@ -99,6 +99,8 @@ const SENTENCES: Record<string, Sentence> = {
 
   'event.created': about('added', 'an event'),
   'event.updated': about('changed', 'an event'),
+  'event.notes_saved': 'edited the notes of an event',
+  'event.note_added': 'added an entry to the notes of an event',
   'event.deleted': about('deleted', 'an event'),
   'event.design_need': (a) => `changed whether ${a.or('an event')} needs a design`,
   'event.cover_set': 'set an event’s cover',
@@ -250,6 +252,8 @@ const SENTENCES: Record<string, Sentence> = {
   'buildspace_launchpad.cohort.restored': about('restored', 'a Launchpad cohort'),
   'buildspace_launchpad.cohort.deleted': about('deleted', 'a Launchpad cohort'),
   'buildspace_launchpad.project.saved': about('saved', 'a Launchpad project'),
+  'buildspace_launchpad.project.notes_saved': 'edited the notes of a Launchpad project',
+  'buildspace_launchpad.project.note_added': 'added an entry to the notes of a Launchpad project',
   'buildspace_launchpad.project.archived': 'archived a Launchpad project',
   'buildspace_launchpad.project.restored': 'restored a Launchpad project',
   'buildspace_launchpad.project.deleted': about('deleted', 'a Launchpad project'),

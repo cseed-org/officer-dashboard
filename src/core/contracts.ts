@@ -36,6 +36,8 @@ import {
   FUND_KINDS,
   LINK_ICONS,
   MAX_WELCOME_PICTURES,
+  NOTE_ENTRY_MAX,
+  NOTES_MAX,
   PURCHASE_STATUSES,
   PURCHASE_TYPES,
   RESTRICTIONS,
@@ -473,6 +475,24 @@ export const EventDetailResponse = z.object({
   designRequests: z.array(z.lazy(() => z.object({ id: Id, title: z.string(), stage: DesignStage }))),
 });
 export type EventDetailResponse = z.infer<typeof EventDetailResponse>;
+
+/** Officers' notes on an event or a Buildspace project: one Markdown text, the latest entry first. */
+export const RecordNotes = z.object({ body: z.string(), updatedAt: IsoDateTime.nullable() });
+export type RecordNotes = z.infer<typeof RecordNotes>;
+export const NotesResponse = z.object({ notes: RecordNotes });
+/** Entries added since `base` was read stay on top of `body`. Any other change since then is a 409. */
+export const NotesSaveRequest = z.object({
+  body: z.string().max(NOTES_MAX),
+  base: z.string().max(NOTES_MAX).describe('The notes as they were read, exactly, before the change.'),
+});
+/** Adds one dated entry on top, atomically. */
+export const NoteEntryRequest = z.object({
+  key: z.string().trim().min(1).max(100).describe('Names this entry on this record. Sending the same entry again with it adds nothing; a different entry with it is refused.'),
+  body: z.string().trim().min(1).max(NOTE_ENTRY_MAX).describe('Short Markdown. The heading "Discussed <date>" is added.'),
+  date: IsoDate.optional().describe('The day it was discussed. Defaults to today in the club time zone.'),
+  sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).nullable().optional(),
+});
+export const NoteEntryResponse = NotesResponse.extend({ added: z.boolean() });
 
 /** GET /api/events/:id/metrics — chart data. */
 export const EventMetricsResponse = z.object({
@@ -2638,6 +2658,9 @@ export const ENDPOINTS = {
 
  buildspaceList: {method: 'GET', path: '/api/buildspace-launchpad', auth: 'officer', query: LaunchpadQuery, response: BuildspaceResponse},
  buildspaceProjectSave: {method: 'PUT', path: '/api/buildspace-launchpad/projects/:id', auth: 'officer', body: BuildspaceProjectBody, response: z.object({project: BuildspaceProject})},
+ buildspaceNotes: {method: 'GET', path: '/api/buildspace-launchpad/projects/:id/notes', auth: 'officer', response: NotesResponse},
+ buildspaceNotesSave: {method: 'PUT', path: '/api/buildspace-launchpad/projects/:id/notes', auth: 'officer', body: NotesSaveRequest, response: NotesResponse},
+ buildspaceNoteAdd: {method: 'POST', path: '/api/buildspace-launchpad/projects/:id/notes/entries', auth: 'officer', body: NoteEntryRequest, response: NoteEntryResponse},
  buildspacePersonSave: {method: 'PUT', path: '/api/buildspace-launchpad/people/:id', auth: 'officer', body: BuildspacePersonBody, response: z.object({person: BuildspacePerson})},
  buildspaceActivityCreate: {method: 'POST', path: '/api/buildspace-launchpad/activity', auth: 'officer', body: BuildspaceActivityBody, response: BuildspaceEntryResponse},
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
@@ -2775,6 +2798,9 @@ export const ENDPOINTS = {
   eventDetail: { method: 'GET', path: '/api/events/:id', auth: 'officer', response: EventDetailResponse },
   eventUpdate: { method: 'PATCH', path: '/api/events/:id', auth: 'officer', body: EventPatchRequest, response: EventUpsertResponse },
   eventDelete: { method: 'DELETE', path: '/api/events/:id', auth: 'officer', response: OkResponse },
+  eventNotes: { method: 'GET', path: '/api/events/:id/notes', auth: 'officer', response: NotesResponse },
+  eventNotesSave: { method: 'PUT', path: '/api/events/:id/notes', auth: 'officer', body: NotesSaveRequest, response: NotesResponse },
+  eventNoteAdd: { method: 'POST', path: '/api/events/:id/notes/entries', auth: 'officer', body: NoteEntryRequest, response: NoteEntryResponse },
   eventCoverGet: { method: 'GET', path: '/api/events/:id/cover', auth: 'officer', response: 'binary' },
   eventCoverPut: { method: 'PUT', path: '/api/events/:id/cover', auth: 'officer', body: 'multipart', response: EventUpsertResponse },
   eventCoverDelete: { method: 'DELETE', path: '/api/events/:id/cover', auth: 'officer', response: EventUpsertResponse },

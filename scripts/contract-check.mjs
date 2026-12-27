@@ -362,6 +362,31 @@ await call('eventsList', { who: officer, query: { cursor: events.json.nextCursor
 const eventId = events.json.items[0].id;
 await call('eventDetail', { who: officer, params: { id: eventId } });
 await call('eventMetrics', { who: officer, params: { id: 'event-kickoff' } });
+
+// Notes: an entry goes on top once per key, and a save keeps the entries added since its text was read.
+async function checkNotes(read, save, add, id) {
+  const at = { who: officer, params: { id } };
+  await call(read, { params: { id }, expect: 401 });
+  await call(read, { who: officer, params: { id: 'missing' }, expect: 404 });
+  must((await call(read, at)).json.notes.body === '', `${read}: a record starts without notes`);
+  await call(save, { ...at, body: { body: 'Ask about parking.', base: '' } });
+  const entry = { key: 'contract-1', body: '- The room moved', date: '2026-10-26', sourceUrl: 'https://example.org/thread' };
+  const first = await call(add, { ...at, body: entry });
+  must(first.json.added && first.json.notes.body.startsWith('### Discussed Oct 26') && first.json.notes.body.endsWith('Ask about parking.'), `${add}: the entry is on top`);
+  const again = await call(add, { ...at, body: entry });
+  must(!again.json.added && again.json.notes.body === first.json.notes.body, `${add}: the same key adds nothing`);
+  await call(add, { ...at, body: { ...entry, body: 'Something else' }, expect: 409 });
+  await call(add, { ...at, body: { key: 'contract-2', body: 'x'.repeat(1501) }, expect: 400 });
+  await call(add, { ...at, body: { ...entry, key: 'contract-3', sourceUrl: 'javascript:alert(1)' }, expect: 400 });
+  await call(add, { params: { id }, body: entry, expect: 401 });
+  await call(add, { who: officer, params: { id: 'missing' }, body: entry, expect: 404 });
+  const kept = await call(save, { ...at, body: { body: 'Parking is free.', base: 'Ask about parking.' } });
+  must(kept.json.notes.body.startsWith('### Discussed Oct 26') && kept.json.notes.body.endsWith('Parking is free.'), `${save}: an entry added meanwhile stays`);
+  await call(save, { ...at, body: { body: 'Mine', base: 'Ask about parking.' }, expect: 409 });
+  await call(save, { ...at, body: { body: 'x'.repeat(20_001), base: '' }, expect: 400 });
+  await call(save, { params: { id }, body: { body: '', base: '' }, expect: 401 });
+}
+await checkNotes('eventNotes', 'eventNotesSave', 'eventNoteAdd', eventId);
 const requests = await call('requestsList', { who: officer, query: { scope: 'all', limit: '50' } });
 const byDeadline = await call('requestsList', { who: officer, query: { scope: 'all', sort: 'deadline', limit: '2' } });
 must(byDeadline.json.items.every((r) => r.neededBy) && byDeadline.json.nextCursor, 'deadline sort lists dated requests with a date cursor');
@@ -1137,7 +1162,11 @@ must(lpPlan.json.assignments.length >= 1, 'an unmentored project gets a proposed
 await call('launchpadAutoAssign', {who: directorA, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}});
 await call('launchpadAutoAssign', {who: directorA, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}, expect: 409});
 await call('buildspaceProjectSave', {who: officer, params: {id: 'contract-empty'}, body: {name: 'Empty', description: '', track: 'Creative', stage: 'Ideating', links: [], mentorIds: [], cohortId: 'cohort-fall-2026'}});
+await checkNotes('buildspaceNotes', 'buildspaceNotesSave', 'buildspaceNoteAdd', 'contract-empty');
 await call('launchpadProjectArchive', {who: officer, params: {id: 'contract-empty'}});
+await call('buildspaceNotes', {who: officer, params: {id: 'contract-empty'}});
+await call('buildspaceNotesSave', {who: officer, params: {id: 'contract-empty'}, body: {body: '', base: ''}, expect: 409});
+await call('buildspaceNoteAdd', {who: officer, params: {id: 'contract-empty'}, body: {key: 'archived', body: 'Too late'}, expect: 409});
 await call('launchpadProjectRestore', {who: officer, params: {id: 'contract-empty'}});
 await call('launchpadProjectDelete', {who: officer, params: {id: 'contract-empty'}, expect: 403});
 await call('launchpadProjectDelete', {who: directorA, params: {id: 'contract-empty'}});
@@ -1154,6 +1183,7 @@ await call('portalMe', {who: officer, expect: 401});
 const lpMe = await call('portalMe', {who: lpBuilder});
 must(lpMe.json.account.kind === 'builder' && lpMe.json.account.onboarded, 'seeded builder is onboarded');
 await call('buildspaceList', {who: lpBuilder, expect: 401});
+for (const who of [lpBuilder, lpMentor]) await call('buildspaceNotes', {who, params: {id: 'bs-moss'}, expect: 401});
 const lpDash = await call('portalBuilder', {who: lpBuilder});
 must(lpDash.json.project?.id === 'bs-moss' && lpDash.json.activity.every(a => a.visibility === 'team'), 'builders see their project and team entries only');
 await call('portalBuilderProfile', {who: lpBuilder, body: {name: 'Alex Kim', pronouns: 'they/them', designation: 'Founder', bio: 'Calmer study tools.'}});

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { VNode } from 'preact';
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
+import { preview } from '../src/ui/notes/preview';
 import { lengthCap } from '../src/ui/richtext/editor';
 import { addLine, deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
@@ -748,4 +749,16 @@ test.describe('typed text reads back as it was typed', () => {
     expect(doc.firstChild!.child(1).marks[0]!.attrs.href).toBe('mailto:priya@example.org');
     expect(toMarkdown(doc)).toBe('Priya <priya@example.org>');
   });
+});
+
+test.describe('What shows of long notes', () => {
+  const entry = (body: string) => `### Discussed Dec 26\n\n${body}`;
+  for (const [name, md, want] of [
+    ['short notes, whole', 'One\n\nTwo', 'One\n\nTwo'],
+    ['the latest entry', `${entry('New')}\n\n${entry('Old')}`, entry('New')],
+    ['an entry with a code block that looks like one', `${entry('```\n### Discussed Dec 1\n```')}\n\n${entry('Old')}`, entry('```\n### Discussed Dec 1\n```')],
+    ['the first lines of long text', `${'a'.repeat(400)}\n\n${'b'.repeat(400)}`, 'a'.repeat(400)],
+    ['one very long line, whole', 'a'.repeat(900), 'a'.repeat(900)],
+    ['a long code block, uncut', `\`\`\`\n${'line\n'.repeat(200)}\`\`\``, `\`\`\`\n${'line\n'.repeat(200)}\`\`\``],
+  ] as const) test(name, () => expect(preview(md)).toBe(want));
 });
