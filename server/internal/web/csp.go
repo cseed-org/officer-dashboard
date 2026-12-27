@@ -72,9 +72,12 @@ type policies struct {
 	dobby string   // Options.Dobby
 }
 
-// dobbyPage shows Dobby's site in a frame, and is the only page with a frame-src. The site signs
-// people in through this origin, so the policy names both.
-const dobbyPage = "dobby/index.html"
+// dobbyPage and settingsPage (its Dobby panel) show Dobby's site in a frame, and are the only pages
+// with a frame-src. The site signs people in through this origin, so the policy names both.
+const (
+	dobbyPage    = "dobby/index.html"
+	settingsPage = "settings/index.html"
+)
 
 // pagePolicy computes the CSP of an HTML file in root.
 func (pc *policies) pagePolicy(root fs.FS, name string, info fs.FileInfo) (string, error) {
@@ -92,7 +95,7 @@ func (pc *policies) pagePolicy(root fs.FS, name string, info fs.FileInfo) (strin
 		return "", err
 	}
 	p := pagePolicyFor(inlineScriptHashes(page))
-	if name == dobbyPage {
+	if pc.dobby != "" && (name == dobbyPage || name == settingsPage) {
 		p += "; frame-src " + pc.dobby + " 'self'"
 	}
 	pc.cache.Store(key, p)

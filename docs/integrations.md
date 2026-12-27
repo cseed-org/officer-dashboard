@@ -295,6 +295,9 @@ Dobby has a page of its own, with its status for every officer and its settings 
 address in [`dashboard.env`](configuration.md#optional-features) and restart the dashboard. **Dobby** then appears in
 the menu of every officer and shows that page in a frame. Without `DOBBY_URL` there is no link, page or route.
 
+Officers with **Admin** also find Dobby's settings in the dashboard, under **Settings** → **Dobby**. It is the same
+page of Dobby's in a frame: what they save there is saved in Dobby, and the dashboard keeps no copy.
+
 1. Give Dobby an address on the **same domain** as the dashboard, such as `dobby.example.org` beside
    `dashboard.example.org`. On another domain the browser doesn't send the dashboard's cookie from the frame, and
    people look signed out after 10 minutes. [Cloudflare](deploy/cloudflare.md#dobbys-page) has what to do about Access.

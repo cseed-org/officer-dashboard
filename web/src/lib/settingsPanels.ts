@@ -13,7 +13,7 @@ import { TEAM_PERMISSIONS } from './teamPermissions';
 
 export type PanelId =
   | 'profile' | 'time-zone' | 'agents' | 'tour' | 'appearance' | 'calendar'
-  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'luma' | 'officer-calendars'
+  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'dobby' | 'luma' | 'officer-calendars'
   | 'accounts' | 'sign-in-list' | 'service-tokens' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
@@ -69,6 +69,10 @@ export const PANELS: readonly SettingsPanel[] = [
     words: ['Add pictures', ['Hello screen', 'Add pictures'], ['Onboarding pictures', 'Add pictures']] },
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
+  // Dobby's own page in a frame: the settings are Dobby's, and only their names are here.
+  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Dobby’s own settings, saved in Dobby.', needs: ['admin'],
+    words: [['Who may use Dobby', null], ['Approvals', null], ['Channels Dobby remembers', null], ['Weekly digest', null], ['Late events', null],
+      ['Instagram messages', null], ['Welcome for new officers', null], ['Notes in Notion', null], ['Time zone', null]] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
     words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', ['API key', 'Luma Plus'], ['Webhook', 'Luma Plus']] },
   { id: 'officer-calendars', group: 'org', name: 'Officer calendars', icon: 'calendarDays', needs: ['manage_connections'],
@@ -105,6 +109,7 @@ export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCa
     (p) =>
       (!p.needs || p.needs.some((need) => can(me, need))) &&
       (p.id !== 'officer-calendars' || officerCalendars) &&
+      (p.id !== 'dobby' || !!me.dobbyUrl) &&
       (!(me.isOwner && me.orgSetupRequired) || DURING_SETUP.has(p.id)),
   ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || (w[2] === 'owner' ? me.isOwner : can(me, w[2]))) }));
 }

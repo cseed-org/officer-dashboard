@@ -2,6 +2,9 @@
 /* The frame takes the height that the header leaves in the window; Dobby's site scrolls inside it. */
 .main[data-page="dobby"] {display:flex;flex-direction:column;height:100dvh;min-height:440px;padding-bottom:16px;}
 .main[data-page="dobby"] .page-enter {flex:1;display:flex;flex-direction:column;min-height:0;}
+/* So does Dobby's panel in Settings. */
+.st-p[data-settings-panel="dobby"] .st-b {display:flex;padding-bottom:16px;}
+.st-p[data-settings-panel="dobby"] .st-col {flex:1;display:flex;flex-direction:column;min-width:0;min-height:360px;max-width:none;}
 .dobby {flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;}
 .dobby-late {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
 .dobby-late > span {flex:1 1 240px;}

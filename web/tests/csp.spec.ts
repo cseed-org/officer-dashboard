@@ -68,6 +68,14 @@ test('there is no page for Dobby, and no link to one, until its address is set',
   const search = page.getByRole('dialog', { name: 'Search' });
   await expect(search.locator('[data-href="/events"]')).toHaveCount(1);
   await expect(search.locator('[data-href="/dobby"]')).toHaveCount(0);
+  // An admin has no tab for it in Settings either.
+  await page.goto('about:blank');
+  await devSignIn(page, { as: 'owner' });
+  const settings = await page.goto('/settings#dobby');
+  expect(settings?.headers()['content-security-policy']).not.toContain('frame-src');
+  await expect(page.locator('.st [data-panel="discord"]')).toHaveCount(1);
+  await expect(page.locator('.st [data-panel="dobby"]')).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
   const missing = await page.request.get('/dobby');
   expect(missing.status()).toBe(404);
   expect(missing.headers()['content-security-policy']).not.toContain('frame-src');

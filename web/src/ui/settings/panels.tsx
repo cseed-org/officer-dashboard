@@ -10,6 +10,7 @@ import AuditLog from './panels/AuditLog';
 import { CalendarInvitesPanel } from './panels/CalendarInvitesPanel';
 import { ClubLinksPanel } from './panels/ClubLinksPanel';
 import { DiscordPanel } from './panels/DiscordPanel';
+import { DobbyFrame } from '../views/dobby/DobbyFrame';
 import { LumaSettingsPanel } from '../views/events/luma/LumaSettingsPanel';
 import { OfficerCalendarsPanel } from './panels/OfficerCalendarsPanel';
 import { TeamsPanel } from './panels/TeamsPanel';
@@ -43,6 +44,7 @@ export function SettingsPanelBody({ id, me, status, sync, attention, onReplayInt
     case 'club-links': return <ClubLinksPanel />;
     case 'welcome-pictures': return <WelcomePicturesPanel />;
     case 'discord': return <DiscordPanel />;
+    case 'dobby': return <DobbyFrame src={`${me.dobbyUrl}/settings`} />;
     case 'luma': return <LumaSettingsPanel isOwner={me.isOwner} />;
     case 'officer-calendars': return <OfficerCalendarsPanel />;
     case 'accounts': return <AdminUsersView me={me} />;

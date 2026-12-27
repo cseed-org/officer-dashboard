@@ -293,8 +293,8 @@ dashboard and the host services send, each with a switch. Changes take effect at
 - A write with a session cookie and a foreign `Origin` is refused (403), on top of `SameSite=Lax`.
 - HTML pages get a `Content-Security-Policy` that allows this origin's scripts, the page's own inline
   scripts by hash, avatars from `cdn.discordapp.com`, and form posts to this origin, Discord and Google.
-  Framing is refused. Only [Dobby's page](integrations.md#dobbys-page) may hold a frame, of `DOBBY_URL` and this
-  origin. Every other response gets `default-src 'none'`.
+  Framing is refused. Only [Dobby's page](integrations.md#dobbys-page) and `/settings` may hold a frame, of
+  `DOBBY_URL` and this origin, and only with `DOBBY_URL` set. Every other response gets `default-src 'none'`.
 - Static files are served without a session outside `/api/` and `/auth/`: the pages are shells, and the
   API protects the data.
 

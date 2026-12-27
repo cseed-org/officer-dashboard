@@ -136,13 +136,60 @@ test('without the dashboard, Dobby says why nobody is signed in', async ({ page 
   expect(new URL(page.url()).origin).toBe(dobby.origin);
 });
 
-test('only this page may frame anything, and nothing may frame a refusal', async ({ page }) => {
+const tab = (page: Page) => page.locator('.st [data-panel="dobby"]');
+
+test("an admin finds Dobby's own settings in Settings, opened over any page", async ({ page }) => {
+  await devLoginSkipTour(page, 'owner');
+  await page.goto('/events');
+  await settle(page);
+  await page.keyboard.press('Control+,');
+  if (!isPhone(page)) {
+    // Something unsaved is asked about first, as for any other tab.
+    await page.locator('.st [data-panel="organization"]').click();
+    const name = page.getByLabel('Organization name');
+    await name.fill(`${await name.inputValue()} x`);
+    await tab(page).click();
+    await expect(page.getByText('Save or discard these first')).toBeVisible();
+    await expect(page).toHaveURL(/\/events$/);
+    await page.getByRole('button', { name: 'Discard' }).click();
+  }
+  await tab(page).click();
+  // The page is loaded anew: the policy of /events would block the frame.
+  await expect(page).toHaveURL(/\/settings#dobby$/);
+  await expect(inside(page).getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(page.locator('.st [data-settings-panel="dobby"]')).toBeVisible();
+  const frame = (await page.locator('iframe').boundingBox())!;
+  expect(frame.height).toBeGreaterThan(page.viewportSize()!.height * 0.45);
+  await inside(page).locator('#end').scrollIntoViewIfNeeded();
+  await expect(inside(page).locator('#end')).toBeInViewport();
+  await expect(page.locator('.dobby-help')).toBeInViewport();
+  expect(await overflow(page)).toEqual([]);
+
+  // Over another page Settings doesn't open at it again by itself.
+  await page.goto('/events');
+  await settle(page);
+  await page.keyboard.press('Control+,');
+  await expect(page.locator('dialog.st')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/events$/);
+});
+
+test("an officer without Admin has no tab for Dobby's settings", async ({ page }) => {
+  await devSignIn(page, { as: 'officer' }, '/settings#dobby');
+  await expect(page.locator('dialog.st')).toBeVisible();
+  await expect(page.locator('.st [data-panel="profile"]')).toHaveCount(1);
+  await expect(tab(page)).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('only this page and Settings may frame anything, and nothing may frame a refusal', async ({ page }) => {
   await devSignIn(page, { as: 'officer' }, '/dobby');
   const policy = async (path: string) => (await page.request.get(path)).headers()['content-security-policy'];
   const own = await policy('/dobby');
   expect(own).toContain(`; frame-src ${dobby.origin} 'self'`);
   expect(own).toContain("frame-ancestors 'none'");
-  for (const path of ['/', '/events', '/settings', '/login', '/no-such-page']) expect(await policy(path), path).not.toContain('frame-src');
+  expect(await policy('/settings')).toContain(`; frame-src ${dobby.origin} 'self'`);
+  for (const path of ['/', '/events', '/login', '/no-such-page']) expect(await policy(path), path).not.toContain('frame-src');
   const refused = await page.request.get('/api/dobby/sign-in?state=short', { maxRedirects: 0 });
   expect(refused.status()).toBe(400);
   expect(refused.headers()['x-frame-options']).toBe('DENY');

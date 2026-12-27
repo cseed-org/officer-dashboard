@@ -125,6 +125,8 @@ permissions and live typing are the same. The Go server (`internal/web`) and the
   A panel shows only to someone who can use it, a group only when it has a panel, and a link to a panel the
   person lacks says so. While organization setup is unfinished the owner sees only Sign-in list,
   Connections, Google accounts, Backups and Install steps.
+- **Dobby**'s panel is a frame, which only the policy of `/settings` allows. Chosen over any other page, it loads
+  `/settings#dobby` as a new page.
 - **Search** covers panel names and the settings inside them, and marks the setting. Words that only name an
   action (Deactivate, in a row's menu) have `null` for a label in `settingsPanels.ts` and open the panel
   without a mark.
