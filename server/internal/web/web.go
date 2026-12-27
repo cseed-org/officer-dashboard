@@ -78,6 +78,7 @@ var recordPages = map[string]string{
 	"/events":              "events/index.html",
 	"/requests":            "finance/index.html",
 	"/design":              "design/index.html",
+	"/meeting-notes":       "meeting-notes/index.html",
 	"/members":             "members/index.html",
 	"/officers":            "officers/index.html",
 	"/contacts":            "contacts/index.html",

@@ -14,6 +14,7 @@ import (
 
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/meetingnotes"
 	"officerdashboard/internal/notify"
 	"officerdashboard/internal/notion"
 	"officerdashboard/internal/store"
@@ -158,7 +159,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			return err
 		}
 		for _, e := range all {
-			r := eventRecord{Schema: 1, ID: e.ID, Name: e.Name, Status: e.Status, StartsAt: e.StartsAt, EndsAt: e.EndsAt, TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, URL: e.URL, LumaURL: e.LumaURL, NotionURL: realLink(e.NotionURL), Description: e.Description, Capacity: e.Capacity, DesignNeed: e.DesignNeed, DesignRequests: []designRecord{}, Expenses: map[string]expenseRecord{}}
+			r := eventRecord{Schema: 1, ID: e.ID, Name: e.Name, Status: e.Status, StartsAt: e.StartsAt, EndsAt: e.EndsAt, TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, URL: e.URL, LumaURL: e.LumaURL, NotionURL: realLink(e.NotionURL), Description: withoutMeetings(e.Description), Capacity: e.Capacity, DesignNeed: e.DesignNeed, DesignRequests: []designRecord{}, Expenses: map[string]expenseRecord{}}
 			if e.HostUserID != nil {
 				r.Host.Name = names[*e.HostUserID]
 			}
@@ -249,6 +250,15 @@ func coverVersion(at int64) string { return digest([]byte(fmt.Sprintf("cover-v1:
 
 func disconnected(err error) bool {
 	return errors.Is(err, files.ErrNotConnected) || errors.Is(err, files.ErrReconnect)
+}
+
+// withoutMeetings leaves out what meeting notes added to an event's notes: those are for officers only.
+func withoutMeetings(notes *string) *string {
+	if notes == nil {
+		return nil
+	}
+	left := meetingnotes.Without(*notes)
+	return &left
 }
 
 func eventStart(e store.Event) *int64 {

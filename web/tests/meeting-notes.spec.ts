@@ -1,0 +1,194 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { MeetingNote } from '../src/lib/contracts';
+import { merge, type Draft, type DraftItem } from '../src/ui/views/meetings/draft';
+import { devLogin, makeEvent, moreMenu, officer, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { shotsDir } from './shots';
+
+/** Meeting notes (docs/meeting-notes.md): who sees a draft, what Share adds to an event, and taking it back. */
+const SHOTS = shotsDir('meeting-notes');
+const tag = () => Date.now().toString(36);
+const shot = async (page: Page, name: string, info: { project: { name: string } }) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${info.project.name}.png`, animations: 'disabled' });
+};
+test.beforeEach(({}, info) => test.skip(info.project.name === 'tablet', 'Phone and desktop.'));
+
+const at = '2026-12-20T18:00:00-08:00';
+async function draft(page: Page, data: Record<string, unknown> = {}) {
+  const r = await page.request.post('/api/meeting-notes', { data: { title: `Weekly ${tag()}`, startsAt: at, kind: 'written', attendeeIds: [], items: [], ...data } });
+  expect(r.ok(), `POST /api/meeting-notes → ${r.status()} ${await r.text()}`).toBe(true);
+  return (await r.json()).meeting as MeetingNote;
+}
+const eventNotes = async (page: Page, id: string) => ((await (await page.request.get(`/api/events/${id}`)).json()).event.description ?? '') as string;
+const step = (page: Page) => page.getByRole('dialog', { name: /these notes/ });
+
+test('an officer writes notes, sees what each event gets, shares them, and takes them back', async ({ browser }) => {
+  const a = await officer(browser, 'officer');
+  const b = await officer(browser, 'coordinator');
+  try {
+    const errors = watchErrors(a.page);
+    const event = await makeEvent(b.page, { name: `Hackathon ${tag()}`, description: 'Bring a charger.' });
+    const title = `Weekly officer meeting ${tag()}`;
+    await a.page.goto('/meeting-notes');
+    await settle(a.page);
+    await a.page.getByRole('button', { name: 'Write notes' }).first().click();
+    const form = a.page.locator('dialog#meeting-new');
+    await form.getByRole('button', { name: 'Save draft' }).click();
+    await expect(form.getByText('Enter a title.')).toBeVisible();
+    await form.getByLabel('Title').fill(title);
+    await form.getByRole('button', { name: 'Add decision' }).click();
+    await form.getByRole('textbox', { name: 'Decision' }).fill('Moved to Friday 6 pm');
+    await form.getByLabel('Add an event to this decision').selectOption(event.id);
+    await form.getByRole('button', { name: 'Add task' }).click();
+    await form.getByRole('textbox', { name: 'Task' }).fill('Book a room');
+    await form.getByLabel('Who does it').fill('Sam');
+    await form.getByRole('button', { name: 'Save draft' }).click();
+
+    const notes = a.page.locator('dialog#meeting-note');
+    await expect(notes.getByText('Only you can see this.')).toBeVisible();
+    const id = new URL(a.page.url()).searchParams.get('id')!;
+    expect((await b.page.request.get(`/api/meeting-notes/${id}`)).status()).toBe(404);
+    await b.page.goto('/meeting-notes');
+    await settle(b.page);
+    await expect(b.page.getByText(title)).toHaveCount(0);
+
+    await notes.getByRole('button', { name: 'Share', exact: true }).click();
+    const part = step(a.page).locator(`[data-meeting-part="${event.id}"]`);
+    await expect(part).toContainText('Moved to Friday 6 pm');
+    await expect(part).not.toContainText('Book a room');
+    expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
+    await step(a.page).getByRole('button', { name: 'Share', exact: true }).click();
+    await expect(notes.getByText('Notes shared.')).toBeVisible();
+    const landed = await eventNotes(a.page, event.id);
+    expect(landed).toMatch(/^## Updates\n\n### \w{3} \d/);
+    expect(landed).toContain('Moved to Friday 6 pm');
+    expect(landed.endsWith('Bring a charger.')).toBe(true);
+
+    // Every officer sees them now, and the event in the other list.
+    await b.page.goto('/meeting-notes?tab=events');
+    await expect(b.page.locator(`[data-event-updates="${event.id}"]`)).toContainText('Moved to Friday 6 pm');
+    await b.page.goto(`/meeting-notes/${id}`);
+    await expect(b.page.getByRole('heading', { name: title })).toBeVisible();
+    await expect(b.page.getByRole('button', { name: 'Make private' })).toHaveCount(0);
+
+    await notes.getByRole('button', { name: 'Make private' }).click();
+    await expect(step(a.page)).toContainText(event.name);
+    await step(a.page).getByRole('button', { name: 'Make private' }).click();
+    await expect(notes.getByText('Notes are private now.')).toBeVisible();
+    expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
+    expect((await b.page.request.get(`/api/meeting-notes/${id}`)).status()).toBe(404);
+
+    await (await moreMenu(a.page, 'Delete notes')).click();
+    await step(a.page).getByRole('button', { name: 'Delete notes' }).click();
+    await expect(notes).toBeHidden();
+    await expect(a.page.getByText('Notes deleted.')).toBeVisible();
+    await expect(a.page.locator(`[data-meeting-row="${id}"]`)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('notes saved by someone else while a form is open are put together, and nothing typed is lost', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const m = await draft(page, { items: [{ kind: 'update', certainty: 'decided', text: 'As it was' }] });
+  await page.goto(`/meeting-notes?id=${m.id}`);
+  await openDialog(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await openDialog(page).getByLabel('Title').fill('My title');
+  const { title, startsAt, kind, version, items } = m;
+  const theirs = await page.request.put(`/api/meeting-notes/${m.id}`, {
+    data: { title, startsAt, kind, version, attendeeIds: [], summary: 'Their summary', items: [{ id: items[0]!.id, kind: 'update', certainty: 'decided', text: 'As it was' }, { kind: 'task', certainty: 'decided', text: 'From someone else' }] },
+  });
+  expect(theirs.ok()).toBe(true);
+  await openDialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(openDialog(page).getByText('These notes changed while you were writing.')).toBeVisible();
+  await expect(openDialog(page).getByLabel('Title')).toHaveValue('My title');
+  await expect(openDialog(page).getByRole('textbox', { name: 'Task' })).toHaveValue('From someone else');
+  await openDialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(openDialog(page).getByText('Saved.')).toBeVisible();
+  const now = (await (await page.request.get(`/api/meeting-notes/${m.id}`)).json()).meeting as MeetingNote;
+  expect([now.title, now.summary, now.items.length]).toEqual(['My title', 'Their summary', 2]);
+});
+
+test('notes from Dobby say how far they are, and private comes first when the channel is not open to all', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const m = await draft(page);
+  let change: Partial<MeetingNote> = { kind: 'discord', recording: 'processing' };
+  await page.route(`**/api/meeting-notes/${m.id}`, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { meeting: { ...(await r.json()).meeting, ...change } } });
+  });
+  await page.goto(`/meeting-notes?id=${m.id}`);
+  await expect(openDialog(page).getByText('Dobby is writing the notes.')).toBeVisible();
+  await openDialog(page).getByRole('button', { name: 'Share', exact: true }).click();
+  const go = step(page).getByRole('button', { name: 'Share', exact: true });
+  await expect(step(page).getByText('no event is on any item')).toBeVisible();
+  await expect(go).toBeDisabled();
+  await step(page).getByLabel(/Go on without Dobby/).check();
+  await expect(go).toBeEnabled();
+
+  change = { kind: 'discord', recording: 'failed', recordingReason: 'No sound', restricted: true, deletesAt: new Date(Date.now() + 3.5 * 86_400_000).toISOString() };
+  await page.reload();
+  await expect(openDialog(page).getByText('Dobby couldn’t write the notes: No sound')).toBeVisible();
+  await expect(openDialog(page).getByText(/^Deleted in 3 days/)).toBeVisible();
+  await expect(openDialog(page).getByRole('button', { name: 'Mark private' })).toHaveClass(/btn--primary/);
+  await openDialog(page).getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(go).toBeDisabled();
+  await step(page).getByLabel('Every officer may know this').check();
+  await expect(go).toBeEnabled();
+});
+
+for (const theme of THEMES)
+  test(`the lists, the notes, the form and the share question fit in ${theme}`, async ({ page }, info) => {
+    await useTheme(page, theme);
+    await devLogin(page, 'officer');
+    const event = await makeEvent(page, { name: `Hackathon ${tag()}`, description: 'Bring a charger.' });
+    const other = await makeEvent(page, { name: `Spring mixer ${tag()}` });
+    const items = [
+      { kind: 'decision', certainty: 'decided', text: 'The hackathon moves to Friday 6 pm.', eventIds: [event.id] },
+      { kind: 'update', certainty: 'unclear', text: 'The library may be free that evening, but nobody has asked yet.', eventIds: [event.id, other.id] },
+      { kind: 'task', certainty: 'decided', text: 'Book a room for the mixer.', owner: 'Sam', due: 'Friday', eventIds: [other.id] },
+    ];
+    const summary = '## In short\n\nThe hackathon has a new time, and the mixer still needs a room.';
+    const m = await draft(page, { title: 'Weekly officer meeting', items, summary });
+    const shared = await draft(page, { title: 'Hackathon planning', startsAt: '2026-12-13T18:00:00-08:00', items });
+    const parts = await (await page.request.get(`/api/meeting-notes/${shared.id}/parts`)).json();
+    expect((await page.request.post(`/api/meeting-notes/${shared.id}/share`, { data: { version: parts.version, preview: parts.preview } })).ok()).toBe(true);
+    const fits = async (name: string) => {
+      expect(await overflow(page), name).toEqual([]);
+      // A pop-up clips what is too wide, so the page itself never shows it.
+      expect(await page.locator('dialog[open] .drawer-body').evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth).filter((over) => over > 1)), name).toEqual([]);
+      await shot(page, `${name}-${theme}`, info);
+    };
+    await page.goto('/meeting-notes');
+    await settle(page);
+    await expect(page.locator(`[data-meeting-row="${m.id}"]`)).toContainText('Draft');
+    await fits('meetings');
+    await page.goto('/meeting-notes?tab=events');
+    await expect(page.locator(`[data-event-updates="${event.id}"]`)).toBeVisible();
+    await fits('events');
+    await page.goto(`/meeting-notes?id=${m.id}`);
+    await expect(openDialog(page).getByRole('heading', { name: 'Decisions' })).toBeVisible();
+    await fits('notes');
+    await openDialog(page).getByRole('button', { name: 'Share', exact: true }).click();
+    await expect(step(page).locator('[data-meeting-part]')).toHaveCount(2);
+    await fits('share');
+    await step(page).getByRole('button', { name: 'Change events' }).click();
+    await expect(openDialog(page).getByRole('textbox', { name: 'Decision' })).toBeVisible();
+    await openDialog(page).getByText('Decisions, updates and tasks').scrollIntoViewIfNeeded();
+    await fits('form');
+  });
+
+test('two changes to the same notes are put together', async ({}, info) => {
+  test.skip(info.project.name !== 'desktop', 'No page: once is enough.');
+  const item = (key: string, text: string): DraftItem => ({ key, id: key, kind: 'update', certainty: 'decided', text, owner: '', due: '', done: false, events: [], projects: [] });
+  const base: Draft = { title: 'T', starts: '2026-12-20T18:00', ends: '', kind: 'written', attendeeIds: ['a'], summary: 'S', gaps: [], items: [item('1', 'one'), item('2', 'two'), item('3', 'three')] };
+  expect(merge(base, base, { ...base, title: 'Theirs' })).toEqual({ draft: { ...base, title: 'Theirs' }, both: [] });
+  const mine = { ...base, title: 'Mine', items: [item('1', 'mine'), item('3', 'three!'), { ...item('new', 'added'), id: undefined }] };
+  const theirs = { ...base, title: 'Theirs', summary: 'S2', items: [item('1', 'one'), item('2', 'two'), item('4', 'four')] };
+  const { draft, both } = merge(base, mine, theirs);
+  expect([draft.title, draft.summary]).toEqual(['Mine', 'S2']);
+  // Mine changed 1, removed 2 and changed 3, which they removed; 4 is theirs.
+  expect(draft.items.map((i) => [i.text, i.id])).toEqual([['mine', '1'], ['three!', undefined], ['added', undefined], ['four', '4']]);
+  expect(both).toEqual(['the title', '“three!”, which they removed']);
+});

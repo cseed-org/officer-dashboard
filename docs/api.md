@@ -111,6 +111,10 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/agent/dobby/events` | token:dobby:read | query `EventsListQuery` | `DobbyEventsResponse` |  |
 | GET | `/api/agent/dobby/events/:id` | token:dobby:read |  | `DobbyEventResponse` |  |
 | PATCH | `/api/agent/dobby/events/:id` | token:dobby:write | `DobbyEventPatchRequest` | `DobbyEventResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/meeting-notes` | token:dobby:write | `DobbyMeetingNoteCreateRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/meeting-notes/:id` | token:dobby:write |  | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`, whose notes they must be |
+| PUT | `/api/agent/dobby/meeting-notes/:id/result` | token:dobby:write | `DobbyMeetingNoteResultRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| PUT | `/api/agent/dobby/meeting-notes/:id/state` | token:dobby:write | `DobbyMeetingNoteStateRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | POST | `/api/agent/dobby/meetings` | token:dobby:write | `DobbyMeetingCreateRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | PATCH | `/api/agent/dobby/meetings/:id` | token:dobby:write | `DobbyMeetingPatchRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | DELETE | `/api/agent/dobby/meetings/:id` | token:dobby:write | query `DobbyMeetingDeleteQuery` | `OkResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
@@ -231,6 +235,15 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/me/profile` | officer |  | `ProfileResponse` |  |
 | PUT | `/api/me/profile` | officer | `ProfileUpsertRequest` | `ProfileResponse` |  |
 | GET | `/api/me/stats` | officer |  | `MyStats` |  |
+| GET | `/api/meeting-notes` | officer | query `PageQuery` | `MeetingNotesResponse` |  |
+| POST | `/api/meeting-notes` | officer | `MeetingNoteCreateRequest` | `MeetingNoteResponse` |  |
+| GET | `/api/meeting-notes/:id` | officer |  | `MeetingNoteResponse` |  |
+| PUT | `/api/meeting-notes/:id` | officer | `MeetingNoteSaveRequest` | `MeetingNoteResponse` |  |
+| POST | `/api/meeting-notes/:id/delete` | officer | `MeetingStepRequest` | `OkResponse` |  |
+| GET | `/api/meeting-notes/:id/parts` | officer |  | `MeetingPartsResponse` |  |
+| POST | `/api/meeting-notes/:id/private` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
+| POST | `/api/meeting-notes/:id/share` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
+| GET | `/api/meeting-notes/events` | officer |  | `EventMeetingsResponse` |  |
 | GET | `/api/members` | officer | query `MembersQuery` | `MembersResponse` |  |
 | GET | `/api/members/:id` | officer |  | `MemberDetailResponse` |  |
 | PATCH | `/api/members/:id` | `edit_officers` | `MemberUpdateRequest` | `MemberUpdateResponse` |  |
@@ -388,6 +401,7 @@ case-insensitively as a literal substring:
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` (`Tentative <from> – <to>` without a date) | `/events?id=<id>` |
 | `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
 | `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?person=<id>` |
+| `meeting` | who may read the [meeting notes](meeting-notes.md); never an agent | title, summary, items | title / `<date>`, with `Draft` or `Private` | `/meeting-notes?id=<id>` |
 | `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
 | `account` | `approve_purchases` | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
 
@@ -1138,6 +1152,19 @@ Every active officer may read and edit the shared directory.
 - **Outreach** is append-only: `date` (ISO datetime with offset), `channel`, `outcome` and an optional
   `note`; the officer comes from the session. `lastOutreach` is the entry with the latest date, not the
   newest entry, and null before the first.
+
+## Meeting notes
+
+[Meeting notes](meeting-notes.md) has who reads what and what Share does. For the routes under `/api/meeting-notes`:
+
+- Only an officer's browser session may call them. Notes that the caller may not read are a 404, like an unknown ID.
+- `PUT` sends the whole notes with the `version` they were read at. Another version is a 409 with
+  `details.reason: "changed"`. `endsAt` may be at most 24 hours after `startsAt`. Notes hold 200 items and 40 gaps.
+- `GET …/parts` shows what Share adds to each event, or has added. `share`, `private` and `delete` take its `version`
+  and `preview` back, and write nothing when either is out of date (`changed`).
+- Their other 409 reasons: `recording` (Dobby is still working; `withoutDobby: true` goes on without it), `restricted`
+  (`confirmRestricted: true` shares it anyway), `full` (`details.events` are the events without room) and
+  `parts_edited` (send `edited`: `keep` or `remove`).
 
 ## Club settings and pictures
 

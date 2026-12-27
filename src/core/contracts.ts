@@ -2599,6 +2599,78 @@ export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
 // ───────────────────────────── Endpoint index ─────────────────────────────
 
+// ───────────────────────────── Meeting notes ─────────────────────────────
+// docs/meeting-notes.md. Only an officer's browser session; never an agent.
+
+export const MeetingNoteStatus = z.enum(['draft', 'shared', 'private']);
+export type MeetingNoteStatus = z.infer<typeof MeetingNoteStatus>;
+export const MeetingNoteKind = z.enum(['in_person', 'discord', 'written']);
+export type MeetingNoteKind = z.infer<typeof MeetingNoteKind>;
+/** How far Dobby is; null for notes written by hand. */
+export const MeetingRecording = z.enum(['recording', 'processing', 'failed', 'done']);
+export type MeetingRecording = z.infer<typeof MeetingRecording>;
+export const MeetingItemKind = z.enum(['decision', 'update', 'task']);
+export type MeetingItemKind = z.infer<typeof MeetingItemKind>;
+export const MeetingCertainty = z.enum(['decided', 'proposed', 'unclear']);
+export type MeetingCertainty = z.infer<typeof MeetingCertainty>;
+const MeetingRef = z.object({ id: Id, name: z.string() });
+export type MeetingRef = z.infer<typeof MeetingRef>;
+/** `text`, `owner` and `due` are plain text. `done` is for tasks. */
+export const MeetingItem = z.object({
+  id: Id, kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string(), owner: z.string().nullable(), due: z.string().nullable(), done: z.boolean(),
+  events: z.array(MeetingRef), projects: z.array(MeetingRef),
+});
+export type MeetingItem = z.infer<typeof MeetingItem>;
+/** `mine`: the caller wrote or recorded it, and alone may share it, make it private or delete it. `deletesAt`: an unshared draft goes then. */
+export const MeetingNoteListItem = z.object({
+  id: Id, title: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable(), kind: MeetingNoteKind, status: MeetingNoteStatus, mine: z.boolean(), recorder: UserSummary,
+  events: z.array(MeetingRef), openTasks: z.number().int().nonnegative(), restricted: z.boolean(), recording: MeetingRecording.nullable(), recordingReason: z.string().nullable(),
+  deletesAt: IsoDateTime.nullable(),
+});
+export type MeetingNoteListItem = z.infer<typeof MeetingNoteListItem>;
+export const MeetingNotesResponse = page(MeetingNoteListItem);
+/** `summary` is Markdown. `event` is what the meeting was started for. */
+export const MeetingNote = MeetingNoteListItem.extend({
+  event: MeetingRef.nullable(), attendees: z.array(UserSummary), summary: z.string(), gaps: z.array(z.string()), items: z.array(MeetingItem),
+  version: z.number().int(), createdAt: IsoDateTime, updatedAt: IsoDateTime, updatedBy: UserSummary.nullable(),
+});
+export type MeetingNote = z.infer<typeof MeetingNote>;
+export const MeetingNoteResponse = z.object({ meeting: MeetingNote });
+/** Always the whole notes. An event or project that is gone is left off. Items keep their `id`; new ones have none. */
+export const MeetingNoteCreateRequest = z.object({
+  title: z.string().trim().min(1).max(200), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable().optional(), kind: MeetingNoteKind,
+  attendeeIds: z.array(Id).max(200), eventId: Id.nullable().optional(), summary: z.string().max(4000).optional(), gaps: z.array(z.string().max(300)).max(60).optional(),
+  items: z.array(z.object({
+    id: Id.optional(), kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string().trim().min(1).max(500), owner: z.string().max(100).nullable().optional(),
+    due: z.string().max(100).nullable().optional(), done: z.boolean().optional(), eventIds: z.array(Id).max(20).optional(), projectIds: z.array(Id).max(20).optional(),
+  })).max(300),
+});
+export type MeetingNoteCreateRequest = z.infer<typeof MeetingNoteCreateRequest>;
+/** `version` is the one these notes were read at; 409 `changed` when they have another by now. */
+export const MeetingNoteSaveRequest = MeetingNoteCreateRequest.extend({ version: z.number().int().min(1) });
+/** Why a 409 refused, in `details.reason`. `full` also has `details.events`. */
+export const MeetingRefusal = z.enum(['changed', 'recording', 'restricted', 'full', 'parts_edited']);
+export type MeetingRefusal = z.infer<typeof MeetingRefusal>;
+/** What Share adds to an event's notes (`new`, exactly as it will land), or added: as written, edited there since, or gone from there. */
+export const MeetingPart = z.object({ event: MeetingRef, state: z.enum(['new', 'added', 'edited', 'gone']), text: z.string(), full: z.boolean() });
+export type MeetingPart = z.infer<typeof MeetingPart>;
+export const MeetingPartsResponse = z.object({ parts: z.array(MeetingPart), preview: z.string(), version: z.number().int() });
+/** `preview` and `version` as the parts were read. `edited`: what becomes of parts edited since; asked for with 409 `parts_edited`. */
+export const MeetingStepRequest = z.object({
+  version: z.number().int().min(1), preview: z.string().max(64), edited: z.enum(['remove', 'keep']).optional(), withoutDobby: z.boolean().optional(), confirmRestricted: z.boolean().optional(),
+});
+export type MeetingStepRequest = z.infer<typeof MeetingStepRequest>;
+const EventMeetingLine = z.object({
+  kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string(), owner: z.string().nullable(), due: z.string().nullable(), meetingId: Id, title: z.string(), at: IsoDateTime,
+});
+export type EventMeetingLine = z.infer<typeof EventMeetingLine>;
+/** What shared notes say about an event, latest first: three updates at most, the last thing decided, and up to 20 open tasks. Never from drafts or private notes. */
+export const EventMeetings = z.object({
+  event: MeetingRef, startsAt: z.string().nullable(), updates: z.array(EventMeetingLine), decision: EventMeetingLine.nullable(), openTasks: z.array(EventMeetingLine), openTaskCount: z.number().int().nonnegative(),
+});
+export type EventMeetings = z.infer<typeof EventMeetings>;
+export const EventMeetingsResponse = z.object({ events: z.array(EventMeetings) });
+
 // ───────────────────────────── Dobby ─────────────────────────────
 // /api/agent/dobby/*, for the club's Discord bot (docs/integrations.md#dobby). The header
 // X-Dobby-Officer names the officer a request is for, by Discord ID; every write also takes an
@@ -2654,6 +2726,33 @@ export const DobbyChangesQuery = z.strictObject({ cursor: z.string().optional() 
 export const DobbyChangesResponse = z.object({
   items: z.array(z.object({ type: z.enum(['event', 'program', 'project', 'meeting', 'officer', 'team', 'purchase_request', 'design_request']), id: z.string(), officerId: Id.nullable() })),
   cursor: z.string(), more: z.boolean(), reset: z.boolean(),
+});
+/**
+ * A meeting whose notes the named officer keeps; anyone else's is a 404. `draft` is null once they shared it or made it
+ * private. `textEdited`: they wrote in the notes. A `failed` recording may be one Dobby said nothing about for 28 hours.
+ */
+export const DobbyMeetingNoteResponse = z.object({ meeting: z.object({
+  id: Id, status: MeetingNoteStatus, recording: MeetingRecording.nullable(), url: z.string(), updatedAt: IsoDateTime,
+  draft: z.object({
+    title: z.string(), kind: MeetingNoteKind, startsAt: IsoDateTime, endsAt: IsoDateTime.nullable(), event: DobbyRef.nullable(), attendees: z.array(DobbyRef),
+    restricted: z.boolean(), textEdited: z.boolean(),
+  }).nullable(),
+}) });
+/** One begun in Discord. `restricted`: not every officer can read its channel; true when unsure. Attendees who aren't active officers, and an event that is gone, are left out. */
+export const DobbyMeetingNoteCreateRequest = z.strictObject({
+  title: z.string().trim().min(1).max(200), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable().optional(), recording: z.enum(['recording', 'processing']),
+  restricted: z.boolean(), attendeeIds: z.array(Id).max(200).optional(), eventId: Id.nullable().optional(),
+});
+/** `reason` goes with `failed`, and only with it. */
+export const DobbyMeetingNoteStateRequest = z.strictObject({ recording: z.enum(['recording', 'processing', 'failed']), reason: z.string().trim().min(1).max(200).optional() });
+/** The first result goes below what the officer wrote meanwhile. Later ones replace the last; 409 `edited` when the officer wrote something. */
+export const DobbyMeetingNoteResultRequest = z.strictObject({
+  startsAt: IsoDateTime.optional(), endsAt: IsoDateTime.nullable().optional(), attendeeIds: z.array(Id).max(200).optional(),
+  summary: z.string().trim().max(4000), gaps: z.array(z.string().max(300)).max(20).optional(),
+  items: z.array(z.object({
+    kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string().trim().min(1).max(500), owner: z.string().max(100).nullable().optional(), due: z.string().max(100).nullable().optional(),
+    eventIds: z.array(Id).max(20).optional(), projectIds: z.array(Id).max(20).optional(),
+  })).max(100),
 });
 const expectedUpdatedAt = IsoDateTime.describe('The updatedAt you last read; 409 when the record changed since.');
 export const DobbyEventPatchRequest = z.strictObject({
@@ -2798,6 +2897,15 @@ export const ENDPOINTS = {
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 
+  meetingNotes: { method: 'GET', path: '/api/meeting-notes', auth: 'officer', query: PageQuery, response: MeetingNotesResponse },
+  meetingNoteEvents: { method: 'GET', path: '/api/meeting-notes/events', auth: 'officer', response: EventMeetingsResponse },
+  meetingNoteCreate: { method: 'POST', path: '/api/meeting-notes', auth: 'officer', body: MeetingNoteCreateRequest, response: MeetingNoteResponse },
+  meetingNote: { method: 'GET', path: '/api/meeting-notes/:id', auth: 'officer', response: MeetingNoteResponse },
+  meetingNoteSave: { method: 'PUT', path: '/api/meeting-notes/:id', auth: 'officer', body: MeetingNoteSaveRequest, response: MeetingNoteResponse },
+  meetingNoteParts: { method: 'GET', path: '/api/meeting-notes/:id/parts', auth: 'officer', response: MeetingPartsResponse },
+  meetingNoteShare: { method: 'POST', path: '/api/meeting-notes/:id/share', auth: 'officer', body: MeetingStepRequest, response: MeetingNoteResponse },
+  meetingNotePrivate: { method: 'POST', path: '/api/meeting-notes/:id/private', auth: 'officer', body: MeetingStepRequest, response: MeetingNoteResponse },
+  meetingNoteDelete: { method: 'POST', path: '/api/meeting-notes/:id/delete', auth: 'officer', body: MeetingStepRequest, response: OkResponse },
  contactsList: { method: 'GET', path: '/api/contacts', auth: 'officer', query: ContactsQuery, response: z.object({ items: z.array(Contact) }) },
  contactCreate: { method: 'POST', path: '/api/contacts', auth: 'officer', body: ContactCreateRequest, response: ContactResponse },
  contactDetail: { method: 'GET', path: '/api/contacts/:id', auth: 'officer', response: ContactResponse },
@@ -2967,6 +3075,10 @@ export const ENDPOINTS = {
   dobbyMeetingCreate: { method: 'POST', path: '/api/agent/dobby/meetings', auth: 'token:dobby:write', body: DobbyMeetingCreateRequest, response: DobbyMeetingResponse },
   dobbyMeetingUpdate: { method: 'PATCH', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', body: DobbyMeetingPatchRequest, response: DobbyMeetingResponse },
   dobbyMeetingDelete: { method: 'DELETE', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', query: DobbyMeetingDeleteQuery, response: OkResponse },
+  dobbyMeetingNote: { method: 'GET', path: '/api/agent/dobby/meeting-notes/:id', auth: 'token:dobby:write', response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteCreate: { method: 'POST', path: '/api/agent/dobby/meeting-notes', auth: 'token:dobby:write', body: DobbyMeetingNoteCreateRequest, response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteState: { method: 'PUT', path: '/api/agent/dobby/meeting-notes/:id/state', auth: 'token:dobby:write', body: DobbyMeetingNoteStateRequest, response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteResult: { method: 'PUT', path: '/api/agent/dobby/meeting-notes/:id/result', auth: 'token:dobby:write', body: DobbyMeetingNoteResultRequest, response: DobbyMeetingNoteResponse },
   dobbyRequestOptions: { method: 'GET', path: '/api/agent/dobby/request-options', auth: 'token:dobby:requests', response: DobbyRequestOptionsResponse },
   dobbyPurchases: { method: 'GET', path: '/api/agent/dobby/purchase-requests', auth: 'token:dobby:requests', response: DobbyPurchasesResponse },
   dobbyPurchase: { method: 'GET', path: '/api/agent/dobby/purchase-requests/:id', auth: 'token:dobby:requests', response: DobbyPurchaseResponse },
