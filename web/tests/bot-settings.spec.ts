@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { changes, readForm, toForm, warnings } from '../src/lib/botSettings';
+import { changes, practiceGoesOff, readForm, toForm, fateOf, warnings } from '../src/lib/botSettings';
+import type { BotCurrent, BotValues } from '../src/lib/contracts';
 import { mockAdvanced } from './advanced-fixtures';
 import { answer, overflow, question } from './helpers';
 import { settingsDialog, settingsPanel } from './settings-helpers';
@@ -8,8 +9,11 @@ import { shotsDir } from './shots';
 
 /** Settings > Discord bot, against a made-up server. */
 const id = (n: number) => `1000000000000000${String(n).padStart(2, '0')}`;
-const SAVED = { revision: 4, settings: { memberRoleId: id(1), mentionChannelIds: [], practiceMode: true }, updatedAt: '2026-12-27T18:00:00.000Z', updatedBy: 'Sample officer' };
-const NEVER = { revision: 0, settings: {}, updatedAt: null, updatedBy: null };
+const SAVED = { revision: 4, settings: { memberRoleId: id(1), mentionChannelIds: [], practiceMode: true }, updatedAt: '2026-12-27T18:00:00.000Z', updatedBy: 'Sample officer', current: null };
+const SETUP: BotValues = { memberRoleId: id(21), builderRoleId: id(22), mentorRoleId: null, officerRoleId: id(24), officerChannelId: id(25), officerChannelViewerIds: [], mentionChannelIds: [id(27)], practiceMode: false };
+/** The bot uses revision 4, which is SAVED. */
+const NOW: BotCurrent = { appliedRevision: 4, refused: null, settings: { ...SETUP, memberRoleId: id(1), mentionChannelIds: [], practiceMode: true }, setupSettings: SETUP, reportedAt: '2026-12-27T18:03:00.000Z' };
+const NEVER = { revision: 0, settings: {}, updatedAt: null, updatedBy: null, current: null };
 
 test('the form keeps apart “from setup”, “none” and a list, and finds what is wrong', ({}, info) => {
   test.skip(info.project.name !== 'desktop', 'no page: runs once');
@@ -42,6 +46,43 @@ test('the form keeps apart “from setup”, “none” and a list, and finds wh
   expect(warnings({}, { officerRoleId: id(1), officerChannelId: id(2) })).toEqual([]);
 });
 
+test('what the bot does with a saved value, and when practice mode goes off', ({}, info) => {
+  test.skip(info.project.name !== 'desktop', 'no page: runs once');
+  const use = (over: object, now: BotCurrent | null = NOW) => {
+    const saved = { ...SAVED, ...over, current: now };
+    return (['memberRoleId', 'builderRoleId', 'officerChannelId', 'mentionChannelIds'] as const).map((k) => fateOf(k, saved));
+  };
+  const next = { revision: 5, settings: { ...SAVED.settings, builderRoleId: id(2), officerChannelId: id(5) } };
+  expect(use({}), 'in use').toEqual(['', '', '', '']);
+  expect(use(next, null), 'no report').toEqual(['', '', '', '']);
+  expect(use(next), 'not picked up').toEqual(['', 'waiting', 'waiting', '']);
+  expect(use(next, { ...NOW, refused: { revision: 5, setting: 'officerChannelId' } }), 'refused').toEqual(['', 'held', 'refused', '']);
+  expect(use(next, { ...NOW, refused: { revision: 5, setting: null } }), 'refused for something unknown').toEqual(['', 'held', 'held', '']);
+  expect(use(next, { ...NOW, refused: { revision: 3, setting: 'officerChannelId' } }), 'an older refusal').toEqual(['', 'waiting', 'waiting', '']);
+  const practice = { revision: 5, settings: { ...next.settings, practiceMode: false } };
+  const early = { ...NOW, settings: { ...NOW.settings, practiceMode: false } };
+  for (const appliedRevision of [4, 5]) {
+    for (const refused of [null, { revision: 5, setting: 'officerChannelId' } as const]) {
+      const saved = { ...SAVED, ...practice, current: { ...early, appliedRevision, refused } };
+      expect(fateOf('practiceMode', saved), 'practice mode is in use before the rest').toBe('');
+      expect(fateOf('officerChannelId', saved)).toBe(refused ? 'refused' : 'waiting');
+      expect(fateOf('builderRoleId', saved)).toBe(refused ? 'held' : 'waiting');
+    }
+  }
+  expect(use({ revision: 5, settings: {} }), 'back to setup').toEqual(['waiting', '', '', 'waiting']);
+  expect(use(NEVER, { ...NOW, appliedRevision: null, settings: SETUP }), 'never saved').toEqual(['', '', '', '']);
+
+  const setupOn = { ...NOW, setupSettings: { ...SETUP, practiceMode: true } };
+  expect(practiceGoesOff({ practiceMode: true }, {}, NOW)).toBe(true);
+  expect(practiceGoesOff({ practiceMode: true }, {}, setupOn)).toBe(false);
+  expect(practiceGoesOff({ practiceMode: true }, {}, null)).toBe(false);
+  expect(practiceGoesOff({ memberRoleId: id(1) }, {}, NOW)).toBe(false);
+  expect(practiceGoesOff({}, { practiceMode: false }, setupOn)).toBe(true);
+  expect(warnings({ practiceMode: true }, {}, setupOn)).toEqual([]);
+  expect(warnings({ practiceMode: true }, {}, NOW)[0]).toContain('turns practice mode off');
+  expect(changes({ memberRoleId: id(1) }, {}, NOW)).toEqual([`Member role: from ${id(1)} to the value from setup (${id(21)})`]);
+});
+
 async function open(page: Page, saved: object, put?: (body: { revision: number; settings: object }) => { status?: number; json: object }) {
   const sent: { revision: number; settings: object }[] = [];
   await mockAdvanced(page, 'owner', { overrides: { '/api/settings/discord-bot': saved } });
@@ -49,7 +90,7 @@ async function open(page: Page, saved: object, put?: (body: { revision: number; 
     if (route.request().method() !== 'PUT') return route.fallback();
     const body = route.request().postDataJSON();
     sent.push(body);
-    await route.fulfill(put ? put(body) : { json: { revision: body.revision + 1, settings: body.settings, updatedAt: SAVED.updatedAt, updatedBy: SAVED.updatedBy } });
+    await route.fulfill(put ? put(body) : { json: { ...saved, revision: body.revision + 1, settings: body.settings, updatedAt: SAVED.updatedAt, updatedBy: SAVED.updatedBy } });
   });
   await page.goto('/settings#bot-settings');
   const panel = settingsPanel(page, 'bot-settings');
@@ -65,6 +106,7 @@ test('nothing saved yet: every field is empty, and the page says what that means
   await expect(panel).toContainText('doesn’t show whether the bot refused a change');
   await expect(panel.getByLabel('Member role ID')).toHaveValue('');
   await expect(panel.getByLabel('Practice mode')).toHaveValue('setup');
+  await expect(panel.getByText('or once gave out, can’t be used here')).toHaveCount(2);
   await expect(panel.getByRole('button', { name: 'Go back to the values from setup' })).toHaveCount(0);
   expect(await overflow(page)).toEqual([]);
 });
@@ -130,12 +172,52 @@ test('someone else saved first: what was typed stays until the new settings are 
   await expect(panel.getByLabel('Builder role ID')).toHaveValue(id(6));
 });
 
+test('each setting shows what the bot uses, and a saved change until the bot has it', async ({ page }) => {
+  const { panel, save } = await open(page, { ...SAVED, current: NOW });
+  const at = (key: string) => panel.locator(`[data-in-use="${key}"]`);
+  await expect(at('memberRoleId')).toHaveText(`In use now: ${id(1)}.`);
+  await expect(at('builderRoleId')).toHaveText(`In use now: ${id(22)}. From setup: ${id(22)}.`);
+  await expect(at('mentorRoleId')).toHaveText('In use now: not set. From setup: not set.');
+  await expect(at('mentionChannelIds')).toHaveText('In use now: none.');
+  await expect(at('practiceMode')).toHaveText('In use now: on.');
+  await expect(panel).toContainText('is what the bot reported');
+  await expect(panel).not.toContainText('can’t show');
+  await expect(panel).not.toContainText('doesn’t show');
+  await expect(panel.getByLabel('Builder role ID')).toHaveAccessibleDescription(/In use now/);
+  await panel.getByLabel('Builder role ID').fill(id(2));
+  await save.click();
+  await expect(question(page)).toContainText(`Builder role: from the value from setup (${id(22)}) to ${id(2)}`);
+  await answer(page);
+  await expect(at('builderRoleId')).toHaveText(`In use now: ${id(22)}. Not picked up yet`);
+  await expect(at('memberRoleId')).toHaveText(`In use now: ${id(1)}.`);
+  expect(await overflow(page)).toEqual([]);
+});
+
+test('a refused change is marked at its setting', async ({ page }) => {
+  const saved = { ...SAVED, settings: { ...SAVED.settings, officerChannelId: id(5), builderRoleId: id(2) }, revision: 5 };
+  const { panel } = await open(page, { ...saved, current: { ...NOW, refused: { revision: 5, setting: 'officerChannelId' } } });
+  await expect(panel.getByText('refused the last change because of “Officer channel”')).toBeVisible();
+  await expect(panel.locator('[data-in-use="officerChannelId"] .badge')).toHaveText('Refused');
+  await expect(panel.locator('[data-in-use="builderRoleId"] .badge')).toHaveText('Not in use');
+  await expect(panel.locator('[data-in-use] .badge')).toHaveCount(2);
+});
+
+test('going back to setup says that practice mode goes off by it', async ({ page }) => {
+  const { panel, sent } = await open(page, { ...SAVED, current: NOW });
+  await panel.getByRole('button', { name: 'Go back to the values from setup' }).click();
+  const text = await answer(page);
+  expect(text).toContain('Practice mode: from on to the value from setup (off)');
+  expect(text).toContain('This turns practice mode off');
+  await expect.poll(() => sent).toEqual([{ revision: 4, settings: {} }]);
+  await expect(panel.locator('[data-in-use="practiceMode"]')).toHaveText('In use now: on. From setup: off. Not picked up yet');
+});
+
 const shots = shotsDir('bot-settings');
 for (const theme of ['light', 'dark'] as const) {
   test(`pictures of the page and its question (${theme})`, async ({ page }) => {
     test.skip(!shots, 'only with SHOTS=bot-settings');
     await page.addInitScript((t) => localStorage.setItem('cseed-theme', t), theme);
-    const { panel, save } = await open(page, SAVED);
+    const { panel, save } = await open(page, { ...SAVED, revision: 5, settings: { ...SAVED.settings, officerChannelId: id(5), builderRoleId: id(2) }, current: { ...NOW, refused: { revision: 5, setting: 'officerChannelId' } } });
     const shot = (name: string) => page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
     await shot('page');
     await panel.getByLabel('Practice mode').selectOption('off');

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -24,6 +25,8 @@ type DiscordBotSettingsDTO struct {
 	BotSettingsDTO
 	UpdatedAt *string `json:"updatedAt"`
 	UpdatedBy *string `json:"updatedBy"`
+	// Current is the bot's last report; nil before the first.
+	Current *BotReportDTO `json:"current"`
 }
 
 // botSettings tells the Discord bot what an owner changed for it. It writes nothing, not even the
@@ -48,21 +51,33 @@ func (c *Ctx) botSettingsOwner(q *store.Queries) (*store.User, error) {
 	return c.ownerIn(q)
 }
 
-func (c *Ctx) writeBotSettings(s store.SavedBotSettings) error {
-	writeJSON(c.W, 200, DiscordBotSettingsDTO{BotSettingsDTO{s.Revision, s.Settings}, isoPtr(s.UpdatedAt), s.UpdatedBy})
-	return nil
+func discordBotSettings(ctx context.Context, q *store.Queries) (DiscordBotSettingsDTO, error) {
+	s, err := q.BotSettings(ctx)
+	if err != nil {
+		return DiscordBotSettingsDTO{}, err
+	}
+	out := DiscordBotSettingsDTO{BotSettingsDTO: BotSettingsDTO{s.Revision, s.Settings}, UpdatedAt: isoPtr(s.UpdatedAt), UpdatedBy: s.UpdatedBy}
+	report, at, err := q.BotReport(ctx)
+	if report != nil {
+		out.Current = &BotReportDTO{*report, isoMs(at)}
+	}
+	return out, err
 }
 
 func (c *Ctx) discordBotSettingsGet() error {
-	q := c.S.db.Read()
-	if _, err := c.botSettingsOwner(q); err != nil {
+	var out DiscordBotSettingsDTO
+	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) error {
+		if _, err := c.botSettingsOwner(q); err != nil {
+			return err
+		}
+		var err error
+		out, err = discordBotSettings(c.Context(), q)
+		return err
+	}); err != nil {
 		return err
 	}
-	saved, err := q.BotSettings(c.Context())
-	if err != nil {
-		return err
-	}
-	return c.writeBotSettings(saved)
+	writeJSON(c.W, 200, out)
+	return nil
 }
 
 // discordBotSettingsPut replaces all the settings. The bot checks them in Discord; here only their form counts.
@@ -84,12 +99,13 @@ func (c *Ctx) discordBotSettingsPut() error {
 			return
 		}
 		sub.Issues = r.Issues
-		next = readBotSettings(sub)
+		next = readBotFields(sub)
+		differentRoles(sub, next)
 	}); err != nil {
 		return err
 	}
 	ctx := c.Context()
-	var saved store.SavedBotSettings
+	var out DiscordBotSettingsDTO
 	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		user, err := c.botSettingsOwner(q)
 		if err != nil {
@@ -102,26 +118,26 @@ func (c *Ctx) discordBotSettingsPut() error {
 		if before.Revision != seen {
 			return conflict("These settings were changed while you were editing them. Load the new ones and make your change again.")
 		}
-		saved = before
-		if reflect.DeepEqual(before.Settings, next) {
-			return nil
+		if !reflect.DeepEqual(before.Settings, next) {
+			if err := q.SaveBotSettings(ctx, before.Revision+1, next, user.ID, c.S.nowMs()); err != nil {
+				return err
+			}
+			if err := c.audit(ctx, q, "discord_bot_settings.updated", "discord_bot_settings", "1",
+				BotSettingsDTO{before.Revision, before.Settings}, BotSettingsDTO{before.Revision + 1, next}); err != nil {
+				return err
+			}
 		}
-		if err := q.SaveBotSettings(ctx, before.Revision+1, next, user.ID, c.S.nowMs()); err != nil {
-			return err
-		}
-		if saved, err = q.BotSettings(ctx); err != nil {
-			return err
-		}
-		return c.audit(ctx, q, "discord_bot_settings.updated", "discord_bot_settings", "1",
-			BotSettingsDTO{before.Revision, before.Settings}, BotSettingsDTO{saved.Revision, saved.Settings})
+		out, err = discordBotSettings(ctx, q)
+		return err
 	}); err != nil {
 		return err
 	}
-	return c.writeBotSettings(saved)
+	writeJSON(c.W, 200, out)
+	return nil
 }
 
-// readBotSettings reads the fields that are set. Missing and null both mean: the value from the bot's setup.
-func readBotSettings(r *validate.Reader) store.BotSettings {
+// readBotFields reads the fields that are set. Missing and null both mean: the value from the bot's setup.
+func readBotFields(r *validate.Reader) store.BotSettings {
 	id := func(key string) *string {
 		f := r.Str(key, validate.S{Null: true})
 		if !f.Set || f.Null {
@@ -160,6 +176,10 @@ func readBotSettings(r *validate.Reader) store.BotSettings {
 		on := r.BoolField("practiceMode").V
 		s.PracticeMode = &on
 	}
+	return s
+}
+
+func differentRoles(r *validate.Reader, s store.BotSettings) {
 	roles := map[string]bool{}
 	for _, role := range []struct {
 		key string
@@ -173,7 +193,6 @@ func readBotSettings(r *validate.Reader) store.BotSettings {
 		}
 		roles[*role.id] = true
 	}
-	return s
 }
 
 // isSnowflake: a Discord ID is 17 to 20 digits, above 0, and fits in 64 bits.
