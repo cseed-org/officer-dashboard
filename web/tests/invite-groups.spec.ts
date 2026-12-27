@@ -13,9 +13,9 @@ const day = 864e5;
 const waits = (id: string, name: string, email: string, state = 'adding') => ({ id, name, email, joinedAt: null, userId: null, access: { email, state } });
 const joined = (id: string, name: string) => ({ id, name, email: null, joinedAt: new Date(Date.now() - day).toISOString(), userId: 'user-priya' });
 type Person = ReturnType<typeof waits> | ReturnType<typeof joined>;
-const makeGroup = (people: Person[], over: Record<string, unknown> = {}) => ({
+const makeGroup = (people: Person[], over: { status?: string; endedAt?: string; neverJoined?: number } = {}) => ({
   id: 'g1', status: 'open', subteams: [team], createdBy: { id: 'user-leadership', name: 'Ava Chen', avatarUrl: null }, createdAt: new Date().toISOString(),
-  expiresAt: new Date(Date.now() + 7 * day).toISOString(), endedAt: null, people, neverJoined: 0, ...over,
+  expiresAt: new Date(Date.now() + 7 * day).toISOString(), endedAt: null as string | null, people, neverJoined: 0, ...over,
 });
 type Group = ReturnType<typeof makeGroup>;
 
