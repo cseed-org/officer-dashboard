@@ -58,5 +58,6 @@ officer first chooses whether it stays. Text that somebody already copied elsewh
 
 Dobby, the club's Discord bot, puts its notes in a draft for the officer who asked for them. The routes are in
 [Integrations](integrations.md#meeting-notes). While Dobby works, the notes say so, and Share and private wait or go on
-without it. What the officer writes meanwhile stays. Notes from a channel that not every officer can read say that, and
-offer **Mark private** first.
+without it. What the officer writes meanwhile stays. If some officers can't read the Discord channel, or Dobby couldn't check
+it, the notes say so and offer **Mark private** first. Every private thread counts as such a channel. Officers who
+haven't linked their Discord account aren't checked.

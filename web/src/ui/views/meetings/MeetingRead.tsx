@@ -33,7 +33,7 @@ export function MeetingStatus({ m }: { m: MeetingNote }) {
       <p class="meeting-status"><Badge tone="neutral" hue={STATUS[m.status].hue}>{STATUS[m.status].label}</Badge> <span class="muted">{STATUS[m.status].who}</span></p>
       {soon && <Notice tone="attention">{soon}.</Notice>}
       {dobby && <Notice tone={m.recording === 'failed' ? 'attention' : 'info'}>{dobby}</Notice>}
-      {m.status === 'draft' && m.restricted && <Notice tone="attention">This comes from a Discord channel that not every officer can read. Mark it private unless everyone may know.</Notice>}
+      {m.status === 'draft' && m.restricted && <Notice tone="attention">Some officers may not be able to read the Discord channel this comes from. Mark it private unless everyone may know.</Notice>}
     </>
   );
 }

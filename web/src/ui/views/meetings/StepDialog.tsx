@@ -55,7 +55,7 @@ export function StepDialog({ step, meeting, onDone, onClose, onEdit }: { step: S
             : step === 'private' ? 'Only the people marked as there, and you, will be able to read them.'
             : 'They are gone for everyone, and can’t be brought back.'}</p>
           {restricted && (
-            <Notice tone="attention">This comes from a Discord channel that not every officer can read.</Notice>
+            <Notice tone="attention">Some officers may not be able to read the Discord channel this comes from.</Notice>
           )}
           <Async state={read}>{() => <Parts step={step} parts={parts} />}</Async>
           {full.length > 0 && (

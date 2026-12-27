@@ -273,8 +273,11 @@ Dobby puts what it heard in a draft of the [meeting notes](meeting-notes.md) of 
 Notes that anyone else wrote are a 404. All four routes need `dobby:write`, and none lists, shares, hides or deletes
 notes, or gives back a summary or items.
 
-1. `POST /api/agent/dobby/meeting-notes` starts a draft with `recording` or `processing`. `restricted` is true when
-   not every officer can read the channel, and when Dobby isn't sure.
+1. `POST /api/agent/dobby/meeting-notes` starts a draft with `recording` or `processing`. `restricted` says
+   whether the notes come from a channel that not every officer can read. It is required: without it, or with anything
+   but `true` or `false`, the answer is a 400. Dobby sends `false` only when every officer role and every active officer
+   with a linked Discord account can read the channel. Officers without a link don't count. A private thread, and
+   anything Dobby can't check, is `true`.
 2. `PUT …/{id}/state` says how far it is. `failed` needs a `reason`, which the officer sees. After 28 hours without
    a word, the dashboard shows it as failed.
 3. `PUT …/{id}/result` gives the summary, items and gaps. The first result is always accepted while the notes are a

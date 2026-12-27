@@ -212,7 +212,7 @@ func (c *Ctx) meetingShare() error {
 			return nil, err
 		}
 		if m.Restricted && m.Status != store.MeetingShared && !step.ConfirmRestricted {
-			return nil, refusedMeeting("restricted", "This comes from a Discord channel that not every officer can read")
+			return nil, refusedMeeting("restricted", "Some officers may not be able to read the Discord channel this comes from")
 		}
 		var full []meetingRefDTO
 		for _, p := range parts {

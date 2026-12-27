@@ -649,7 +649,7 @@ func TestDobbyMeetingRequests(t *testing.T) {
 	d := newDobbyMeetings(t)
 	body := map[string]any{"title": "T", "startsAt": "2026-10-31T10:00:00-07:00", "recording": "recording", "restricted": false}
 	for name, b := range map[string]map[string]any{
-		"no restricted": {"title": "T", "startsAt": body["startsAt"], "recording": "recording"}, "null restricted": with(body, "restricted", nil), "done at once": with(body, "recording", "done"),
+		"no restricted": {"title": "T", "startsAt": body["startsAt"], "recording": "recording"}, "null restricted": with(body, "restricted", nil), "restricted as text": with(body, "restricted", "false"), "done at once": with(body, "recording", "done"),
 		"an unknown field": with(body, "status", "shared"), "a summary": with(body, "summary", "x"), "no title": with(body, "title", ""),
 	} {
 		expectStatus(t, name, d.send("POST", "", b), 400)
