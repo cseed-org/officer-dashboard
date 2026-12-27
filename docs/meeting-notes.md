@@ -47,7 +47,10 @@ The notes that were there before.
   officer looked, nothing is written and they look again.
 - An officer who is typing in the event's notes keeps their text and is told about the change
   ([live typing](live-typing.md)).
-- If an event's notes are full, nothing is shared, and the officer is told which event it is.
+- The event's Luma description is never touched, and Luma never gets the notes.
+- The event's entry in the club's Google calendar carries its notes, with what Share added.
+  [Organization calendar](org-calendar.md#an-events-notes-on-the-calendar) says who sees them there.
+- If an event's notes are full (20,000 characters), nothing is shared, and the officer is told which event it is.
 - Changing shared notes doesn't change what they added. If an item gets another event later, **Add to events** adds
   that part.
 

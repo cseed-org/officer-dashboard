@@ -761,3 +761,40 @@ func TestMeetingReadersChangeAtOnceInLiveTyping(t *testing.T) {
 		t.Errorf("Priya may not type: %d", got)
 	}
 }
+
+// Share writes into the notes of an event only: the public text stays, service tokens still don't get
+// the notes, and a form that was open before can't save over the new part unseen.
+func TestMeetingShareBesideTheEventForm(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	who := e.officer()
+	event := e.newEvent("Two texts")
+	save := func(body map[string]any) reply { return e.do("PATCH", "/api/events/"+event, body, who) }
+	old := strings.TrimSpace(strings.Repeat("Old text. ", 600)) // more than Luma takes
+	e.mustOK(save(map[string]any{"description": old, "lumaDescription": "Public"}))
+	id := e.draft("items", []any{meetingItem("decision", secretText, event)})
+	e.mustOK(e.step(id, "share", who))
+	shared := e.eventNotes(event)
+	if !strings.Contains(shared, secretText) || !strings.HasSuffix(shared, old) {
+		t.Fatalf("shared: %q", shared)
+	}
+
+	expectStatus(t, "a form from before", save(map[string]any{"description": old + " Mine.", "descriptionWas": old}), 409)
+	if e.eventNotes(event) != shared {
+		t.Error("the refused save changed the notes")
+	}
+	e.mustOK(save(map[string]any{"description": shared + " Mine.", "descriptionWas": shared}))
+	if s := e.mustOK(e.get("/api/meeting-notes/"+id+"/parts", who)).str("parts", 0, "state"); s != "added" {
+		t.Errorf("text outside the part made it %q", s)
+	}
+
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:read"}}, e.director())).str("plaintext")
+	list := "/api/orgcal/events?from=2026-11-01&to=2026-12-01"
+	if r := e.mustOK(e.get(list, bearer(token))); strings.Contains(string(r.Raw), secretText) || !strings.Contains(string(r.Raw), "event-"+event) {
+		t.Errorf("a service token reads %s", r.Raw)
+	}
+	e.mustOK(e.step(id, "private", who))
+	if notes, luma := e.texts(event); notes != old+" Mine." || luma != "Public" {
+		t.Errorf("left: notes %q, Luma description %v", notes, luma)
+	}
+}

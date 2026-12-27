@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
-	"unicode/utf16"
 
 	"officerdashboard/internal/live"
 	"officerdashboard/internal/meetingnotes"
@@ -17,9 +16,6 @@ import (
 // Sharing a meeting's notes writes each event's part into that event's notes; making them private or
 // deleting them takes the parts out. The officer first sees exactly that (meetingParts), and sends
 // back its hash: when anything of it is no longer true, nothing is written.
-
-// eventNotesMax is how long an event's notes may be, as readEvent counts it.
-const eventNotesMax = 5000
 
 type meetingPart struct {
 	Event meetingRefDTO `json:"event"`
@@ -97,7 +93,7 @@ func (c *Ctx) meetingParts(q *store.Queries, m *store.MeetingNote) (parts []meet
 		} else {
 			p.State = "new"
 			p.Text = meetingnotes.Part(m.Title, c.baseURL()+meetingnotes.Path(m.ID), time.UnixMilli(m.StartsAt).In(zone), c.S.now(), meetingItemsOf(m, id))
-			p.Full = notesLength(meetingnotes.Add(p.notes, p.Text, func(string) bool { return false })) > eventNotesMax
+			p.Full = utf16Len(meetingnotes.Add(p.notes, p.Text, func(string) bool { return false })) > eventNotesMax
 		}
 		parts = append(parts, p)
 	}
@@ -105,8 +101,6 @@ func (c *Ctx) meetingParts(q *store.Queries, m *store.MeetingNote) (parts []meet
 	sum := sha256.Sum256(raw)
 	return parts, hex.EncodeToString(sum[:]), err
 }
-
-func notesLength(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func (c *Ctx) meetingPartsGet() error {
 	if _, err := c.notesOfficer(); err != nil {

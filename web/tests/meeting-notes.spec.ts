@@ -89,6 +89,37 @@ test('an officer writes notes, sees what each event gets, shares them, and takes
   }
 });
 
+test('sharing while somebody writes in the event’s notes loses neither text', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Once.');
+  const a = await officer(browser, 'officer');
+  const b = await officer(browser, 'coordinator');
+  try {
+    const event = await makeEvent(b.page, { name: `Hackathon ${tag()}`, description: 'Bring a charger.' });
+    const m = await draft(a.page, { items: [{ kind: 'decision', certainty: 'decided', text: 'Moved to Friday 6 pm', eventIds: [event.id] }] });
+    await b.page.goto(`/events?edit=${event.id}`);
+    const form = openDialog(b.page);
+    const field = form.getByRole('textbox', { name: /^Notes/ });
+    await expect(field).toHaveAttribute('contenteditable', 'true');
+    await field.fill('Bring two chargers.');
+
+    const seen = await (await a.page.request.get(`/api/meeting-notes/${m.id}/parts`)).json();
+    const shared = await a.page.request.post(`/api/meeting-notes/${m.id}/share`, { data: { version: seen.version, preview: seen.preview } });
+    expect(shared.ok(), await shared.text()).toBe(true);
+    const landed = await eventNotes(a.page, event.id);
+
+    // The form keeps what was typed and asks before it saves over the new part.
+    await expect(form.getByText('saved a newer version while you were editing')).toBeVisible();
+    await expect(field).toContainText('Bring two chargers.');
+    await form.getByRole('button', { name: 'Save changes' }).click();
+    await form.getByRole('button', { name: 'Take theirs' }).click();
+    await expect(field).toContainText('Moved to Friday 6 pm');
+    expect(await eventNotes(a.page, event.id)).toBe(landed);
+  } finally {
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
 test('notes saved by someone else while a form is open are put together, and nothing typed is lost', async ({ page }) => {
   await devLogin(page, 'officer');
   const m = await draft(page, { items: [{ kind: 'update', certainty: 'decided', text: 'As it was' }] });
