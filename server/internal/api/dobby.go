@@ -39,6 +39,8 @@ type dobbyWrite struct {
 	id          string // of what it changes, or of what it is about to make
 	// check refuses the change for what the stored record is, beyond the handler's own rules.
 	check func(w *store.Queries) error
+	// files: it creates or submits a purchase request, which its token's creator then can't approve.
+	files bool
 }
 
 // errDobbyRepeated stops a change that a request with the same key made in the meantime.
@@ -151,7 +153,10 @@ func (c *Ctx) write(fn func(w *store.Queries) error) error {
 				return err
 			}
 		}
-		return fn(w)
+		if err := fn(w); err != nil || c.dobby == nil || !c.dobby.files {
+			return err
+		}
+		return w.RequestFiledByToken(c.Context(), c.dobby.id, c.Token.CreatedBy)
 	})
 }
 

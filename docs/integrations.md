@@ -237,7 +237,8 @@ No scope reaches the ledger, budgets, members, contacts, accounts, tokens or set
 or settle. The answers have no email addresses. The [endpoint table](api.md#endpoints) has every route.
 
 **Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
-tokens**, with **Expires: Never**, and saves it in Dobby's setup. Behind Cloudflare Access, Dobby also sends the
+tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
+purchases: requests filed through the token need [another approver](api.md#purchase-requests). Behind Cloudflare Access, Dobby also sends the
 two headers of the `officer-dashboard services` token
 ([step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)); `/api/agent` is on that application already.
 

@@ -542,6 +542,9 @@ await call('agentJobs', { who: officer, expect: 401 });
   const sent = await call('dobbyPurchaseSubmit', { who: dobby, params: { id: mine.id }, headers: forOfficer('submit') });
   must(sent.json.request.status === 'submitted' && sent.json.request.attachments === 1, 'Dobby submits the request with its receipt', sent.json);
   await call('dobbyPurchase', { who: dobby, params: { id: mine.id }, headers: forOfficer('') });
+  const filed = (await call('requestDetail', { who: leadership, params: { id: mine.id } })).json.request;
+  must(filed.otherApproverNeeded && !filed.allowedTransitions.includes('approved') && filed.allowedTransitions.includes('denied'), 'a request filed by a token needs another approver than its creator', filed);
+  await call('requestApprove', { who: leadership, params: { id: mine.id }, body: {}, expect: 403 });
   await call('dobbyPurchase', { who: dobby, params: { id: mine.id }, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner's bot, still not theirs
   await call('dobbyPurchases', { who: dobby, headers: forOfficer('') });
   const poster = (await call('dobbyDesignRequestCreate', { who: dobby, headers: forOfficer('poster'), body: { title: 'Contract check poster', type: 'poster', brief: 'Exercise every endpoint', eventId } })).json.request;

@@ -936,6 +936,11 @@ export const PurchaseRequestDetail = PurchaseRequestListItem.extend({
    */
   maxSettlementCents: z.number().int().nullable(),
   /**
+   * This viewer may approve purchases, but a service token they created filed the request, so another
+   * approver must approve, settle or close it.
+   */
+  otherApproverNeeded: z.boolean(),
+  /**
    * Set while the purchasing agent's settlement is held for review (it reported more
    * than the approved estimate plus tolerance). Someone with Approve purchases clears it
    * by moving the request with POST /transition; settling above that limit needs an owner.
@@ -1522,7 +1527,7 @@ export const FulfillmentJob = z.object({
   id: Id,
   status: z.enum(FULFILLMENT_JOB_STATUSES),
   attempts: z.number().int().nonnegative(),
-  request: PurchaseRequestDetail.omit({ allowedTransitions: true, canEdit: true, maxSettlementCents: true }),
+  request: PurchaseRequestDetail.omit({ allowedTransitions: true, canEdit: true, maxSettlementCents: true, otherApproverNeeded: true }),
   createdAt: IsoDateTime,
   claimedAt: IsoDateTime.nullable(),
 });

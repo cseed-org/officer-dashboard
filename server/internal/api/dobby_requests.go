@@ -173,7 +173,7 @@ func (c *Ctx) dobbyPurchaseCreate() error {
 	if err != nil {
 		return err
 	}
-	return c.dobbyMake(dobbyWrite{scope: "dobby:requests"}, fields, (*Ctx).requestCreate, c.writeDobbyPurchase)
+	return c.dobbyMake(dobbyWrite{scope: "dobby:requests", files: true}, fields, (*Ctx).requestCreate, c.writeDobbyPurchase)
 }
 
 func (c *Ctx) dobbyPurchaseSubmit() error {
@@ -181,7 +181,7 @@ func (c *Ctx) dobbyPurchaseSubmit() error {
 		return err
 	}
 	id := c.R.PathValue("id")
-	id, err := c.dobbyChange(dobbyWrite{scope: "dobby:requests", id: id, check: c.ownPurchaseCheck(id)}, nil, nil, func(as *Ctx) error { return as.lifecycle("submit") })
+	id, err := c.dobbyChange(dobbyWrite{scope: "dobby:requests", id: id, check: c.ownPurchaseCheck(id), files: true}, nil, nil, func(as *Ctx) error { return as.lifecycle("submit") })
 	if err != nil {
 		return err
 	}

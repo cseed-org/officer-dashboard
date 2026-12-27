@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/money"
@@ -205,6 +206,9 @@ func (c *Ctx) agentJobClaim() error {
 		if r.RequesterID == tok.CreatedBy {
 			return conflict("This token's creator requested the purchase; a token made by someone else must buy it")
 		}
+		if slices.Contains(r.TokenCreators, tok.CreatedBy) {
+			return conflict("This token's creator also created the token that filed this purchase; a token made by someone else must buy it")
+		}
 		now := c.S.nowMs()
 		before := jobSnapshot(j)
 		j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.Attempts, j.UpdatedAt = "claimed", &tok.ID, &now, j.Attempts+1, store.Ms(now)
@@ -284,6 +288,8 @@ func (c *Ctx) agentJobComplete() error {
 		// created. Claims refuse this; one made before that rule is held for someone else to settle.
 		case r.RequesterID == tok.CreatedBy:
 			heldMsg = "This token's creator requested the purchase; held for someone else who can approve purchases to settle"
+		case slices.Contains(r.TokenCreators, tok.CreatedBy):
+			heldMsg = "This token's creator also created the token that filed this purchase; held for someone else who can approve purchases to settle"
 		}
 		if heldMsg != "" {
 			// Terminal for the agent: the claim is cleared and the job is out of `queued`,

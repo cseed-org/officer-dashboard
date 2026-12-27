@@ -84,7 +84,8 @@ Resource rules still apply on top: nobody approves or settles their own purchase
 only the requester approves a design version in review, purchase drafts stay private to the requester and to
 **Approve purchases** (in search too), and receipts open for the uploader, the requester and **Approve
 purchases**. Holders of **Approve purchases** settle up to the approved estimate plus the agent tolerance;
-larger amounts need an owner. A service token cannot buy or settle its creator's own requests. See [API
+larger amounts need an owner. A service token cannot buy or settle its creator's own requests, and whoever
+created a token doesn't approve, settle or close the requests filed through it. See [API
 reference](api.md) for endpoint-specific behavior and [Route authorization](security/route-authorization.md)
 for every route. Source: `server/internal/auth/permissions.go`, `server/internal/api/permissions.go`,
 `server/internal/store/permissions.go`.

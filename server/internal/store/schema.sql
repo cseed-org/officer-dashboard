@@ -1541,6 +1541,12 @@ CREATE TABLE programs (
  description TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE purchase_request_token_creators (
+ request_id TEXT NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id),
+ PRIMARY KEY (request_id, user_id)
+) WITHOUT ROWID;
+
 CREATE TABLE `purchase_requests` (
 	`id` text PRIMARY KEY NOT NULL,
 	`number` text NOT NULL,

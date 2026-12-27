@@ -11,3 +11,12 @@ CREATE TABLE dobby_requests (
 ) WITHOUT ROWID;
 --> statement-breakpoint
 CREATE INDEX dobby_requests_created ON dobby_requests(created_at);
+--> statement-breakpoint
+-- Who created the service tokens that a purchase request was created or submitted through. They keep
+-- requester and approver separate as the requester does (purchases/decide.go). These rows stay as long
+-- as the request, whatever becomes of the token. Requests from before have none.
+CREATE TABLE purchase_request_token_creators (
+ request_id TEXT NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id),
+ PRIMARY KEY (request_id, user_id)
+) WITHOUT ROWID;
