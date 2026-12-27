@@ -142,6 +142,7 @@ type App struct {
 	ServiceAuth401  *bool
 	Policies        []Policy
 	PoliciesUnknown string
+	RoleBotToken    Seen // the Discord role bot's token, read only when the app has its path
 }
 
 type Policy struct {

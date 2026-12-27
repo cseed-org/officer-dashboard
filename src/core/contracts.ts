@@ -2498,6 +2498,10 @@ export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
  body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
+/** GET /api/bot/launchpad-roles: who gets which Discord role. Nothing else about a person belongs here. */
+export const LaunchpadRolesResponse = z.object({
+ roles: z.array(z.object({discordId: z.string().min(1), kind: z.enum(['builder', 'mentor'])})),
+});
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
 export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'events']);
@@ -2743,6 +2747,7 @@ export const ENDPOINTS = {
  buildspaceActivityCreate: {method: 'POST', path: '/api/buildspace-launchpad/activity', auth: 'officer', body: BuildspaceActivityBody, response: BuildspaceEntryResponse},
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
+ launchpadRoles: {method: 'GET', path: '/api/bot/launchpad-roles', auth: 'token:bot:launchpad-roles', response: LaunchpadRolesResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
  launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
  launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},

@@ -211,14 +211,16 @@ stored.
 
 - A token acts with its creator's permissions, read on every call. It answers 401 while the creator is inactive
   or lacks **Audit log and tokens**, and 403 while they lack what the scope needs: **Approve purchases** for
-  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace`, **Admin** for `dobby:write` and `dobby:requests`.
-  `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
+  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Admin** for `dobby:write`
+  and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
 - Revoking a token stops it at once. Deactivating its creator revokes all of theirs
   (`token.revoked_with_user`).
 - `agent:jobs` lists, claims and completes purchase jobs. Only the token that claimed a job may complete it. A
   failed job is queued again until its third attempt, then waits for an approver.
+- `bot:launchpad-roles` only reads who is a Launchpad builder or mentor
+  ([Discord roles](launchpad-cohorts.md#discord-roles)). Reads don't change a token's **last used** time.
 
-**Behind Cloudflare Access**, `/api/ingest/*` and `/api/agent/*` need an Access service token
+**Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
 as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
 the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
 

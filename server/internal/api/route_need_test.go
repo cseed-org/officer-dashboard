@@ -216,6 +216,7 @@ var otherwise = map[string]map[string]int{
 	"POST /api/members/{id}/merge/look-again": {"only admin": 403},
 	"GET /api/finance/reports/{report}":       {"an officer": 403},
 	"POST /api/ingest/buildspace-launchpad":   {"a limited creator's token for ingest:buildspace": 403},
+	"GET /api/bot/launchpad-roles":            {"a limited creator's token for bot:launchpad-roles": 403},
 	"GET /api/agent/jobs":                     {"a limited creator's token for agent:jobs": 403},
 	"POST /api/agent/jobs/{id}/claim":         {"a limited creator's token for agent:jobs": 403},
 	"POST /api/agent/jobs/{id}/complete":      {"a limited creator's token for agent:jobs": 403},
@@ -345,7 +346,7 @@ func hookSecret(s string) string { return "whsec_" + base64.StdEncoding.EncodeTo
 var fallbackPaths = map[string]bool{
 	"/api/missing": true, "/api/hooks/missing": true,
 	"/api/health/missing": false, "/api/hooks/luma/missing": false, "/api/hooks/google-calendar/missing": false,
-	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
+	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/bot/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
 }
 
 // firstFlush is a response whose reader leaves once the first part of it arrives.
@@ -568,6 +569,7 @@ func TestRouteAuthorizationMatrixNeedsMatchTheAnswers(t *testing.T) {
 		{"POST /auth/logout", officer},
 		{"GET /api/requests/{id}", public},
 		{"POST /api/ingest/buildspace-launchpad", serviceToken("ingest:buildspace")},
+		{"GET /api/bot/launchpad-roles", serviceToken("bot:launchpad-roles")},
 		{"GET /api/agent/jobs", serviceToken("agent:jobs")},
 		{"POST /api/admin/tokens", holds(auth.AuditLogAndTokens)},
 		{"/api/", officer},

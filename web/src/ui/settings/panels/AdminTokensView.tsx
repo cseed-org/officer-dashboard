@@ -19,6 +19,7 @@ import './admin-tokens.css';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',
+  'bot:launchpad-roles': 'see which Discord accounts are Launchpad builders and mentors (Discord bot)',
   'ingest:luma': 'push Luma events and guests (scraper)',
   'agent:jobs': 'claim and complete approved purchases (buying agent)',
   'calendar:read': 'read the organization calendar (agents)',
