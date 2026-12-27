@@ -124,7 +124,7 @@ export default function CommandPalette() {
 
   const items = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const pageHits = pages(accessTab(me)).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.toLowerCase().includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
+    const pageHits = pages(accessTab(me), !!me?.dobbyUrl).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.toLowerCase().includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
     const all = [...results, ...pageHits];
     return GROUP_ORDER.flatMap((k) => all.filter((i) => i.kind === k));
   }, [results, q, me]);

@@ -42,6 +42,13 @@ test('the menu opens Dobby, signed in without a click', async ({ page }) => {
   await expect(inside(page).locator('#who')).toHaveText(/^\d{17,20}, officer$/);
   await expect(link(page)).toHaveAttribute('aria-current', 'page');
 
+  // Search finds the page too.
+  await page.goto('/events');
+  await settle(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('dialog', { name: 'Search' }).locator('[data-href="/dobby"]').click();
+  await expect(page).toHaveURL(/\/dobby$/);
+
   // An owner is an admin there, and a new session is again no click away.
   dobby.forget();
   await devSignIn(page, { as: 'owner' }, '/dobby');

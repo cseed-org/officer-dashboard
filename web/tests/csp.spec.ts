@@ -64,6 +64,10 @@ test('there is no page for Dobby, and no link to one, until its address is set',
   await settle(page);
   await expect(page.locator('html')).toHaveAttribute('data-dobby', 'false');
   await expect(page.locator('#sidebar [data-nav="dobby"]')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('dialog', { name: 'Search' });
+  await expect(search.locator('[data-href="/events"]')).toHaveCount(1);
+  await expect(search.locator('[data-href="/dobby"]')).toHaveCount(0);
   const missing = await page.request.get('/dobby');
   expect(missing.status()).toBe(404);
   expect(missing.headers()['content-security-policy']).not.toContain('frame-src');

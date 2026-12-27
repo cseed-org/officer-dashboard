@@ -56,8 +56,8 @@ export async function fakeDobby(port: number, dashboard: string, publicKey: stri
     if (url.pathname !== '/') return page(res, 404, '<h1>Not found</h1>');
     const who = sessions.get(cookies.fake_dobby_session ?? '');
     if (!who) {
-      const secret = randomBytes(32).toString('base64url');
-      return go(res, `${dashboard}/api/dobby/sign-in?state=${sha256(secret)}`, [`fake_dobby_ask=${secret}`]);
+      const nonce = randomBytes(32).toString('base64url');
+      return go(res, `${dashboard}/api/dobby/sign-in?state=${sha256(nonce)}`, [`fake_dobby_ask=${nonce}`]);
     }
     return page(res, 200, `<h1>Dobby is running</h1><p id="who">${who.discordId}, ${who.admin ? 'admin' : 'officer'}</p>
       <p><a href="/#jobs">Jobs</a> <button>Sign out of Dobby</button></p><section>Voice</section><section id="jobs">Jobs</section><section>Reminders</section><p id="end">The end</p>`);
