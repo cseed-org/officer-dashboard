@@ -30,14 +30,14 @@ import (
 // Revision is the backup Worker's revision. Raise it, with SINK_REVISION in
 // server/deploy/backup-sink/src/index.ts, whenever the Worker's source, migrations or
 // wrangler.toml settings change; TestSourceMatchesThePinnedRevision says when.
-const Revision = 6
+const Revision = 7
 
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
-const SourceDigest = "sha256:f066481b6b31177e41c4e11a317f752725fd300a4e35a36c03b0e8ab1f873d2f"
+const SourceDigest = "sha256:5e132dc66766e7362058e834108e0a8b960bcc760b58aee7809940d999db28c1"
 
-// MinRevision is the oldest Worker supporting retention and Discord settings leases.
-// Older Workers still accept snapshots during the rollout.
-const MinRevision = 6
+// MinRevision is the oldest Worker that keeps older snapshots safe from its own upload credentials.
+// The backup service alerts below it. Older Workers still accept snapshots during the rollout.
+const MinRevision = 7
 
 // From server/deploy/backup-sink/wrangler.toml (TestWranglerSettingsMatch checks them).
 const (
