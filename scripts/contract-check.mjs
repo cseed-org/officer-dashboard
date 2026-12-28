@@ -737,6 +737,25 @@ const savedBackups = (await call('backupSettingsPut', {
 if (savedBackups.d1Schedule !== '6h' || savedBackups.driveSchedule !== 'weekly' || savedBackups.d1UtcHour !== 3) {
   fail('backup settings', 'expected saved schedules and preserved UTC hour', savedBackups);
 }
+// The Discord bot's settings: owners save them, and only a token for them reads them.
+const botRole = '100000000000000101';
+const botToken = await call('adminTokenCreate', { who: syncOwner, body: { name: 'Discord bot', scopes: ['bot:settings', 'bot:launchpad-roles'], expiresInDays: 30 } });
+const botWho = { bearer: botToken.json.plaintext };
+must(JSON.stringify((await call('botSettings', { who: botWho })).json) === '{"revision":0,"settings":{}}', 'nothing saved for the bot yet');
+await call('launchpadRoles', { who: botWho });
+await call('discordBotSettingsGet', { who: officer, expect: 403 });
+await call('discordBotSettingsPut', { who: officer, body: { revision: 0, settings: {} }, expect: 403 });
+must((await call('discordBotSettingsGet', { who: syncOwner })).json.updatedAt === null, 'nobody has saved the bot settings');
+const botSaved = { memberRoleId: botRole, officerChannelViewerIds: [], mentionChannelIds: ['100000000000000102'], practiceMode: false };
+must((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, settings: { ...botSaved, mentorRoleId: null } } })).json.revision === 1, 'the first save is revision 1');
+await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, settings: {} }, expect: 409 });
+await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: { memberRoleId: botRole, officerRoleId: botRole } }, expect: 400 });
+must(JSON.stringify((await call('botSettings', { who: botWho })).json) === JSON.stringify({ revision: 1, settings: botSaved }), 'the bot reads what was saved');
+must(JSON.stringify((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: {} } })).json.settings) === '{}', 'back to the bot setup');
+await call('botSettings', { expect: 401 });
+await call('botSettings', { who: syncOwner, expect: 401 });
+await call('adminTokenRevoke', { who: syncOwner, params: { id: botToken.json.token.id } });
+await call('botSettings', { who: botWho, expect: 401 });
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
 await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
 // Organization name, teams and organization setup. The seeded install is

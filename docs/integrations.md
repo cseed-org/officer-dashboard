@@ -219,8 +219,8 @@ stored.
 
 - A token acts with its creator's permissions, read on every call. It answers 401 while the creator is inactive
   or lacks **Audit log and tokens**, and 403 while they lack what the scope needs: **Approve purchases** for
-  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Admin** for `dobby:write`
-  and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
+  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Manage connections**
+  for `bot:settings`, **Admin** for `dobby:write` and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
 - Revoking a token stops it at once. Deactivating its creator revokes all of theirs
   (`token.revoked_with_user`).
 - `agent:jobs` lists, claims and completes purchase jobs. Only the token that claimed a job may complete it. A
@@ -228,9 +228,35 @@ stored.
 - `bot:launchpad-roles` only reads who is a Launchpad builder or mentor
   ([Discord roles](launchpad-cohorts.md#discord-roles)). Reads don't change a token's **last used** time.
 
+- `bot:settings` only reads [the Discord bot's settings](#discord-bot-settings). One token may hold it together with
+  `bot:launchpad-roles`; its creator then needs both permissions.
+
 **Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
 as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
 the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
+
+### Discord bot settings
+
+The bot in the club's Discord server gets all its values during its own setup and works without the dashboard.
+Afterwards an owner can change some of them in **Settings** → **Discord bot**: the member, builder, mentor and
+officer roles, the officer channel and who else may see it, the channels where the bot answers an @mention, and
+practice mode. The server and the bot's keys are never here.
+
+`GET /api/bot/settings` gives the bot what was changed. It needs a service token with `bot:settings`:
+
+```json
+{"revision": 7, "settings": {"memberRoleId": "123456789012345678", "mentionChannelIds": [], "practiceMode": true}}
+```
+
+- A missing field means the value from the bot's setup. An empty list means none.
+- `"settings": {}` means that all values come from the setup. `"settings": null` or no `settings` is unclear: the
+  dashboard never sends that, and the bot then changes nothing.
+- `revision` is 0 until the first save and goes up with every save, also when an owner goes back to the values from
+  setup (`"settings": {}`). A restored backup can lower it, so the bot should take any other number as a change.
+- The dashboard checks only the form: IDs of 17 to 20 digits, four different roles, and at most 20 different IDs in a
+  list. The bot checks the rest in Discord, and tells the officers in their channel if it refuses a change. The
+  dashboard doesn't know whether the bot uses a change.
+- Every save is in the audit log with the old and new values. If someone else saved first, a save is refused (409).
 
 ### Dobby
 
