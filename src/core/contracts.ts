@@ -2688,7 +2688,12 @@ export const MeetingNoteListItem = z.object({
 export type MeetingNoteListItem = z.infer<typeof MeetingNoteListItem>;
 export const MeetingNotesResponse = page(MeetingNoteListItem);
 /** `summary` is Markdown. `event` is what the meeting was started for. */
+export const FormerMeetingNotesResponse = z.object({
+  items: z.array(z.strictObject({ id: Id, date: IsoDate, recorder: z.string(), status: MeetingNoteStatus })),
+});
+export const FormerMeetingDeleteResponse = z.object({ missing: z.boolean(), events: z.array(MeetingRef) });
 export const MeetingNote = MeetingNoteListItem.extend({
+  readOnly: z.boolean(),
   event: MeetingRef.nullable(), attendees: z.array(UserSummary), summary: z.string(), gaps: z.array(z.string()), items: z.array(MeetingItem),
   version: z.number().int(), createdAt: IsoDateTime, updatedAt: IsoDateTime, updatedBy: UserSummary.nullable(),
 });
@@ -2956,6 +2961,8 @@ export const ENDPOINTS = {
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 
   meetingNotes: { method: 'GET', path: '/api/meeting-notes', auth: 'officer', query: PageQuery, response: MeetingNotesResponse },
+  formerMeetingNotes: { method: 'GET', path: '/api/meeting-notes/former', auth: 'owner', response: FormerMeetingNotesResponse },
+  formerMeetingDelete: { method: 'DELETE', path: '/api/meeting-notes/former/:id', auth: 'owner', response: FormerMeetingDeleteResponse },
   meetingNoteEvents: { method: 'GET', path: '/api/meeting-notes/events', auth: 'officer', response: EventMeetingsResponse },
   meetingNoteCreate: { method: 'POST', path: '/api/meeting-notes', auth: 'officer', body: MeetingNoteCreateRequest, response: MeetingNoteResponse },
   meetingNote: { method: 'GET', path: '/api/meeting-notes/:id', auth: 'officer', response: MeetingNoteResponse },

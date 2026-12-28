@@ -99,6 +99,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   cloudflareSync: { method: 'POST', path: '/api/cloudflare/sync' },
   cloudflareWidgets: { method: 'GET', path: '/api/cloudflare/widgets' },
   meetingNotes: { method: 'GET', path: '/api/meeting-notes' },
+  formerMeetingNotes: { method: 'GET', path: '/api/meeting-notes/former' },
+  formerMeetingDelete: { method: 'DELETE', path: '/api/meeting-notes/former/:id' },
   meetingNoteEvents: { method: 'GET', path: '/api/meeting-notes/events' },
   meetingNoteCreate: { method: 'POST', path: '/api/meeting-notes' },
   meetingNote: { method: 'GET', path: '/api/meeting-notes/:id' },

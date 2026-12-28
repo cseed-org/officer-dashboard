@@ -51,8 +51,7 @@ type meetingItemDTO struct {
 	Projects  []meetingRefDTO `json:"projects"`
 }
 
-// meetingListItem is a meeting in the list. Mine: the caller is its recorder, who alone shares it,
-// makes it private or deletes it.
+// meetingListItem is a meeting in the list. Mine: the caller is its recorder.
 type meetingListItem struct {
 	ID              string          `json:"id"`
 	Title           string          `json:"title"`
@@ -71,6 +70,7 @@ type meetingListItem struct {
 }
 
 type meetingDetail struct {
+	ReadOnly bool `json:"readOnly"`
 	meetingListItem
 	Event     *meetingRefDTO   `json:"event"`
 	Attendees []UserSummary    `json:"attendees"`
@@ -113,6 +113,10 @@ func (c *Ctx) meetingView(ctx context.Context, q *store.Queries, m *store.Meetin
 	}
 	out := &meetingDetail{meetingListItem: c.meetingListView(people, m), Attendees: []UserSummary{}, Summary: m.Summary, Gaps: append([]string{}, m.Gaps...),
 		Items: []meetingItemDTO{}, Version: m.Version, CreatedAt: isoMs(m.CreatedAt), UpdatedAt: isoMs(m.UpdatedAt)}
+	if m.Status == store.MeetingPrivate {
+		recorder := people.users[m.RecorderID]
+		out.ReadOnly = recorder == nil || !recorder.Active
+	}
 	if m.Event != nil {
 		ref := meetingRefDTO(*m.Event)
 		out.Event = &ref
@@ -469,6 +473,15 @@ func (c *Ctx) meetingNoteSave() error {
 		m, err := c.meetingIn(w, id)
 		if err != nil {
 			return err
+		}
+		if m.Status == store.MeetingPrivate {
+			recorder, err := w.UserByID(c.Context(), m.RecorderID)
+			if err != nil {
+				return err
+			}
+			if !recorder.Active {
+				return forbidden("These private notes are read-only")
+			}
 		}
 		if m.Version != in.version {
 			return refusedMeeting("changed", meetingChanged)

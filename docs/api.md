@@ -253,6 +253,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/meeting-notes/:id/private` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
 | POST | `/api/meeting-notes/:id/share` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
 | GET | `/api/meeting-notes/events` | officer |  | `EventMeetingsResponse` |  |
+| GET | `/api/meeting-notes/former` | owner |  | `FormerMeetingNotesResponse` |  |
+| DELETE | `/api/meeting-notes/former/:id` | owner |  | `FormerMeetingDeleteResponse` |  |
 | GET | `/api/members` | officer | query `MembersQuery` | `MembersResponse` |  |
 | GET | `/api/members/:id` | officer |  | `MemberDetailResponse` |  |
 | PATCH | `/api/members/:id` | `edit_officers` | `MemberUpdateRequest` | `MemberUpdateResponse` |  |
@@ -1221,7 +1223,12 @@ Every active officer may read and edit the shared directory.
 
 [Meeting notes](meeting-notes.md) has who reads what and what Share does. For the routes under `/api/meeting-notes`:
 
-- Only an officer's browser session may call them. Notes that the caller may not read are a 404, like an unknown ID.
+- Only an officer's browser session may call them. Reading inaccessible notes gives a 404, like an unknown ID.
+- Only owners can use `GET /former` and `DELETE /former/:id`. The list gives the ID, club date, writer's name and
+  status while the writer's account is off. Deletion rechecks both accounts and returns 404 for an active writer or
+  missing notes. It removes even edited event parts and returns `missing` if a part could not be found.
+  Only for shared notes does `events` name the affected events.
+- Private notes have `readOnly: true` while the writer is inactive. Attendees can still read them but saves return 403.
 - `PUT` sends the whole notes with the `version` they were read at. Another version is a 409 with
   `details.reason: "changed"`. `endsAt` may be at most 24 hours after `startsAt`. Notes hold 200 items and 40 gaps.
 - `GET …/parts` shows what Share adds to each event, or has added. `share`, `private` and `delete` take its `version`

@@ -372,3 +372,31 @@ func (q *Queries) LaterMeetings(ctx context.Context, eventID string, startsAt in
 func (q *Queries) SetMeetingProgress(ctx context.Context, id, state string, reason *string, now int64) error {
 	return q.Exec(ctx, `UPDATE meeting_notes SET recording = ?, recording_reason = ?, recording_at = ?, updated_at = ? WHERE id = ?`, state, reason, now, now, id)
 }
+
+// FormerMeeting holds only what an owner needs to identify and delete notes.
+type FormerMeeting struct {
+	ID, RecorderID, Name, Status string
+	StartsAt                     int64
+}
+
+const formerMeetings = `SELECT m.id, m.recorder_id, u.name, m.status, m.starts_at
+ FROM meeting_notes m JOIN users u ON u.id = m.recorder_id WHERE u.active = 0`
+
+func (q *Queries) FormerMeetings(ctx context.Context) ([]FormerMeeting, error) {
+	var out []FormerMeeting
+	err := iter(q.q.QueryContext(ctx, formerMeetings+` ORDER BY m.starts_at DESC, m.id DESC`)).each(func(rows *sql.Rows) error {
+		var m FormerMeeting
+		if err := rows.Scan(&m.ID, &m.RecorderID, &m.Name, &m.Status, &m.StartsAt); err != nil {
+			return err
+		}
+		out = append(out, m)
+		return nil
+	})
+	return out, err
+}
+
+func (q *Queries) FormerMeeting(ctx context.Context, id string) (*FormerMeeting, error) {
+	var m FormerMeeting
+	err := q.q.QueryRowContext(ctx, formerMeetings+` AND m.id = ?`, id).Scan(&m.ID, &m.RecorderID, &m.Name, &m.Status, &m.StartsAt)
+	return &m, notFound(err)
+}

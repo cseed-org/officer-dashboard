@@ -978,10 +978,20 @@ must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.ki
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 // A former officer: off every team with the account off, until "Make officer again" gives them a team.
+const formerDraft = (await call('meetingNoteCreate', { who: sessionFor('user-marcus'), body: {
+  title: 'Unlisted draft', startsAt: new Date().toISOString(), kind: 'written', attendeeIds: [], items: [],
+} })).json.meeting;
+const formerParams = { id: formerDraft.id };
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams, expect: 404 });
 const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true, isOwner: false };
 await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
 await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
+await call('formerMeetingNotes', { who: directorA, expect: 403 });
+await call('formerMeetingDelete', { who: directorA, params: formerParams, expect: 403 });
+const formerNotes = (await call('formerMeetingNotes', { who: syncOwner })).json.items;
+must(formerNotes.some((m) => m.id === formerDraft.id && m.status === 'draft'), 'owner can identify a former officer draft');
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams });
 must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
 must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
 const formerList = (await call('officersList', { who: directorA })).json.formerPeople;

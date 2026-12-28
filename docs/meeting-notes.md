@@ -16,14 +16,17 @@ number of events. Tasks are only listed: nobody is told about them.
 | Private | that officer, and the officers marked as there | the same, but only that officer changes who was there |
 
 - Admins and owners get no exception. Someone who may not read notes gets the same answer as for notes that don't exist.
-- Only the officer who wrote the notes can share them, make them private or delete them.
+- While the writer's account is active, only the writer can share notes, make them private or delete them.
+- While the writer's account is off, private notes are read-only and an owner can delete any of the writer's notes
+  (including drafts) from **Notes of former officers** using just the date, writer and status, with no extra reading rights.
 - A draft that isn't shared or made private is deleted 30 days after it was made. The tab warns from 7 days before.
 - Search and live typing follow the same rules. Agents, builders, mentors, public pages, Discord posts and the readable
   Drive export get none of it.
 - What Share added to an event is part of that event's notes, and whoever reads those reads it too, agents included. Only
   the Drive export leaves it out.
 - The audit log says who shared, hid, changed or deleted notes and who changed the readers of private ones, never the
-  title or text. Drafts aren't in it. An event's own entries hold its notes without what a meeting added.
+  title or text. For drafts it records only an owner's deletion, including who wrote the draft.
+  An event's own entries hold its notes without what a meeting added.
 - The encrypted database backups hold everything, drafts and private notes too.
 
 ## What Share does
@@ -52,8 +55,8 @@ The notes that were there before.
   that part. The form of shared notes says so.
 
 Making shared notes private, or deleting them, takes their parts out of the events again. If somebody edited a part, the
-officer first chooses whether it stays. A part is found by the link in its heading, and every copy with that link goes. If
-somebody took the link out, the part can't be found: the officer is told which event to check by hand. Text that somebody
+writer first chooses whether it stays. A part is found by the link in its heading, and every copy with that link goes. If
+somebody took the link out, the part can't be found: the writer is told which event to check by hand. Text that somebody
 already copied elsewhere can't be taken back.
 
 Any officer can change who was there while notes are shared. So before they turn private, the officer sees the names of

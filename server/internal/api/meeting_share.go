@@ -179,6 +179,11 @@ func (c *Ctx) meetingMove(change func(w *store.Queries, m *store.MeetingNote, pa
 	}); err != nil {
 		return "", err
 	}
+	c.meetingMoved(id, events)
+	return id, nil
+}
+
+func (c *Ctx) meetingMoved(id string, events []string) {
 	c.S.meetingReadersChanged(id)
 	if len(events) > 0 {
 		c.S.kickOrgCalendar()
@@ -186,7 +191,6 @@ func (c *Ctx) meetingMove(change func(w *store.Queries, m *store.MeetingNote, pa
 			c.S.eventNotesWritten(event, c.User)
 		}
 	}
-	return id, nil
 }
 
 // eventNotesWritten tells the tabs that show or edit an event's notes to read them again.
@@ -326,18 +330,26 @@ func (c *Ctx) meetingMakePrivate() error {
 }
 
 func (c *Ctx) meetingDelete() error {
-	if _, err := c.meetingMove(func(w *store.Queries, m *store.MeetingNote, parts []meetingPart, step meetingStep) ([]string, error) {
-		events, err := c.takePartsOut(w, m, parts, step)
-		if err != nil {
-			return nil, err
-		}
-		if err := w.DeleteMeetingNote(c.Context(), m.ID); err != nil || m.Status == store.MeetingDraft {
-			return events, err
-		}
-		return events, c.audit(c.Context(), w, "meeting_note.deleted", "meeting_note", m.ID, meetingSnapshot(m), nil)
-	}); err != nil {
+	if _, err := c.meetingMove(c.deleteMeeting); err != nil {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
+}
+
+func (c *Ctx) deleteMeeting(w *store.Queries, m *store.MeetingNote, parts []meetingPart, step meetingStep) ([]string, error) {
+	events, err := c.takePartsOut(w, m, parts, step)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.DeleteMeetingNote(c.Context(), m.ID); err != nil {
+		return nil, err
+	}
+	before := meetingSnapshot(m)
+	if m.RecorderID != c.User.ID {
+		before = map[string]any{"recorderId": m.RecorderID, "status": m.Status}
+	} else if m.Status == store.MeetingDraft {
+		return events, nil
+	}
+	return events, c.audit(c.Context(), w, "meeting_note.deleted", "meeting_note", m.ID, before, nil)
 }

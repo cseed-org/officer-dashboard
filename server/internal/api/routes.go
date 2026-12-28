@@ -173,6 +173,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 
 	// Meeting notes (meeting_notes.go). Not MCP tools, and no agent may call them.
 	h("GET /api/meeting-notes", (*Ctx).meetingNotesList, officer.browserOnly())
+	h("GET /api/meeting-notes/former", (*Ctx).formerMeetingNotes, owner.browserOnly())
+	h("DELETE /api/meeting-notes/former/{id}", (*Ctx).formerMeetingDelete, owner.browserOnly().andMore())
 	h("GET /api/meeting-notes/events", (*Ctx).meetingNoteEvents, officer.browserOnly())
 	h("POST /api/meeting-notes", (*Ctx).meetingNoteCreate, officer.browserOnly())
 	h("GET /api/meeting-notes/{id}", (*Ctx).meetingNoteGet, officer.browserOnly().andMore())
