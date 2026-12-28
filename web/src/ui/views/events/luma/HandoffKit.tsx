@@ -105,10 +105,9 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
         <CopyRow label="Time" value={e.startsAt ? whenLong(e.startsAt, e.endsAt) : `${fmtEventDate(e)} · set the date before publishing`} onCopied={setCopyStatus} />
         {e.location && <CopyRow label="Location" value={e.location} onCopied={setCopyStatus} />}
         {host && <CopyRow label="Host" value={host} onCopied={setCopyStatus} />}
-        {e.description && <CopyRow label="Description" value={e.description} onCopied={setCopyStatus} />}
         {e.capacity !== null && <CopyRow label="Capacity" value={String(e.capacity)} onCopied={setCopyStatus} />}
       </div>
-      {(!e.location || !e.description || e.capacity === null) && (
+      {(!e.location || e.capacity === null) && (
         <p class="field-hint">Fields left blank in the editor are not listed. Add them there if Luma needs them.</p>
       )}
       {cover ? (

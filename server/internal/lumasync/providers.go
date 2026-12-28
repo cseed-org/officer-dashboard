@@ -116,7 +116,7 @@ func (p plusProvider) input(ctx context.Context, e Event) plus.EventInput {
 		end = e.StartsAt.Add(2 * time.Hour)
 	}
 	endS := end.UTC().Format(time.RFC3339)
-	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, DescriptionMD: &e.DescriptionMD, MaxCapacity: e.Capacity}
+	in := plus.EventInput{Name: &e.Name, StartAt: &start, EndAt: &endS, Timezone: &e.TimeZone, DescriptionMD: e.DescriptionMD, MaxCapacity: e.Capacity}
 	if loc := strings.TrimSpace(e.Location); loc != "" {
 		in.Location = &plus.Address{Type: "manual", Address: loc}
 	}
@@ -165,14 +165,14 @@ func (p plusProvider) Update(ctx context.Context, l Link, e Event) error {
 	in := p.input(ctx, e)
 	// A description Luma has over the limit is kept here cut (and trimmed by the editor): Luma keeps
 	// its whole one. Older versions cut at 5,000 bytes.
-	if len(e.DescriptionMD) > 4900 {
+	if own := deref(e.DescriptionMD); len(own) > 4900 {
 		ev, err := p.c.GetEvent(ctx, l.LumaEventID)
 		if err != nil {
 			return err
 		}
 		whole := deref(ev.DescriptionMD)
 		for _, cut := range []string{clipChars(whole, 5000), luma.Clip(whole, 5000)} {
-			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(e.DescriptionMD) {
+			if cut != whole && strings.TrimSpace(cut) == strings.TrimSpace(own) {
 				in.DescriptionMD = nil
 			}
 		}

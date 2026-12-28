@@ -666,10 +666,10 @@ await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.even
   db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
   db.prepare("INSERT OR REPLACE INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract')").run(id);
   db.prepare("INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES (?, 'gst-contract', 'guest@example.org', 'approved', 0)").run(id);
-  db.exec("UPDATE luma_settings SET plan = 'plus'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'plus'");
   const listed = await call('eventLumaGuests', { who: officer, params: { id } });
   must(listed.json.guests[0]?.id === 'gst-contract' && listed.json.counts.approved === 1, 'Luma guests listed', listed.json);
-  db.exec("UPDATE luma_settings SET plan = 'none'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'none'");
   await call('lumaKeyDelete', { who: leadership });
 }
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
@@ -686,12 +686,14 @@ await call('contactsList', { who: officer });
 // V0.3: a draft with the handoff fields, a cover, the pasted Luma link, then delete.
 const evDraft = await call('eventCreate', {
   who: officer,
-  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Kit copy', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
+  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Internal notes', lumaDescription: 'Public text', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
 });
 const draftId = evDraft.json.event.id;
 must(evDraft.json.event.status === 'draft', 'new events start as drafts');
 const draftDetail = await call('eventDetail', { who: officer, params: { id: draftId } });
 must(draftDetail.json.event.notion.placeholder === true, 'the Notion stub stores a placeholder');
+must(draftDetail.json.event.description === 'Internal notes' && draftDetail.json.event.lumaDescription === 'Public text', 'the notes and the Luma description are apart');
+await call('eventUpdate', { who: officer, params: { id: draftId }, body: { description: 'Newer', descriptionWas: 'Older' }, expect: 409 });
 await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/discover' }, expect: 400 });
 const linked = await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/contract-draft', status: 'published' } });
 must(linked.json.event.lumaUrl === 'https://lu.ma/contract-draft', 'Luma link saved');

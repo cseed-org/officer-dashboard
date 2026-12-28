@@ -704,11 +704,12 @@ CREATE TABLE "events" (
  location TEXT, url TEXT, host_user_id TEXT REFERENCES users(id),
  created_at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000), updated_at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000),
  status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published','completed','cancelled')),
- description TEXT CHECK(description IS NULL OR length(description)<=5000),
+ description TEXT CHECK(description IS NULL OR length(description)<=20000),
  capacity INTEGER CHECK(capacity IS NULL OR (typeof(capacity)='integer' AND capacity BETWEEN 1 AND 100000)),
  host_subteam_id TEXT REFERENCES subteams(id), luma_url TEXT CHECK(luma_url IS NULL OR luma_url GLOB 'https://*'), notion_url TEXT,
  design_need TEXT NOT NULL DEFAULT 'unknown' CHECK(design_need IN ('unknown','needed','not_needed')), starts_at_ms INTEGER,
  tentative_from TEXT, tentative_to TEXT,
+ luma_description TEXT CHECK(luma_description IS NULL OR length(luma_description)<=5000),
  CHECK(starts_at IS NOT NULL OR (tentative_from IS NOT NULL AND tentative_to>=tentative_from))
 );
 
@@ -1168,7 +1169,7 @@ CREATE TABLE luma_links (
  push_pending INTEGER NOT NULL DEFAULT 0 CHECK(push_pending IN (0,1)),
  pushed_at INTEGER,
  sync_error TEXT
-);
+, edited_at INTEGER, notes_at INTEGER);
 
 CREATE UNIQUE INDEX luma_links_luma_event ON luma_links(luma_event_id) WHERE luma_event_id IS NOT NULL;
 
@@ -1187,7 +1188,7 @@ CREATE TABLE luma_settings (
  webhook_id TEXT,
  updated_at INTEGER,
  updated_by TEXT REFERENCES users(id)
-);
+, plan_in_use TEXT NOT NULL DEFAULT 'none' CHECK(plan_in_use IN ('none','free','plus')));
 
 CREATE TABLE luma_status (
  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
