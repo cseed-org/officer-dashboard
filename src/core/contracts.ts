@@ -2588,8 +2588,28 @@ export type BotSettings = z.infer<typeof BotSettings>;
  * can lower it, so the bot takes any other number as a change.
  */
 export const BotSettingsResponse = z.object({revision: z.number().int().min(0), settings: BotSettings});
-/** What Settings shows an owner. `updatedBy` is a name. */
-export const DiscordBotSettings = BotSettingsResponse.extend({updatedAt: z.string().nullable(), updatedBy: z.string().nullable()});
+/** All the settings as the bot has them: an ID that isn't set is null, an empty list means none. */
+export const BotValues = z.object({
+ memberRoleId: DiscordId.nullable(), builderRoleId: DiscordId.nullable(), mentorRoleId: DiscordId.nullable(), officerRoleId: DiscordId.nullable(),
+ officerChannelId: DiscordId.nullable(), officerChannelViewerIds: BotIdList, mentionChannelIds: BotIdList, practiceMode: z.boolean(),
+});
+export type BotValues = z.infer<typeof BotValues>;
+/**
+ * POST /api/bot/settings/current: what the bot uses now, and what its own setup says. It reports after a
+ * start and after each revision that it applied or refused; the last report wins. `appliedRevision` is null
+ * while it uses none from the dashboard. Fields the dashboard doesn't know are ignored and not stored.
+ */
+export const BotReportBody = z.object({
+ appliedRevision: z.number().int().min(0).nullable(), refused: z.object({revision: z.number().int().min(0), setting: z.string().nullish()}).nullable(),
+ settings: BotValues, setupSettings: BotValues,
+});
+/** The last report as an owner sees it. `setting` is null when the dashboard doesn't know its name. */
+export const BotCurrent = BotReportBody.extend({
+ refused: z.object({revision: z.number().int().min(0), setting: BotValues.keyof().nullable()}).nullable(), reportedAt: z.string(),
+});
+export type BotCurrent = z.infer<typeof BotCurrent>;
+/** What Settings shows an owner. `updatedBy` is a name; `current` is null until the bot reports. */
+export const DiscordBotSettings = BotSettingsResponse.extend({updatedAt: z.string().nullable(), updatedBy: z.string().nullable(), current: BotCurrent.nullable()});
 export type DiscordBotSettings = z.infer<typeof DiscordBotSettings>;
 /**
  * PUT /api/settings/discord-bot replaces all of them: null is the same as missing, and {} goes back to the
@@ -3029,6 +3049,7 @@ export const ENDPOINTS = {
  /** `token:bot`: any service token with only one bot's scopes. The token says which bot is calling. */
  botStatus: {method: 'POST', path: '/api/bot/status', auth: 'token:bot', body: BotStatusRequest, response: BotStatusResponse},
  botSettings: {method: 'GET', path: '/api/bot/settings', auth: 'token:bot:settings', response: BotSettingsResponse},
+ botSettingsCurrent: {method: 'POST', path: '/api/bot/settings/current', auth: 'token:bot:settings', body: BotReportBody, response: OkResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
  launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
  launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},

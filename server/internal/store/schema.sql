@@ -533,6 +533,12 @@ CREATE INDEX design_requests_stage_idx ON design_requests(stage, updated_at);
 
 CREATE INDEX design_stage_updated_idx ON design_requests(stage,updated_at DESC,id);
 
+CREATE TABLE discord_bot_report (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ report TEXT NOT NULL CHECK(json_valid(report)),
+ reported_at INTEGER NOT NULL
+);
+
 CREATE TABLE discord_bot_settings (
  id INTEGER PRIMARY KEY CHECK(id = 1),
  revision INTEGER NOT NULL CHECK(revision > 0),

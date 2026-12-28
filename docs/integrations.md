@@ -231,7 +231,7 @@ stored.
   minutes. Other reads don't.
 - A bot's token holds only that bot's scopes, because the token tells which bot is calling: creating one that mixes
   `dobby:*` with `bot:*`, or either with anything else, is refused. Older mixed tokens keep working where they did.
-- `bot:settings` only reads [the Discord bot's settings](#discord-bot-settings). One token may hold it together with
+- `bot:settings` reads [the Discord bot's settings](#discord-bot-settings) and reports which ones it uses. One token may hold it together with
   `bot:launchpad-roles`; its creator then needs both permissions.
 
 **Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
@@ -317,9 +317,26 @@ practice mode. The server and the bot's keys are never here.
 - `revision` is 0 until the first save and goes up with every save, also when an owner goes back to the values from
   setup (`"settings": {}`). A restored backup can lower it, so the bot should take any other number as a change.
 - The dashboard checks only the form: IDs of 17 to 20 digits, four different roles, and at most 20 different IDs in a
-  list. The bot checks the rest in Discord, and tells the officers in their channel if it refuses a change. The
-  dashboard doesn't know whether the bot uses a change.
+  list. The bot checks the rest in Discord, and its report says which setting it refused.
 - Every save is in the audit log with the old and new values. If someone else saved first, a save is refused (409).
+
+With `POST /api/bot/settings/current` and the same token the bot says what it uses, after a start and after each
+revision that it applied or refused. The page then shows the value in use and the value from setup at each setting,
+and whether a saved change is in use, not picked up yet or refused. Until the first report it shows neither.
+If a saved change is still not picked up after more than 20 minutes, the page says that the bot may be off.
+
+```json
+{"appliedRevision": 7, "refused": {"revision": 8, "setting": "officerChannelId"}, "settings": {"memberRoleId": "123456789012345678", "builderRoleId": null, "mentorRoleId": null, "officerRoleId": null, "officerChannelId": null, "officerChannelViewerIds": [], "mentionChannelIds": [], "practiceMode": true}, "setupSettings": {"…": "the same eight"}}
+```
+
+- `settings` is what the bot uses now, `setupSettings` what its setup says. Both have all eight settings, with the same
+  limits as above: an ID that isn't set is `null`, an empty list is `[]`.
+- `appliedRevision` is `null` while the bot uses nothing from the dashboard. `refused` is `null` or the refused
+  revision with the setting that was the reason.
+- The dashboard keeps only the last report and when it came. It never changes what was saved. Unknown fields are
+  ignored. The answer is `{"ok": true}`, or 429 after 10 reports in a minute.
+- After a restored backup the page shows an old report or none. Restart the bot: it then reports again.
+- The report has IDs only: roles, channels, and the people or roles that may also see the officer channel.
 
 ### Dobby
 

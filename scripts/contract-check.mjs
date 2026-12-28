@@ -787,6 +787,14 @@ await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, setti
 await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: { memberRoleId: botRole, officerRoleId: botRole } }, expect: 400 });
 must(JSON.stringify((await call('botSettings', { who: botWho })).json) === JSON.stringify({ revision: 1, settings: botSaved }), 'the bot reads what was saved');
 must(JSON.stringify((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: {} } })).json.settings) === '{}', 'back to the bot setup');
+const botHas = { memberRoleId: botRole, builderRoleId: null, mentorRoleId: null, officerRoleId: null, officerChannelId: null, officerChannelViewerIds: [], mentionChannelIds: [], practiceMode: true };
+const botReport = { appliedRevision: 1, refused: { revision: 2, setting: 'practiceMode' }, settings: { ...botHas, practiceMode: false }, setupSettings: botHas };
+await call('botSettingsCurrent', { who: botWho, body: botReport });
+const botNow = (await call('discordBotSettingsGet', { who: syncOwner })).json.current;
+must(botNow.appliedRevision === 1 && botNow.refused.setting === 'practiceMode' && botNow.settings.practiceMode === false && botNow.setupSettings.practiceMode === true, 'an owner sees what the bot uses', botNow);
+await call('botSettingsCurrent', { who: botWho, body: { ...botReport, settings: {} }, expect: 400 });
+await call('botSettingsCurrent', { body: botReport, expect: 401 });
+await call('botSettingsCurrent', { who: syncOwner, body: botReport, expect: 401 });
 await call('botSettings', { expect: 401 });
 await call('botSettings', { who: syncOwner, expect: 401 });
 await call('adminTokenRevoke', { who: syncOwner, params: { id: botToken.json.token.id } });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { MeetingNote } from '../src/lib/contracts';
 import { merge, type Draft, type DraftItem } from '../src/ui/views/meetings/draft';
-import { devLogin, makeEvent, moreMenu, officer, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { answer, devLogin, makeEvent, moreMenu, officer, openDialog, overflow, ownerLoginAvailable, question, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /** Meeting notes (docs/meeting-notes.md): who sees a draft, what Share adds to an event, and taking it back. */
@@ -60,22 +60,21 @@ for (const theme of THEMES)
     await shot(page, `former-${theme}`, info);
     const remove = list.getByRole('button', { name: 'Delete notes' }).first();
     await remove.click();
-    const question = page.getByRole('alertdialog', { name: 'Delete these notes?' });
-    await expect(question).toContainText('gone for everyone');
-    await expect(question).toContainText('added to events will be taken out');
-    await expect(question).toContainText('audit log with your name and the time');
-    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alertdialog', { name: 'Delete these notes?' })).toBeVisible();
+    const said = await answer(page, false);
+    for (const part of ['Former writer · Dec 20, 2026 · Private', 'gone for everyone', 'added to events will be taken out', 'audit log with your name and the time']) expect(said).toContain(part);
     expect(requests).toEqual([]);
     await remove.click();
-    const confirm = question.getByRole('button', { name: 'Delete notes' });
+    const confirm = question(page).getByRole('button', { name: 'Delete notes', exact: true });
     await expect(confirm).toBeInViewport();
     await confirm.click();
-    await expect(question).toContainText('Please try again.');
-    await confirm.click();
+    await expect(question(page)).toContainText('Please try again.');
+    await expect(list).toContainText('Former writer');
+    await answer(page);
     await expect(page.getByText(/Someone changed the notes of an event/)).toBeVisible();
     await expect(list).not.toContainText('Former writer');
     await remove.click();
-    await confirm.click();
+    expect(await answer(page)).toContain('Second writer · Dec 19, 2026 · Shared');
     await expect(page.getByRole('link', { name: 'Club social', exact: true })).toBeVisible();
     await expect(summary).toHaveCount(0);
     expect(requests).toEqual(['DELETE former-private', 'DELETE former-private', 'DELETE former-shared']);
@@ -187,6 +186,55 @@ test('sharing while somebody writes in the event’s notes loses neither text', 
     await b.ctx.close();
   }
 });
+
+for (const typed of [true, false])
+  test(`an event form that is open while notes turn private doesn’t put their part back (${typed ? 'with changes' : 'untouched'})`, async ({ browser }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Once.');
+    const a = await officer(browser, 'officer');
+    const b = await officer(browser, 'coordinator');
+    try {
+      const event = await makeEvent(b.page, { name: `Hackathon ${tag()}`, description: 'Bring a charger.' });
+      const m = await draft(a.page, { items: [{ kind: 'decision', certainty: 'decided', text: 'Moved to Friday 6 pm', eventIds: [event.id] }] });
+      const move = async (what: 'share' | 'private') => {
+        const seen = await (await a.page.request.get(`/api/meeting-notes/${m.id}/parts`)).json();
+        const r = await a.page.request.post(`/api/meeting-notes/${m.id}/${what}`, { data: { version: seen.version, preview: seen.preview } });
+        expect(r.ok(), await r.text()).toBe(true);
+      };
+      await move('share');
+      await b.page.goto(`/events?edit=${event.id}`);
+      const form = openDialog(b.page);
+      const field = form.getByRole('textbox', { name: /^Notes/ });
+      await expect(field).toHaveAttribute('contenteditable', 'true');
+      await expect(field).toContainText('Moved to Friday 6 pm');
+      if (typed) {
+        await field.click();
+        await b.page.keyboard.press('ControlOrMeta+End');
+        await b.page.keyboard.type(' And a cable.');
+        await expect(field).toContainText('Bring a charger. And a cable.');
+      }
+
+      await move('private');
+      expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
+      const save = form.getByRole('button', { name: 'Save changes' });
+      if (typed) {
+        await expect(form.getByText('saved a newer version while you were editing')).toBeVisible();
+        await save.click();
+        await expect(form.getByRole('button', { name: 'Keep yours' })).toBeVisible();
+        expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
+        await form.getByRole('button', { name: 'Take theirs' }).click();
+      }
+      await expect(field).not.toContainText('Moved to Friday 6 pm');
+      await expect(field).toContainText('Bring a charger.');
+      const name = `Renamed ${tag()}`;
+      await form.getByLabel('Event name').fill(name);
+      await save.click();
+      await expect.poll(async () => (await (await a.page.request.get(`/api/events/${event.id}`)).json()).event.name).toBe(name);
+      expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
 
 test('notes saved by someone else while a form is open are put together, and nothing typed is lost', async ({ page }) => {
   await devLogin(page, 'officer');

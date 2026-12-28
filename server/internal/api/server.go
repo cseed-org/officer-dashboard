@@ -168,6 +168,7 @@ type Server struct {
 	clientChanging          atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
+	botReportLimit          *rateLimiter
 	bg                      sync.WaitGroup // background calendar and Luma work
 	retireMu                sync.Mutex     // one personal-Google retire run at a time
 	orgMu                   sync.Mutex
@@ -255,6 +256,7 @@ func New(cfg Config) *Server {
 	s.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, dobbyChecksPerMinute, cfg.Now)
 	s.bots = newBotWatch(cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
+	s.botReportLimit = newRateLimiter(botReportsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}
 	secret := ""
 	if cfg.Google != nil {
