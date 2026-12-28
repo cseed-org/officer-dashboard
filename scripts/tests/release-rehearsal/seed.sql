@@ -101,3 +101,25 @@ INSERT INTO welcome_pictures VALUES('welcome',1,'Sample','image/jpeg',1,1,X'FFD8
 INSERT INTO club_link_icons(link,icon,updated_at) VALUES('website','globe',1);
 INSERT INTO backup_settings VALUES(1,'daily',3,'off');
 INSERT INTO discord_message_settings VALUES('sample',0);
+
+-- Group invites, meeting notes and the two bots. The group is over, the notes
+-- are shared and the alert is sent, so nothing here is due when the server starts.
+INSERT INTO invite_groups(id,created_by,token_hash,expires_at,created_at,ended_at,end_reason)
+ VALUES('group','user-leadership','unused',3,1,2,'turned_off');
+INSERT INTO invite_group_subteams VALUES('group','team-events');
+INSERT INTO invite_group_people(id,group_id,created_at,joined_at,user_id) VALUES('joined','group',1,2,'retired');
+INSERT INTO dobby_requests VALUES('user-leadership','request','unused','event-kickoff',4102444800000);
+INSERT INTO purchase_request_token_creators VALUES('req-0004','user-leadership');
+INSERT INTO discord_bot_settings VALUES(1,1,'{}',1,'user-leadership');
+INSERT INTO discord_bot_report VALUES(1,'{}',1);
+INSERT INTO bot_status(bot,token_id,version,started_at,checks_json,last_seen_at,alerted_at)
+ SELECT 'dobby',id,'1.0.0',1,'[]',1,2 FROM service_tokens ORDER BY id LIMIT 1;
+INSERT INTO member_discord VALUES('100000000000000001','member','sample');
+INSERT INTO meeting_notes(id,title,starts_at,ends_at,kind,recorder_id,event_id,summary,gaps,status,created_at,updated_at,updated_by)
+ VALUES('meeting','Weekly meeting',1,2,'in_person','user-leadership','event-kickoff','Sample','["Sound"]','shared',1,1,'user-leadership');
+INSERT INTO meeting_note_attendees VALUES('meeting','user-leadership');
+INSERT INTO meeting_note_items(id,meeting_id,position,kind,certainty,text,owner,due,done)
+ VALUES('item','meeting',0,'task','decided','Book a room','Sam','Friday',1);
+INSERT INTO meeting_note_item_events VALUES('item','event-kickoff');
+INSERT INTO meeting_note_item_projects SELECT 'item',id FROM buildspace_launchpad_projects ORDER BY id LIMIT 1;
+INSERT INTO meeting_note_parts VALUES('meeting','event-kickoff','unused',1);
