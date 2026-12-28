@@ -522,6 +522,14 @@ CREATE INDEX design_requests_stage_idx ON design_requests(stage, updated_at);
 
 CREATE INDEX design_stage_updated_idx ON design_requests(stage,updated_at DESC,id);
 
+CREATE TABLE discord_bot_settings (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ revision INTEGER NOT NULL CHECK(revision > 0),
+ settings TEXT NOT NULL CHECK(json_valid(settings)),
+ updated_at INTEGER NOT NULL,
+ updated_by TEXT REFERENCES users(id)
+);
+
 CREATE TABLE discord_message_settings (
     message_id TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
