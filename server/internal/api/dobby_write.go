@@ -1,6 +1,12 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -104,7 +110,11 @@ func (c *Ctx) writeDobbyMeeting(id string) error {
 	if e.DeletedAt != nil {
 		return store.ErrNotFound
 	}
-	writeJSON(c.W, 200, map[string]any{"meeting": dobbyMeetingView(e)})
+	people, err := loadPeople(c.Context(), c.S.db.Read())
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"meeting": dobbyMeetingView(e, people)})
 	return nil
 }
 
@@ -128,27 +138,65 @@ func (c *Ctx) dobbyMeetingCreate() error {
 	return c.dobbyMake(dobbyWrite{scope: "dobby:write"}, fields, (*Ctx).orgEventWrite, c.writeDobbyMeeting)
 }
 
-// dobbyMeetingPatch: who is invited stays as it is.
+// dobbyMeetingPatch adds and removes single guests, so that Dobby never has to send, or be told, the
+// others.
 func (c *Ctx) dobbyMeetingPatch() error {
 	if err := c.dobbyRead("dobby:write", true); err != nil {
 		return err
 	}
-	body, content, readAt, err := c.dobbyPatch("title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "sendInvites")
+	body, content, readAt, err := c.dobbyPatch("title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "sendInvites", "addInvitees", "removeInvitees")
 	if err != nil {
 		return err
 	}
-	var sent map[string]any
+	var sent map[string]json.RawMessage
 	if err := jsonUnmarshal(body, &sent); err != nil {
 		return err
 	}
+	guests, err := takeDobbyGuests(sent)
+	if err != nil {
+		return err
+	}
 	id := c.R.PathValue("id")
-	id, err = c.dobbyChange(dobbyWrite{scope: "dobby:write", id: id, check: c.dobbyMeetingCheck(id, readAt, func(e *store.OrgEvent) error {
+	var before, after []store.OrgInvitee // after is nil until the new list is made, from before
+	check := c.dobbyMeetingCheck(id, readAt, func(e *store.OrgEvent) error {
+		if guests != nil && (after == nil || !slices.Equal(e.Invitees, before)) {
+			return errDobbyStale
+		}
 		// orgEventWrite turns a token's invites off unless it says otherwise.
-		if _, says := sent["sendInvites"].(bool); e.SendInvites && !says {
+		if says := string(sent["sendInvites"]); e.SendInvites && says != "true" && says != "false" {
 			return badRequest("This meeting emails its guests: send sendInvites true to tell them, or false to stop emailing them")
 		}
 		return nil
-	})}, content, body, (*Ctx).orgEventWrite)
+	})
+	id, err = c.dobbyChange(dobbyWrite{scope: "dobby:write", id: id, check: check}, content, body, func(as *Ctx) error {
+		if guests == nil {
+			return as.orgEventWrite()
+		}
+		// A meeting that is gone or was changed is left to check, which knows a repeated request.
+		e, err := c.S.db.Read().OrgEvent(c.Context(), id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil && e.DeletedAt == nil && e.UpdatedAt == readAt {
+			people, err := loadPeople(c.Context(), c.S.db.Read())
+			if err != nil {
+				return err
+			}
+			before = e.Invitees
+			if after, err = guests.apply(before, people); err != nil {
+				return err
+			}
+			if sent["invitees"], err = json.Marshal(after); err != nil {
+				return err
+			}
+		}
+		body, err := json.Marshal(sent)
+		if err != nil {
+			return err
+		}
+		as.R.Body, as.R.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		return as.orgEventWrite()
+	})
 	if err != nil {
 		return err
 	}

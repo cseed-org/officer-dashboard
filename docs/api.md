@@ -51,7 +51,7 @@ contract and the routes.
 | Uploads | 30 per IP | receipts, design files, event covers, link icons, welcome pictures, `POST /api/events/import`, `POST /api/ingest/luma` |
 | Connection tests | 20 per person | saves and tests under `/api/settings` |
 | MCP | 120 per agent connection | `/mcp` ([details](mcp.md)) |
-| Dobby | 120 reads and 20 writes per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
+| Dobby | 120 reads, 20 writes and 30 checked addresses per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
 
 Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by default) the client is the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy. IPv6 clients share a budget per /48, and each
@@ -104,6 +104,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/admin/users` | `invite_officers` | `AdminUserCreateRequest` | `AdminUserResponse` |  |
 | PATCH | `/api/admin/users/:id` | `edit_officers` or `deactivate_accounts` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner |
 | GET | `/api/agent/dobby/calendar` | token:dobby:read | query `DobbyCalendarQuery` | `DobbyCalendarResponse` |  |
+| GET | `/api/agent/dobby/calendar-email` | token:dobby:write |  | `DobbyCalendarEmail` | the officer in `X-Dobby-Officer` |
+| PUT | `/api/agent/dobby/calendar-email` | token:dobby:write | `DobbyCalendarEmailRequest` | `DobbyCalendarEmail` | the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | GET | `/api/agent/dobby/changes` | token:dobby:read | query `DobbyChangesQuery` | `DobbyChangesResponse` |  |
 | GET | `/api/agent/dobby/design-requests` | token:dobby:requests |  | `DobbyDesignRequestsResponse` | for the officer in `X-Dobby-Officer` |
 | POST | `/api/agent/dobby/design-requests` | token:dobby:requests | `DobbyDesignRequestCreateRequest` | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
@@ -115,6 +117,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PATCH | `/api/agent/dobby/meetings/:id` | token:dobby:write | `DobbyMeetingPatchRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | DELETE | `/api/agent/dobby/meetings/:id` | token:dobby:write | query `DobbyMeetingDeleteQuery` | `OkResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | GET | `/api/agent/dobby/officers` | token:dobby:read |  | `DobbyOfficersResponse` |  |
+| POST | `/api/agent/dobby/officers/check` | token:dobby:read | `DobbyOfficersCheckRequest` | `DobbyOfficersCheckResponse` | for the officer in `X-Dobby-Officer` |
 | GET | `/api/agent/dobby/programs` | token:dobby:read |  | `DobbyProgramsResponse` |  |
 | GET | `/api/agent/dobby/projects` | token:dobby:read |  | `DobbyProjectsResponse` |  |
 | PATCH | `/api/agent/dobby/projects/:id` | token:dobby:write | `DobbyProjectPatchRequest` | `DobbyProjectResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
