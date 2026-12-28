@@ -495,16 +495,32 @@ func (c *Ctx) membersExport() error {
 	if err != nil {
 		return err
 	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	discord, err := q.MemberDiscord(c.Context(), ids...)
+	if err != nil {
+		return err
+	}
 	if err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		return c.audit(c.Context(), q, "members.exported", "members", "", nil, map[string]any{"count": len(items), "filters": auditFilters(f)})
 	}); err != nil {
 		return err
 	}
-	rows := [][]string{{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer"}}
+	rows := [][]string{{"Person ID", "First name", "Last name", "Preferred name", "UW email", "CS email", "Personal email", "Major", "Graduation year", "Campus", "Join date", "Has been officer", "Discord username", "Discord ID"}}
 	for _, p := range items {
 		row := []string{p.ID, p.FirstName, p.LastName, deref(p.PreferredName), deref(p.UWEmail), deref(p.CSEmail), deref(p.PersonalEmail), deref(p.Major), deref(p.GradYear), deref(p.Campus), p.JoinDate, fmt.Sprint(p.HasBeenOfficer == 1)}
+		names, numbers := []string{}, []string{}
+		for _, a := range discord[p.ID] {
+			names, numbers = append(names, a.Username), append(numbers, a.ID)
+		}
+		row = append(row, strings.Join(names, ", "), strings.Join(numbers, ", "))
 		for i := range row {
 			row[i] = accounting.CSVCell(row[i]) // neutralizes spreadsheet formulas
+		}
+		if id := &row[len(row)-1]; *id != "" {
+			*id = "'" + *id // text: a spreadsheet rounds a number this long
 		}
 		rows = append(rows, row)
 	}

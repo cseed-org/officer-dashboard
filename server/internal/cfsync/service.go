@@ -100,10 +100,21 @@ func (s *Service) syncMembers(ctx context.Context, actor *string, now time.Time)
 		s.logger().Warn("a member merge isn't settled", "error", err)
 	}
 	people, submissions, err := s.Client.Pull(ctx)
+	var discord []cloudflare.DiscordAccount
 	if err == nil {
+		// Without a complete list the copy stays as it is, and the members are copied all the same.
+		var unread error
+		if discord, unread = s.Client.PullDiscord(ctx); unread != nil {
+			s.logger().Warn("the members' Discord accounts could not be read; the last copy stays", "error", unread)
+		}
 		err = s.DB.Write(ctx, func(q *store.Queries) error {
 			if e := q.ReplaceMembers(ctx, people, submissions, now.UnixMilli()); e != nil {
 				return e
+			}
+			if discord != nil {
+				if e := q.ReplaceMemberDiscord(ctx, discord); e != nil {
+					return e
+				}
 			}
 			// Guests who joined since the last sync take their event history with them.
 			if _, e := q.MergeAttendees(ctx, store.AuditEntry{ActorUserID: actor, CreatedAt: store.Ms(now.UnixMilli())}); e != nil {

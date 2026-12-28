@@ -1326,6 +1326,14 @@ CREATE INDEX meeting_notes_drafts ON meeting_notes(created_at) WHERE status = 'd
 
 CREATE INDEX meeting_notes_starts ON meeting_notes(starts_at DESC, id DESC);
 
+CREATE TABLE member_discord (
+ discord_id TEXT PRIMARY KEY NOT NULL,
+ person_id TEXT NOT NULL REFERENCES members_mirror(person_id) ON DELETE CASCADE,
+ username TEXT NOT NULL
+);
+
+CREATE INDEX member_discord_person ON member_discord(person_id);
+
 CREATE VIEW member_email AS
 WITH best AS (
  SELECT DISTINCT email, person_id FROM (

@@ -1,4 +1,20 @@
-# Two records of one member
+# Members
+
+## The Discord account
+
+A member's page shows their Discord username and ID under **About**, or *Not linked*. It is the account they verified
+with in the club's Discord server. The Discord bot sends it to the membership site, and the dashboard copies it with the
+members, once a day or with **Sync now**. So it can be a day behind. After the update that brings this, everyone
+shows as *Not linked* until the first sync.
+
+You can't change it in the dashboard. It stays when the person leaves the Discord server, until the member is removed.
+Undo brings it back. After a merge a member can have two.
+
+Every officer can see it and find the member by the username. The CSV export has it too, as do the agent tools
+`get_person` and `export_members_csv`. In the CSV the ID starts with an apostrophe, because spreadsheets round numbers
+that long. A removed member's page doesn't show it.
+
+## Two records of one member
 
 Somebody who registered twice has two member records. Merging makes one of them. You need **Edit officers**.
 When an officer account has an email of either record, you also need **Deactivate accounts**, and for an owner's
@@ -41,6 +57,10 @@ Until the 30 days are over, the member can't be removed unless you undo the merg
 
 Undo is also refused when a row that came with the merge was changed or deleted in the member database since, or when
 someone else has a form with the old form's ID.
+
+If both members had a Discord account, the one who stays has both after the merge. What the Discord bot sends every few
+hours keeps both. Undo is refused, and the page says so, once the account that came with the merge has a new username,
+was taken off, or was replaced because the person verified with yet another account.
 
 ## When it is refused
 

@@ -46,7 +46,7 @@ func newSiteD1(t *testing.T, early func(d1 *fakeD1)) *fakeD1 {
 	d1.tally = "Member_wall_sync"
 	d1.exec(`CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`)
 	files, err := filepath.Glob("testdata/membership-site/*.sql")
-	if err != nil || len(files) != 6 {
+	if err != nil || len(files) != 7 {
 		t.Fatalf("%d migrations, %v", len(files), err)
 	}
 	for _, file := range files {

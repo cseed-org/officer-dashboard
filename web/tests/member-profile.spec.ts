@@ -43,6 +43,7 @@ for (const theme of THEMES) {
     await expect(page.getByRole('list', { name: 'Emails' })).toBeHidden();
     await openFold(page.locator('.profile'), /^About/);
     await expect(page.getByRole('list', { name: 'Emails' })).toContainText('maya.s@home.exampleConfirmed by Priya Shah, Nov 20, 2026');
+    await expect(page.locator('.profile .person-facts')).toContainText('Discordmaya.codes (ID 100000000000000061)');
     await expect(page.getByRole('link', { name: 'Maya Seed, Treasurer' })).toHaveAttribute('href', '/officers?person=user-x');
     await expect(page.locator('[data-merge]')).toHaveCount(2);
     await expect(page.getByRole('button', { name: /^Undo/ })).toHaveCount(0);
