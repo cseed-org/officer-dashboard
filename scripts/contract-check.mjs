@@ -532,25 +532,42 @@ await call('agentJobs', { who: officer, expect: 401 });
   must((await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer('meeting'), body: meeting })).json.meeting.id === made.id, 'a repeated create answers with the first meeting');
   await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer(''), body: meeting, expect: 400 }); // no Idempotency-Key
   made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-2'), body: { expectedUpdatedAt: made.updatedAt, title: 'Contract check meeting 2' } })).json.meeting;
+  const another = '100000000000000005'; // each officer has 10 writes a minute
+  const guests = { addInvitees: [{ kind: 'user', id: 'user-marcus' }], expectedUpdatedAt: made.updatedAt };
+  must(made.guests.everyone && !made.guests.officers.length, 'the meeting invites everyone', made);
+  made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests', another), body: guests })).json.meeting;
+  must(made.guests.officers.length === 1 && made.guests.officers[0].id === 'user-marcus', 'Dobby adds one guest', made);
+  await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests-2', another), body: { removeInvitees: [{ kind: 'user', id: 'user-priya' }], expectedUpdatedAt: made.updatedAt }, expect: 400 }); // not invited by name
   await call('dobbyMeetingDelete', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-3'), query: { expectedUpdatedAt: made.updatedAt } });
 
-  // Meeting notes: a draft for the officer, filled by Dobby, until they edit it. Another officer than above: each may make 10 changes a minute.
+  const check = { emails: ['nobody@example.org'] };
+  must((await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: check })).json.active.join() === 'false', 'nobody is no officer');
+  await call('dobbyOfficersCheck', { who: reader, body: check, expect: 403 }); // for nobody
+  await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: { emails: [] }, expect: 400 });
+  await call('dobbyCalendarEmailGet', { who: reader, headers: forOfficer(''), expect: 403 });
+  const inviteAt = await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar', another), body: { calendarEmail: 'owner.calendar@example.org' } });
+  must(inviteAt.json.effectiveEmail === 'owner.calendar@example.org', 'invitations go to the new address', inviteAt.json);
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer(''), body: { calendarEmail: null }, expect: 400 }); // no Idempotency-Key
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar-2', another), body: { calendarEmail: null } });
+  must((await call('dobbyCalendarEmailGet', { who: dobby, headers: forOfficer('', another) })).json.calendarEmail === null, 'the account email is used again');
+  // Meeting notes: a draft for the officer, filled by Dobby, until they edit it. Another officer and token than above: they may make 10 and 20 changes a minute.
+  const notesBot = await secret('dobby:write');
   const notes = { title: 'Contract check notes', startsAt: '2026-11-20T18:00:00-08:00', recording: 'processing', restricted: false };
-  const begun = (await call('dobbyMeetingNoteCreate', { who: dobby, headers: forOfficer('notes', '100000000000000001'), body: notes })).json.meeting;
+  const begun = (await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes', '100000000000000001'), body: notes })).json.meeting;
   const noteParams = { id: begun.id };
-  await call('dobbyMeetingNoteCreate', { who: dobby, headers: forOfficer('notes-2', '100000000000000001'), body: { ...notes, restricted: undefined }, expect: 400 });
+  await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes-2', '100000000000000001'), body: { ...notes, restricted: undefined }, expect: 400 });
   await call('dobbyMeetingNoteCreate', { who: reader, headers: forOfficer('notes-3', '100000000000000001'), body: notes, expect: 403 });
-  await call('dobbyMeetingNote', { who: dobby, params: noteParams, headers: forOfficer('', '100000000000000001') });
-  await call('dobbyMeetingNote', { who: dobby, params: noteParams, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner, and still not theirs
-  await call('dobbyMeetingNoteState', { who: dobby, params: noteParams, headers: forOfficer('notes-4', '100000000000000001'), body: { recording: 'failed', reason: 'No sound' } });
-  await call('dobbyMeetingNoteState', { who: dobby, params: noteParams, headers: forOfficer('notes-5', '100000000000000001'), body: { recording: 'failed' }, expect: 400 });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000001') });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner, and still not theirs
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-4', '100000000000000001'), body: { recording: 'failed', reason: 'No sound' } });
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-5', '100000000000000001'), body: { recording: 'failed' }, expect: 400 });
   const result = { summary: 'Short', gaps: ['Paused'], items: [{ kind: 'decision', certainty: 'decided', text: 'It moves to Friday', eventIds: [eventId] }] };
-  await call('dobbyMeetingNoteResult', { who: dobby, params: noteParams, headers: forOfficer('notes-6', '100000000000000001'), body: result });
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-6', '100000000000000001'), body: result });
   const filled = (await call('meetingNote', { who: directorA, params: noteParams })).json.meeting;
   must(filled.items.length === 1 && filled.recording === 'done', 'the officer has what Dobby wrote', filled);
   const { title, startsAt, kind, version } = filled;
   await call('meetingNoteSave', { who: directorA, params: noteParams, body: { title, startsAt, kind, version, attendeeIds: [], summary: 'Edited', items: [] } });
-  await call('dobbyMeetingNoteResult', { who: dobby, params: noteParams, headers: forOfficer('notes-7', '100000000000000001'), body: result, expect: 409 });
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-7', '100000000000000001'), body: result, expect: 409 });
 
   const options = (await call('dobbyRequestOptions', { who: dobby, headers: forOfficer('') })).json;
   const { functionalClass: _, ...bought } = fields;

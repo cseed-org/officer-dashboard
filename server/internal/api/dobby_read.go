@@ -269,32 +269,33 @@ func (c *Ctx) dobbyProjects() error {
 	return nil
 }
 
-// dobbyMeeting is something on the club calendar. Who is invited and the description stay out: both
-// can hold email addresses.
+// dobbyMeeting is something on the club calendar. The description stays out, since it can hold email
+// addresses, and guests by email are only counted.
 type dobbyMeeting struct {
-	ID            string  `json:"id"`
-	CalendarKey   string  `json:"calendarKey"`
-	Title         string  `json:"title"`
-	StartsAt      *string `json:"startsAt"`
-	EndsAt        *string `json:"endsAt"`
-	AllDay        bool    `json:"allDay"`
-	TentativeFrom *string `json:"tentativeFrom"`
-	TentativeTo   *string `json:"tentativeTo"`
-	Location      string  `json:"location"`
-	Kind          string  `json:"kind"`
-	Done          bool    `json:"done"`
-	SourceKind    string  `json:"sourceKind"`
-	SourceID      *string `json:"sourceId"`
-	SendInvites   bool    `json:"sendInvites"`
+	ID            string      `json:"id"`
+	CalendarKey   string      `json:"calendarKey"`
+	Title         string      `json:"title"`
+	StartsAt      *string     `json:"startsAt"`
+	EndsAt        *string     `json:"endsAt"`
+	AllDay        bool        `json:"allDay"`
+	TentativeFrom *string     `json:"tentativeFrom"`
+	TentativeTo   *string     `json:"tentativeTo"`
+	Location      string      `json:"location"`
+	Kind          string      `json:"kind"`
+	Done          bool        `json:"done"`
+	SourceKind    string      `json:"sourceKind"`
+	SourceID      *string     `json:"sourceId"`
+	SendInvites   bool        `json:"sendInvites"`
+	Guests        dobbyGuests `json:"guests"`
 	// Editable: Dobby may change or delete it (dobbyMeetingRefused).
 	Editable  bool   `json:"editable"`
 	UpdatedAt string `json:"updatedAt"`
 }
 
-func dobbyMeetingView(e *store.OrgEvent) dobbyMeeting {
+func dobbyMeetingView(e *store.OrgEvent, people *peopleIndex) dobbyMeeting {
 	return dobbyMeeting{ID: e.ID, CalendarKey: e.CalendarKey, Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt, AllDay: e.AllDay,
 		TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, Location: e.Location, Kind: e.Kind, Done: e.Done,
-		SourceKind: e.SourceKind, SourceID: e.SourceID, SendInvites: e.SendInvites, Editable: dobbyMeetingRefused(e) == nil, UpdatedAt: isoMs(e.UpdatedAt)}
+		SourceKind: e.SourceKind, SourceID: e.SourceID, SendInvites: e.SendInvites, Guests: dobbyGuestsView(e.Invitees, people), Editable: dobbyMeetingRefused(e) == nil, UpdatedAt: isoMs(e.UpdatedAt)}
 }
 
 func (c *Ctx) dobbyCalendar() error {
@@ -313,9 +314,13 @@ func (c *Ctx) dobbyCalendar() error {
 	if err != nil {
 		return err
 	}
+	people, err := loadPeople(c.Context(), c.S.db.Read())
+	if err != nil {
+		return err
+	}
 	out := make([]dobbyMeeting, len(list))
 	for i := range list {
-		out[i] = dobbyMeetingView(&list[i])
+		out[i] = dobbyMeetingView(&list[i], people)
 	}
 	writeJSON(c.W, 200, map[string]any{"items": out})
 	return nil

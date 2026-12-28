@@ -40,7 +40,7 @@ func (e *testEnv) dobbyToken(scopes ...string) (id, secret string) {
 func newDobbyEnv(t *testing.T) *testEnv {
 	t.Helper()
 	e := newEnv(t)
-	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, e.cfg.Now)
+	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, -1, e.cfg.Now)
 	t.Cleanup(e.srv.WaitBackground)
 	return e
 }
@@ -79,8 +79,8 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 	t.Parallel()
 	e := newDobbyEnv(t)
 	routes := dobbyRoutes(e)
-	if len(routes) != 25 {
-		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 25", len(routes))
+	if len(routes) != 28 {
+		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 28", len(routes))
 	}
 	issue := func(scopes ...string) string { _, secret := e.dobbyToken(scopes...); return secret }
 	all := issue(dobbyScopes...)
@@ -140,14 +140,15 @@ func TestDobbyNamesAnActiveOfficer(t *testing.T) {
 	e.exec(`UPDATE users SET active = 0 WHERE id = 'user-riley'`)
 	e.exec(`INSERT INTO invites(id, name, discord_id, invited_by, method, token_hash, accepted_at, user_id) VALUES('dobby-invite', 'Ava', ?, 'user-leadership', 'link', 'dobby-hash', 1, 'user-ava')`, "188888888888888888")
 	for pattern, scope := range dobbyRoutes(e) {
+		forSomebody := scope != "dobby:read" || strings.HasSuffix(pattern, "/officers/check")
 		missing := e.dobbyCall(pattern, dobby(token, "", "key-nobody"))
-		if scope != "dobby:read" {
+		if forSomebody {
 			expectStatus(t, pattern+" for nobody", missing, 403)
 		} else if missing.Status == 403 {
 			t.Errorf("%s needs an officer: %s", pattern, missing.Raw)
 		}
 		// Signed in, but the token names nobody: the session is not used instead.
-		if scope != "dobby:read" {
+		if forSomebody {
 			both := dobby(token, "", "key-nobody")
 			both.cookie = e.login("user-priya")
 			expectStatus(t, pattern+" for nobody, signed in", e.dobbyCall(pattern, both), 403)
@@ -240,7 +241,7 @@ func TestDobbyReads(t *testing.T) {
 	}
 	editable := map[string]bool{}
 	for _, m := range read["calendar"].list("items") {
-		wantKeys(t, "calendar item", m, "id calendarKey title startsAt endsAt allDay tentativeFrom tentativeTo location kind done sourceKind sourceId sendInvites editable updatedAt")
+		wantKeys(t, "calendar item", m, "id calendarKey title startsAt endsAt allDay tentativeFrom tentativeTo location kind done sourceKind sourceId sendInvites guests editable updatedAt")
 		item := m.(map[string]any)
 		editable[item["title"].(string)] = item["editable"].(bool)
 	}
@@ -419,7 +420,7 @@ func TestDobbyMeetings(t *testing.T) {
 	}
 	meeting := map[string]any{"calendarKey": "internal", "title": "Planning", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-marcus"}}}
 	r := e.mustOK(send("POST", "/meetings", "meeting-key-1", meeting))
-	wantKeys(t, "meeting", r.at("meeting"), "id calendarKey title startsAt endsAt allDay tentativeFrom tentativeTo location kind done sourceKind sourceId sendInvites editable updatedAt")
+	wantKeys(t, "meeting", r.at("meeting"), "id calendarKey title startsAt endsAt allDay tentativeFrom tentativeTo location kind done sourceKind sourceId sendInvites guests editable updatedAt")
 	id := r.str("meeting", "id")
 	if r.at("meeting", "sendInvites") != false || r.at("meeting", "editable") != true {
 		t.Errorf("a new meeting: %s", r.Raw)
@@ -685,7 +686,7 @@ func TestDobbyKeysAreForgotten(t *testing.T) {
 func TestDobbyLimits(t *testing.T) {
 	t.Parallel()
 	e := newDobbyEnv(t)
-	e.srv.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, e.cfg.Now)
+	e.srv.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, dobbyChecksPerMinute, e.cfg.Now)
 	_, token := e.dobbyToken(dobbyScopes...)
 	_, other := e.dobbyToken(dobbyScopes...)
 	n := 0

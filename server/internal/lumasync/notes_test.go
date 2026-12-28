@@ -270,6 +270,38 @@ func TestAnySaveRetriesWhatLumaDoesNotHave(t *testing.T) {
 	}
 }
 
+// Notes on a past event Luma never got, such as a recap, make no Luma event; on one that still runs they do.
+func TestNotesOnAPastEventMakeNoLumaEvent(t *testing.T) {
+	const create = "POST /v1/events/create"
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	recap := store.EventPatch{Description: text("INTERNAL-NOTES: recap")}
+	e.event("ev-past", "published", "", e.now.Add(-24*time.Hour))
+	e.event("ev-refused", "published", "", e.now.Add(time.Hour))
+	mock.After = func(op string) int {
+		if op == create {
+			return 400
+		}
+		return 0
+	}
+	e.saved("ev-refused", nil)
+	e.s.Pass(e.ctx)
+	mock.After = nil
+	e.now = e.now.Add(4 * time.Hour) // it ended an hour ago
+	e.event("ev-runs", "published", "", e.now.Add(-time.Hour))
+	for _, c := range []struct {
+		id      string
+		creates int
+	}{{"ev-past", 1}, {"ev-refused", 1}, {"ev-runs", 2}} {
+		e.edit(c.id, recap)
+		e.s.Pass(e.ctx)
+		if n := mock.Called(create); n != c.creates {
+			t.Errorf("%s: %d creates, want %d", c.id, n, c.creates)
+		}
+	}
+	noNotes(t, mock)
+}
+
 // A plan chosen while an older version ran is gone from its column once this one has started, and
 // this one keeps its own.
 func TestStartTurnsLumaOffForOlderVersions(t *testing.T) {

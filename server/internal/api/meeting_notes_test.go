@@ -173,6 +173,13 @@ func (a meetingAccess) dobby(t *testing.T) {
 			expectStatus(t, status+": Dobby for another officer", r, 404)
 		}
 	}
+	// Nothing else that Dobby reads has it, the event and the calendar with their guests included.
+	for _, path := range []string{"/changes", "/events", "/events/" + hackathonEvent, "/calendar?from=2026-10-01&to=2026-12-31", "/calendar-email", "/projects", "/programs"} {
+		r := e.mustOK(e.get(dobbyBase+path, dobby(token, discordPriya, "")))
+		if strings.Contains(strings.ToLower(string(r.Raw)), "quokka") {
+			t.Errorf("%s: Dobby reads it from %s: %s", status, path, r.Raw)
+		}
+	}
 }
 
 func (a meetingAccess) records(t *testing.T) {
@@ -199,7 +206,7 @@ func (a meetingAccess) records(t *testing.T) {
 func TestMeetingNotesWhoReadsWhat(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, e.cfg.Now)
+	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, -1, e.cfg.Now)
 	t.Cleanup(e.srv.WaitBackground)
 	e.exec(`INSERT INTO users(id, discord_id, name) VALUES('user-all', '100000000000000077', 'Every Permission')`)
 	e.exec(`INSERT INTO subteams(id, name) VALUES('team-all', 'All')`)

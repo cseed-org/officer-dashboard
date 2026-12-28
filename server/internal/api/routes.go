@@ -300,6 +300,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	// Dobby, the Discord bot (dobby.go), for an officer it names.
 	h("GET /api/agent/dobby/changes", (*Ctx).dobbyChanges, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/officers", (*Ctx).dobbyOfficers, serviceToken("dobby:read"))
+	h("POST /api/agent/dobby/officers/check", (*Ctx).dobbyOfficersCheck, serviceToken("dobby:read").andMore())
 	h("GET /api/agent/dobby/events", (*Ctx).dobbyEvents, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/events/{id}", (*Ctx).dobbyEvent, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/programs", (*Ctx).dobbyPrograms, serviceToken("dobby:read"))
@@ -310,6 +311,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/agent/dobby/meetings", (*Ctx).dobbyMeetingCreate, serviceToken("dobby:write").andMore())
 	h("PATCH /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingPatch, serviceToken("dobby:write").andMore())
 	h("DELETE /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingDelete, serviceToken("dobby:write").andMore())
+	h("GET /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmail, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmailPut, serviceToken("dobby:write").andMore())
 	h("GET /api/agent/dobby/meeting-notes/{id}", (*Ctx).dobbyMeetingNoteGet, serviceToken("dobby:write").andMore())
 	h("POST /api/agent/dobby/meeting-notes", (*Ctx).dobbyMeetingNoteCreate, serviceToken("dobby:write").andMore())
 	h("PUT /api/agent/dobby/meeting-notes/{id}/state", (*Ctx).dobbyMeetingNoteState, serviceToken("dobby:write").andMore())

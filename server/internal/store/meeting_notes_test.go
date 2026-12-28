@@ -8,7 +8,7 @@ import (
 // An update keeps the club's events and projects. The version before, which knows none of the new
 // tables, still works on the database after going back: what it deletes takes its notes' links along.
 func TestMeetingNotesMigrationAndGoingBack(t *testing.T) {
-	db, must := upgradeFrom(t, "0074")
+	db, must := upgradeFrom(t, "0075")
 	must(`INSERT INTO users(id, discord_id, name) VALUES('u1', '100000000000000001', 'Sam')`)
 	must(`INSERT INTO events(id, name, starts_at, status, description) VALUES('e1', 'Mixer', '2026-11-20T18:00:00-08:00', 'draft', 'Bring cups')`)
 	if err := migrate(context.Background(), db); err != nil {

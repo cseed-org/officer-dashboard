@@ -95,8 +95,8 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 
 // Edited is Saved after a change of an event: it queues work only when the save changed something Luma
 // gets, or No Luma or the status. Saving the officers' notes sends nothing, so it can't put older
-// values back over a change made on Luma that hasn't arrived here. Any save tries again what Luma
-// refused or never got. was is the event before the save.
+// values back over a change made on Luma that hasn't arrived here. Any save queues again what Luma
+// refused, and an event it never got that isn't over. was is the event before the save.
 func (s *Service) Edited(ctx context.Context, w *store.Queries, was *store.Event, noLuma *bool) error {
 	e, err := w.EventByID(ctx, was.ID)
 	if err != nil {
@@ -114,11 +114,17 @@ func (s *Service) Edited(ctx context.Context, w *store.Queries, was *store.Event
 		return err
 	}
 	if plan == PlanPlus && !l.noLuma && wantsPush(e, l) {
-		if l.syncError != nil || l.lumaID == "" {
-			if err := s.Saved(ctx, w, was.ID, nil); err != nil {
+		_, end := eventTimes(e)
+		switch {
+		case l.lumaID == "" && !s.now().Before(end): // notes on a past event make no new Luma event
+		case l.lumaID == "" || l.syncError != nil:
+			// Not Saved: it says an edit has to follow the link, and Luma's details are to stay. One that
+			// waits is left as it is: queued anew during its try, it would be sent again after the link.
+			if _, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
+				ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL WHERE push_pending = 0`, was.ID); err != nil {
 				return err
 			}
-		} else {
+		default:
 			s.retryCover(e)
 		}
 	}

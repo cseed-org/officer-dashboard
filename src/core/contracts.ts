@@ -2778,7 +2778,7 @@ export const EventMeetingsResponse = z.object({ events: z.array(EventMeetings) }
 // ───────────────────────────── Dobby ─────────────────────────────
 // /api/agent/dobby/*, for the club's Discord bot (docs/integrations.md#dobby). The header
 // X-Dobby-Officer names the officer a request is for, by Discord ID; every write also takes an
-// Idempotency-Key. No answer has an email address.
+// Idempotency-Key. The only email addresses in an answer are the named officer's own (DobbyCalendarEmail).
 
 const DobbyRef = z.object({ id: Id, name: z.string() });
 /** What an event still needs. Purchases: `waiting` for a decision, `approved` but not bought or paid yet, `done`. */
@@ -2810,7 +2810,10 @@ export const DobbyProjectResponse = z.object({ project: DobbyProject });
 export const DobbyMeeting = z.object({
   id: Id, calendarKey: OrgCalendarKey, title: z.string(), startsAt: z.string().nullable(), endsAt: z.string().nullable(), allDay: z.boolean(),
   tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable(), location: z.string(), kind: OrgItemKind, done: z.boolean(),
-  sourceKind: z.enum(['manual', 'event', 'program']), sourceId: Id.nullable(), sendInvites: z.boolean(), editable: z.boolean(), updatedAt: IsoDateTime,
+  sourceKind: z.enum(['manual', 'event', 'program']), sourceId: Id.nullable(), sendInvites: z.boolean(),
+  /** Who is invited. `emails` is how many guests are invited by address, `everyone` that all active officers are. */
+  guests: z.object({ officers: z.array(DobbyRef), teams: z.array(DobbyRef), everyone: z.boolean(), emails: z.number().int().nonnegative() }),
+  editable: z.boolean(), updatedAt: IsoDateTime,
 });
 export type DobbyMeeting = z.infer<typeof DobbyMeeting>;
 /** `to` is exclusive, at most 366 days after `from`. */
@@ -2821,6 +2824,12 @@ export const DobbyMeetingResponse = z.object({ meeting: DobbyMeeting });
 export const DobbyOfficersResponse = z.object({ officers: z.array(z.object({
   id: Id, discordId: DiscordId.nullable(), name: z.string(), teams: z.array(DobbyRef), active: z.boolean(),
 })) });
+/** Do these addresses sign an active officer in? Only the sign-in address counts. `active` is in the same order. */
+export const DobbyOfficersCheckRequest = z.strictObject({ emails: z.array(z.string().trim().min(1).max(254)).min(1).max(10) });
+export const DobbyOfficersCheckResponse = z.object({ active: z.array(z.boolean()) });
+/** Where the named officer gets calendar invitations: their `calendarEmail`, or without one the account email. */
+export const DobbyCalendarEmail = CalendarSettings.pick({ accountEmail: true, calendarEmail: true, effectiveEmail: true });
+export const DobbyCalendarEmailRequest = z.strictObject({ calendarEmail: z.string().trim().email().max(254).nullable() });
 /** The `cursor` of the last answer; without one, the answer only says where to start. */
 export const DobbyChangesQuery = z.strictObject({ cursor: z.string().optional() });
 /**
@@ -2876,8 +2885,13 @@ export const DobbyMeetingCreateRequest = z.strictObject({
   ...DobbyMeetingFields.shape, calendarKey: z.enum(['internal', 'external']),
   invitees: z.array(z.union([z.object({ kind: z.enum(['subteam', 'user']), ref: Id }), z.object({ kind: z.literal('all'), ref: z.literal('') })])).max(200).optional(),
 });
-/** `sendInvites` is required while the meeting emails its guests. */
-export const DobbyMeetingPatchRequest = z.strictObject({ ...DobbyMeetingFields.partial().shape, expectedUpdatedAt });
+const DobbyGuests = z.array(z.strictObject({ kind: z.enum(['subteam', 'user']), id: Id })).min(1).max(200);
+/**
+ * `sendInvites` is required while the meeting emails its guests. `true` emails all of them, addresses outside the club
+ * included, also when one officer is added or removed, and invites them for the first time if the meeting was silent.
+ * `false` stops its emails, about later changes too. Guests by email, and `everyone`, stay as they are.
+ */
+export const DobbyMeetingPatchRequest = z.strictObject({ ...DobbyMeetingFields.partial().shape, addInvitees: DobbyGuests.optional(), removeInvitees: DobbyGuests.optional(), expectedUpdatedAt });
 export const DobbyMeetingDeleteQuery = z.strictObject({ expectedUpdatedAt });
 export const DobbyRequestOptionsResponse = z.object({ expenseAccounts: z.array(DobbyRef), funds: z.array(DobbyRef) });
 /** The named officer's own request. `comment` is what the approver wrote. */
@@ -3193,6 +3207,9 @@ export const ENDPOINTS = {
   dobbyMeetingCreate: { method: 'POST', path: '/api/agent/dobby/meetings', auth: 'token:dobby:write', body: DobbyMeetingCreateRequest, response: DobbyMeetingResponse },
   dobbyMeetingUpdate: { method: 'PATCH', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', body: DobbyMeetingPatchRequest, response: DobbyMeetingResponse },
   dobbyMeetingDelete: { method: 'DELETE', path: '/api/agent/dobby/meetings/:id', auth: 'token:dobby:write', query: DobbyMeetingDeleteQuery, response: OkResponse },
+  dobbyOfficersCheck: { method: 'POST', path: '/api/agent/dobby/officers/check', auth: 'token:dobby:read', body: DobbyOfficersCheckRequest, response: DobbyOfficersCheckResponse },
+  dobbyCalendarEmailGet: { method: 'GET', path: '/api/agent/dobby/calendar-email', auth: 'token:dobby:write', response: DobbyCalendarEmail },
+  dobbyCalendarEmailPut: { method: 'PUT', path: '/api/agent/dobby/calendar-email', auth: 'token:dobby:write', body: DobbyCalendarEmailRequest, response: DobbyCalendarEmail },
   dobbyMeetingNote: { method: 'GET', path: '/api/agent/dobby/meeting-notes/:id', auth: 'token:dobby:write', response: DobbyMeetingNoteResponse },
   dobbyMeetingNoteCreate: { method: 'POST', path: '/api/agent/dobby/meeting-notes', auth: 'token:dobby:write', body: DobbyMeetingNoteCreateRequest, response: DobbyMeetingNoteResponse },
   dobbyMeetingNoteState: { method: 'PUT', path: '/api/agent/dobby/meeting-notes/:id/state', auth: 'token:dobby:write', body: DobbyMeetingNoteStateRequest, response: DobbyMeetingNoteResponse },
