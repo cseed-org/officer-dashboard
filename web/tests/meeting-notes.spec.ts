@@ -47,6 +47,7 @@ for (const theme of THEMES)
     await page.route('**/api/meeting-notes/former/*', (route) => {
       const id = route.request().url().split('/').pop();
       requests.push(`${route.request().method()} ${id}`);
+      if (requests.length === 1) return route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Please try again.' } } });
       const events = id === 'former-shared' ? [{ id: 'event-test', name: 'Club social' }] : [];
       return route.fulfill({ json: { missing: true, events } });
     });
@@ -59,13 +60,17 @@ for (const theme of THEMES)
     await shot(page, `former-${theme}`, info);
     const remove = list.getByRole('button', { name: 'Delete notes' }).first();
     await remove.click();
-    await expect(step(page)).toContainText('gone for everyone');
-    await expect(step(page)).toContainText('added to events will be taken out');
-    await step(page).getByRole('button', { name: 'Cancel' }).click();
+    const question = page.getByRole('alertdialog', { name: 'Delete these notes?' });
+    await expect(question).toContainText('gone for everyone');
+    await expect(question).toContainText('added to events will be taken out');
+    await expect(question).toContainText('audit log with your name and the time');
+    await question.getByRole('button', { name: 'Cancel' }).click();
     expect(requests).toEqual([]);
     await remove.click();
-    const confirm = step(page).getByRole('button', { name: 'Delete notes' });
+    const confirm = question.getByRole('button', { name: 'Delete notes' });
     await expect(confirm).toBeInViewport();
+    await confirm.click();
+    await expect(question).toContainText('Please try again.');
     await confirm.click();
     await expect(page.getByText(/Someone changed the notes of an event/)).toBeVisible();
     await expect(list).not.toContainText('Former writer');
@@ -73,7 +78,7 @@ for (const theme of THEMES)
     await confirm.click();
     await expect(page.getByRole('link', { name: 'Club social', exact: true })).toBeVisible();
     await expect(summary).toHaveCount(0);
-    expect(requests).toEqual(['DELETE former-private', 'DELETE former-shared']);
+    expect(requests).toEqual(['DELETE former-private', 'DELETE former-private', 'DELETE former-shared']);
     expect(await overflow(page)).toEqual([]);
     items.length = 0;
     const empty = page.waitForResponse('**/api/meeting-notes/former');

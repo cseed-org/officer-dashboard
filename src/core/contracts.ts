@@ -2687,11 +2687,13 @@ export const MeetingNoteListItem = z.object({
 });
 export type MeetingNoteListItem = z.infer<typeof MeetingNoteListItem>;
 export const MeetingNotesResponse = page(MeetingNoteListItem);
-/** `summary` is Markdown. `event` is what the meeting was started for. */
+/** The owner identifies notes by club date, writer and status. The ID is for deletion. */
 export const FormerMeetingNotesResponse = z.object({
   items: z.array(z.strictObject({ id: Id, date: IsoDate, recorder: z.string(), status: MeetingNoteStatus })),
 });
+/** Only shared notes name the events where an added part could not be found. */
 export const FormerMeetingDeleteResponse = z.object({ missing: z.boolean(), events: z.array(MeetingRef) });
+/** `summary` is Markdown. `event` is what the meeting was started for. */
 export const MeetingNote = MeetingNoteListItem.extend({
   readOnly: z.boolean(),
   event: MeetingRef.nullable(), attendees: z.array(UserSummary), summary: z.string(), gaps: z.array(z.string()), items: z.array(MeetingItem),

@@ -105,7 +105,7 @@ function OpenMeeting({ id, said, onSay, onChanged }: { id: string; said: string;
       </DrawerBody>
       <DrawerFoot>
         <p class="drawer-foot-note" role="status">{said}</p>
-        {m.readOnly ? <span class="muted">Read-only while the writer's account is off.</span> : <button type="button" class="btn" onClick={edit}>Edit</button>}
+        {m.readOnly ? <span class="muted">Read-only while the writer’s account is off.</span> : <button type="button" class="btn" onClick={edit}>Edit</button>}
         {m.mine && m.status !== 'private' && <button type="button" class={privateFirst ? 'btn btn--primary' : 'btn'} onClick={() => ask('private')}>{m.status === 'draft' ? 'Mark private' : 'Make private'}</button>}
         {m.mine && <button type="button" class={m.status !== 'draft' || privateFirst ? 'btn' : 'btn btn--primary'} onClick={() => ask('share')}>{m.status === 'shared' ? 'Add to events' : 'Share'}</button>}
       </DrawerFoot>
