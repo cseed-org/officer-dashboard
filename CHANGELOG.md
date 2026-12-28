@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0](https://github.com/cseed-org/officer-dashboard/compare/v1.5.0...v1.6.0) (2026-12-28)
+
+
+### Features
+
+* **dobby:** show Dobby's page and sign officers in to it ([#512](https://github.com/cseed-org/officer-dashboard/issues/512)) ([d6e4f6a](https://github.com/cseed-org/officer-dashboard/commit/d6e4f6a57db1cc2de7c39a7ea009dd2afd78d2bf))
+* **members:** show each member's Discord account ([#525](https://github.com/cseed-org/officer-dashboard/issues/525)) ([1030d26](https://github.com/cseed-org/officer-dashboard/commit/1030d26a7b9eeb4c978e63544d10e6dd0c0f332f))
+
+
+### Bug Fixes
+
+* **calendar:** read an event together with its invitees ([#527](https://github.com/cseed-org/officer-dashboard/issues/527)) ([626272d](https://github.com/cseed-org/officer-dashboard/commit/626272d27ad61186c9de00b2a4ccf93aabdd9b94))
+
 ## [1.5.0](https://github.com/cseed-org/officer-dashboard/compare/v1.4.2...v1.5.0) (2026-12-28)
 
 
