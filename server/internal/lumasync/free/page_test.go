@@ -61,28 +61,31 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// On synctest's fake clock the gap is exact: a real one also measures how late each fetch started.
 func TestReaderSendsAPlainUserAgentAndSpacesFetches(t *testing.T) {
-	page := fixture(t, "open.html")
-	var agents []string
-	var times []time.Time
-	r := &Reader{MinGap: 50 * time.Millisecond, HTTP: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		agents = append(agents, req.Header.Get("User-Agent"))
-		times = append(times, time.Now())
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(page))), Header: http.Header{}}, nil
-	})}}
-	for range 2 {
-		if _, err := r.Read(context.Background(), "https://lu.ma/sample"); err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		page := fixture(t, "open.html")
+		var agents []string
+		var times []time.Time
+		r := &Reader{MinGap: 50 * time.Millisecond, HTTP: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			agents = append(agents, req.Header.Get("User-Agent"))
+			times = append(times, time.Now())
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(page))), Header: http.Header{}}, nil
+		})}}
+		for range 2 {
+			if _, err := r.Read(t.Context(), "https://lu.ma/sample"); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	if agents[0] != UserAgent || times[1].Sub(times[0]) < 50*time.Millisecond {
-		t.Fatalf("agents %v gap %v", agents, times[1].Sub(times[0]))
-	}
-	for _, bad := range []string{"http://lu.ma/x", "https://example.com/x", "https://lu.ma:8443/x"} {
-		if _, err := r.Read(context.Background(), bad); err == nil {
-			t.Errorf("fetched %s", bad)
+		if gap := times[1].Sub(times[0]); agents[0] != UserAgent || gap != r.MinGap {
+			t.Fatalf("agents %v gap %v", agents, gap)
 		}
-	}
+		for _, bad := range []string{"http://lu.ma/x", "https://example.com/x", "https://lu.ma:8443/x"} {
+			if _, err := r.Read(t.Context(), bad); err == nil {
+				t.Errorf("fetched %s", bad)
+			}
+		}
+	})
 }
 
 func TestReaderWaitsForBody(t *testing.T) {
