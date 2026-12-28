@@ -22,7 +22,7 @@ func TestAgentRequestsNeedHTTPS(t *testing.T) {
 	http1 := map[string]string{"X-Forwarded-Proto": "http", "X-Forwarded-For": "203.0.113.9"}
 	routes := []struct{ method, path string }{
 		{"POST", "/mcp"}, {"POST", "/mcp/"}, {"GET", "/mcp"}, {"POST", "/oauth/token"}, {"POST", "/oauth/register"},
-		{"GET", "/api/agent/jobs"}, {"POST", "/api/ingest/luma"}, {"POST", "/api/ingest/buildspace-launchpad"},
+		{"GET", "/api/agent/jobs"}, {"POST", "/api/ingest/luma"}, {"POST", "/api/ingest/buildspace-launchpad"}, {"POST", "/api/bot/settings/current"},
 	}
 	refused := func(r reply) bool {
 		return r.Status == http.StatusBadRequest && strings.Contains(string(r.Raw), "https only")
