@@ -14,6 +14,13 @@ func TestWithoutAddresses(t *testing.T) {
 		"The page is lu.ma or evil.com!":             "The page is or!",
 		"<https://evil.example>":                     "",
 		"evil.org":                                   "",
+		"See Lu.ma and Evil.io today":                "See and today",
+		"Try LU.MA:443/page or eViL.Io?x=y":          "Try or",
+		"Visit //evil.com/x, then call":              "Visit, then call",
+		"See evil.example/x today":                   "See today",
+		"Check //EXAMPLE.ORG and notes.md/plan":      "Check and",
+		"Move main.go and notes.md to next.js":       "Move main.go and notes.md to next.js",
+		"Edit MAIN.GO, Notes.MD and Next.JS":         "Edit MAIN.GO, Notes.MD and Next.JS",
 		// Not addresses: they stay as they are.
 		"At 6 p.m. in room 5.30, and/or 3.5 hours": "At 6 p.m. in room 5.30, and/or 3.5 hours",
 		"We book the room.We ask Sam":              "We book the room.We ask Sam",
