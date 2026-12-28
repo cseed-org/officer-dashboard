@@ -189,6 +189,17 @@ func Add(notes, part string, later func(id string) bool) string {
 	return join("", head, notes)
 }
 
+// Intact reports whether the part of a meeting reads as it was written, in every copy of it.
+func Intact(notes, id, sum string) bool {
+	ls := lines(notes)
+	for n, l := range ls {
+		if l.meeting() == id && Sum(strings.TrimSpace(notes[l.start:partEnd(notes, ls, n)])) != sum {
+			return false
+		}
+	}
+	return true
+}
+
 // Without is the notes without any meeting's part, for places that meeting notes don't go to.
 func Without(notes string) string {
 	for {
@@ -201,13 +212,29 @@ func Without(notes string) string {
 	}
 }
 
-// Remove takes the part of a meeting out, and the heading and divider that Add made once nothing is
-// left under them.
-func Remove(notes, id string) string {
-	start, end, ok := find(notes, id)
-	if !ok {
-		return notes
+// Hidden is an event's stored notes without any meeting's part, for records that outlive a meeting
+// that turns private or goes.
+func Hidden(notes *string) *string {
+	if notes == nil {
+		return nil
 	}
+	left := Without(*notes)
+	return &left
+}
+
+// Remove takes the part of a meeting out, with every copy of it, and the heading and divider that
+// Add made once nothing is left under them.
+func Remove(notes, id string) string {
+	for {
+		start, end, ok := find(notes, id)
+		if !ok {
+			return notes
+		}
+		notes = removeAt(notes, start, end)
+	}
+}
+
+func removeAt(notes string, start, end int) string {
 	out := join(notes[:start], "", notes[end:])
 	ls := lines(out)
 	for n, l := range ls {

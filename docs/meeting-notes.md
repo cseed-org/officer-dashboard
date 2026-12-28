@@ -23,7 +23,7 @@ number of events. Tasks are only listed: nobody is told about them.
 - What Share added to an event is part of that event's notes, and whoever reads those reads it too, agents included. Only
   the Drive export leaves it out.
 - The audit log says who shared, hid, changed or deleted notes and who changed the readers of private ones, never the
-  title or text. Drafts aren't in it. An event's own entries can hold its notes, with what a meeting added.
+  title or text. Drafts aren't in it. An event's own entries hold its notes without what a meeting added.
 - The encrypted database backups hold everything, drafts and private notes too.
 
 ## What Share does
@@ -52,10 +52,15 @@ The notes that were there before.
   [Organization calendar](org-calendar.md#an-events-notes-on-the-calendar) says who sees them there.
 - If an event's notes are full (20,000 characters), nothing is shared, and the officer is told which event it is.
 - Changing shared notes doesn't change what they added. If an item gets another event later, **Add to events** adds
-  that part.
+  that part. The form of shared notes says so.
 
 Making shared notes private, or deleting them, takes their parts out of the events again. If somebody edited a part, the
-officer first chooses whether it stays. Text that somebody already copied elsewhere can't be taken back.
+officer first chooses whether it stays. A part is found by the link in its heading, and every copy with that link goes. If
+somebody took the link out, the part can't be found: the officer is told which event to check by hand. Text that somebody
+already copied elsewhere can't be taken back.
+
+Any officer can change who was there while notes are shared. So before they turn private, the officer sees the names of
+everyone who will still read them.
 
 ## Notes from Dobby
 

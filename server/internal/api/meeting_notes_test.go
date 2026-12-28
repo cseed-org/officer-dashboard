@@ -230,8 +230,14 @@ func TestMeetingNotesWhoReadsWhat(t *testing.T) {
 	if !strings.Contains(e.eventNotes(hackathonEvent), secretText) {
 		t.Error("sharing added nothing to the event")
 	}
+	// Editing the event, notes and all, puts none of the part in the audit log, now or later.
+	e.mustOK(e.do("PATCH", "/api/events/"+hackathonEvent, map[string]any{"location": "Hall 2", "description": e.eventNotes(hackathonEvent) + "\n\n## Plan\n\nBy hand"}, e.officer()))
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action = 'event.updated' AND after_json LIKE '%By hand%'`); n != int64(1) {
+		t.Errorf("%v entries with the notes an officer wrote", n)
+	}
+	check(id, "shared", "user-priya", "user-ava", "user-marcus", "user-leadership", "user-all")
 	e.mustOK(e.step(id, "private", e.officer()))
-	if n := e.eventNotes(hackathonEvent); n != "" {
+	if n := e.eventNotes(hackathonEvent); n != "## Plan\n\nBy hand" {
 		t.Errorf("the event keeps %q", n)
 	}
 	check(id, "private", "user-priya", "user-ava")
@@ -611,7 +617,13 @@ func TestDobbyFillsADraft(t *testing.T) {
 	if m.str("meeting", "summary") != "Dobby's summary" || len(m.list("meeting", "items")) != 1 || len(m.list("meeting", "items", 0, "events")) != 1 {
 		t.Errorf("filled: %s", m.Raw)
 	}
-	// Until the officer writes in it, another result replaces the last.
+	// Until the officer writes in it, another result replaces the last. Web addresses don't get in.
+	d.mustOK(d.send("PUT", "/"+id+"/result", dobbyResultBody("x", "items", []any{
+		with(meetingItem("task", "Sign up at https://evil.example/a now", hackathonEvent), "owner", "Sam www.evil.example", "due", "evil.example/x"), meetingItem("update", "https://evil.example")})))
+	if m = d.mustOK(d.get("/api/meeting-notes/"+id, who)); strings.Contains(string(m.Raw), "evil") || m.str("meeting", "items", 0, "text") != "Sign up at now" || m.str("meeting", "items", 0, "owner") != "Sam" ||
+		m.at("meeting", "items", 0, "due") != nil || m.str("meeting", "items", 1, "text") != "(web address)" {
+		t.Errorf("addresses: %s", m.Raw)
+	}
 	d.mustOK(d.send("PUT", "/"+id+"/result", dobbyResultBody("Moved again")))
 	if m = d.mustOK(d.get("/api/meeting-notes/"+id, who)); len(m.list("meeting", "items")) != 1 || m.str("meeting", "items", 0, "text") != "Moved again" {
 		t.Errorf("replaced: %s", m.Raw)

@@ -129,6 +129,23 @@ func TestRemoveLeavesOfficersText(t *testing.T) {
 	}
 }
 
+// A part that somebody pasted a second time goes with the first, and counts as edited once either is.
+func TestCopiesOfAPart(t *testing.T) {
+	t.Parallel()
+	p := part("m1", "One")
+	notes := Add("Old text", p, never) + "\n\n" + p + "\n\n## Plan\n\nkeep"
+	if !Intact(notes, "m1", Sum(p)) {
+		t.Error("two whole copies count as edited")
+	}
+	at := strings.LastIndex(notes, "Friday")
+	if Intact(notes[:at]+"Monday"+notes[at+len("Friday"):], "m1", Sum(p)) {
+		t.Error("an edit of the second copy isn't seen")
+	}
+	if got := Remove(notes, "m1"); got != "Old text\n\n## Plan\n\nkeep" {
+		t.Errorf("left: %q", got)
+	}
+}
+
 func TestSumSeesEditsOnly(t *testing.T) {
 	t.Parallel()
 	p := part("m1", "Q&A (all) 1.5")

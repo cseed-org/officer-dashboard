@@ -278,9 +278,16 @@ func readMeetingItems(r *validate.Reader, max int, officer bool) []store.Meeting
 		}
 		i.Kind = sub.Str("kind", validate.S{Req: true, Enum: []string{"decision", "update", "task"}}).V
 		i.Certainty = sub.Str("certainty", validate.S{Req: true, Enum: []string{"decided", "proposed", "unclear"}}).V
-		i.Text = meetingnotes.OneLine(sub.Str("text", validate.S{Req: true, Trim: true, Min: 1, Max: meetingItemMax}).V)
+		plain := meetingnotes.OneLine
+		if !officer { // a link said in Discord would stand in an event's notes for everyone to click
+			plain = meetingnotes.WithoutAddresses
+		}
+		text := sub.Str("text", validate.S{Req: true, Trim: true, Min: 1, Max: meetingItemMax}).V
+		if i.Text = plain(text); i.Text == "" && meetingnotes.OneLine(text) != "" {
+			i.Text = "(web address)"
+		}
 		words := func(key string) *string {
-			if v := meetingnotes.OneLine(sub.Str(key, validate.S{Null: true, Max: meetingWordsMax}).V); v != "" {
+			if v := plain(sub.Str(key, validate.S{Null: true, Max: meetingWordsMax}).V); v != "" {
 				return &v
 			}
 			return nil
