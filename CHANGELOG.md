@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/cseed-org/officer-dashboard/compare/v1.6.0...v1.6.1) (2026-12-28)
+
+
+### Dependencies
+
+* update base images, cloudflared, Astro and the release App action ([#538](https://github.com/cseed-org/officer-dashboard/issues/538)) ([4dbbf4b](https://github.com/cseed-org/officer-dashboard/commit/4dbbf4bfd76f7d64697c2153f2387f5968585704))
+
 ## [1.6.0](https://github.com/cseed-org/officer-dashboard/compare/v1.5.0...v1.6.0) (2026-12-28)
 
 
