@@ -43,6 +43,7 @@ Three things tie the tools together:
 | Rehearse the latest published database upgrade and rollback | [Release rehearsal](../../scripts/release-rehearsal.mjs), [sample data](../../scripts/tests/release-rehearsal/seed.go), [row comparison and allowed changes](../../scripts/tests/release-rehearsal/compare.mjs), [workflow](../../.github/workflows/release-rehearsal.yml) | JavaScript and Go | `node --test scripts/release-rehearsal.test.mjs` | Verified release package, loopback only during the rehearsal |
 
 The [fixture rows](../../scripts/tests/release-rehearsal/seed.sql) cover stored data from the published release.
+An empty table the sample already fills fails the check, while a new empty table triggers a warning to add rows in `seed.sql` and its name to `sampledTables` in `compare.mjs`.
 The [program runner](../../scripts/tests/release-rehearsal/program.mjs) starts the old server only on its original or restored database.
 The rehearsal does not test v1.4.2 directly on the upgraded database.
 

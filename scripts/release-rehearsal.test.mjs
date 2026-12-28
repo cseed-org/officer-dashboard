@@ -46,12 +46,21 @@ test('reports a missing middle row by its original rowid', t => {
   assert.throws(() => compare(before, snapshot(db, ['old.sql'])), /guests row 2 \(rowid=102\) missing.*afterUpgrade/);
 });
 
-test('counts populated application tables and refuses a new empty table', t => {
+test('warns for new empty release tables but fails if a sampled table loses its rows', t => {
   const db = fixture(t);
-  db.exec('CREATE TABLE mutation_guards(id INTEGER PRIMARY KEY AUTOINCREMENT)');
-  assert.match(coverage(snapshot(db, ['old.sql'])), /2 of 3 .*Empty tables: mutation_guards/);
-  db.exec('DELETE FROM tokens');
-  assert.throws(() => coverage(snapshot(db, ['old.sql'])), /1 of 3 .*mutation_guards, tokens.*seed.sql/);
+  db.exec(`
+    ALTER TABLE tokens RENAME TO service_tokens;
+    CREATE TABLE mutation_guards(id INTEGER PRIMARY KEY AUTOINCREMENT);
+    CREATE TABLE future_table(id INTEGER PRIMARY KEY);
+  `);
+  const warnings = [];
+  const check = () => coverage(snapshot(db, ['old.sql']), message => warnings.push(message));
+  assert.match(check(), /2 of 4 .*Empty tables: future_table, mutation_guards/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /::warning::.*future_table.*seed\.sql.*sampledTables/);
+  assert.doesNotMatch(warnings[0], /mutation_guards/);
+  db.exec('DELETE FROM service_tokens');
+  assert.throws(check, /1 of 4 .*service_tokens.*seed\.sql/);
 });
 
 test('command and server failures keep the final migration error and bound log output', async () => {

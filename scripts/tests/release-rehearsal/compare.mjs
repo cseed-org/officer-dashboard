@@ -3,12 +3,45 @@ import { isDeepStrictEqual } from 'node:util';
 
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 
-export function coverage(tables) {
+// Tables the published sample and our fixtures populate. Extend this set
+// together with seed.sql once a release ships the new table.
+const sampledTables = new Set(`
+ access_sync_members access_sync_revocations access_sync_state accounts approvals attachments
+ attendees audit_log backup_settings budgets buildspace_launchpad_accounts
+ buildspace_launchpad_activity buildspace_launchpad_cohorts buildspace_launchpad_mentor_settings
+ buildspace_launchpad_mentors buildspace_launchpad_people buildspace_launchpad_projects
+ buildspace_launchpad_sessions buildspace_launchpad_week_rules calendar_deliveries
+ calendar_emails calendar_outbox calendar_widget_settings cloudflare_snapshots
+ cloudflare_sync_state club_link_icons club_settings contact_events contact_outreach contacts
+ contributions design_request_comments design_request_files design_requests
+ discord_message_settings donors drive_export_state drive_google_account duplicate_dismissals
+ erased_guests erased_hosts event_calendar_history event_covers event_guest_addresses
+ event_guests event_hold_candidates event_holds event_host_officers event_host_teams
+ event_luma_hosts events fiscal_periods former_officers fulfillment_jobs funds
+ google_calendar_tokens guests_apart import_batches invite_subteams invites journal_entries
+ journal_lines local_receipt_files luma_guests luma_links luma_milestones luma_settings
+ luma_status luma_webhook_events match_reviews member_emails member_flags member_merges
+ member_status members_generation members_mirror members_submissions_mirror merged_members
+ oauth_clients oauth_codes oauth_grants oauth_refresh_history officer_calendars
+ officer_link_changes officer_links officer_links_check officer_profiles officer_subteams
+ org_cal_acl_state org_cal_channels org_cal_copies org_cal_events org_cal_guest_changes
+ org_cal_inbox_state org_cal_invite_state org_cal_invitees org_cal_old_channels org_cal_outbox
+ org_cal_overrides org_cal_sync_state org_calendars org_google_account owner_access_emails
+ program_exceptions program_tracks programs purchase_requests reflections request_counters
+ schema_migrations service_tokens sessions subteams team_permissions token_sealing_key_check
+ user_prefs users welcome_pictures
+`.trim().split(/\s+/));
+
+export function coverage(tables, warn = console.warn) {
   const names = Object.keys(tables).filter(name => !name.startsWith('sqlite_'));
   const empty = names.filter(name => !tables[name].rows.length).sort();
   const summary = `${names.length - empty.length} of ${names.length} release tables had rows. Empty tables: ${empty.join(', ') || 'none'}.`;
   // 0002 uses mutation_guards only within a batch, never as persistent data.
-  if (empty.some(name => name !== 'mutation_guards')) {
+  const unknown = empty.filter(name => name !== 'mutation_guards' && !sampledTables.has(name));
+  if (unknown.length) {
+    warn(`::warning::Empty release tables without samples: ${unknown.join(', ')}. Add rows in scripts/tests/release-rehearsal/seed.sql and list the tables in sampledTables in compare.mjs.`);
+  }
+  if (empty.some(name => sampledTables.has(name))) {
     throw Error(summary + ' Unexpected gap in scripts/tests/release-rehearsal/seed.sql');
   }
   return summary;
