@@ -7,6 +7,7 @@ import AdminTokensView from './panels/AdminTokensView';
 import AdminUsersView from './panels/AdminUsersView';
 import { AgentsPanel } from './panels/AgentsPanel';
 import AuditLog from './panels/AuditLog';
+import { BotSettingsPanel } from './panels/BotSettingsPanel';
 import { CalendarInvitesPanel } from './panels/CalendarInvitesPanel';
 import { ClubLinksPanel } from './panels/ClubLinksPanel';
 import { DiscordPanel } from './panels/DiscordPanel';
@@ -43,6 +44,7 @@ export function SettingsPanelBody({ id, me, status, sync, attention, onReplayInt
     case 'club-links': return <ClubLinksPanel />;
     case 'welcome-pictures': return <WelcomePicturesPanel />;
     case 'discord': return <DiscordPanel />;
+    case 'bot-settings': return <BotSettingsPanel />;
     case 'luma': return <LumaSettingsPanel isOwner={me.isOwner} />;
     case 'officer-calendars': return <OfficerCalendarsPanel />;
     case 'accounts': return <AdminUsersView me={me} />;

@@ -170,24 +170,32 @@ Changing the link clears the old figures. Attendance comes from CSV import.
 
 **Luma Plus** needs an API key, saved by an owner and not included in backups; without one it runs as Luma Free.
 
-- Publishing an event creates it on Luma (name, time, place, description, cover), and later edits update it. A
-  draft, cancelled or undated event is never published.
+- Publishing an event creates it on Luma (name, time, place, Luma description, cover), and later changes of these, of
+  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing
+  that Luma already has. A draft, cancelled or undated event is never published.
+- **The Luma description** (`lumaDescription`, Markdown, 5,000 characters) is the public text. Its field shows beside the
+  event's notes only while Luma Plus is in force and the event isn't No Luma; otherwise the text is kept, unseen. An event
+  nobody ever wrote one for sends none, so a text on Luma stays; clearing one here clears it on Luma too. The update
+  that brought this field filled it only for events Luma Plus already managed.
+- **The notes** (`description`) are for officers: they never go to Luma, Luma never changes them, and the handoff kit
+  doesn't offer them.
 - Cancelling here does not cancel on Luma: the event stays up there, and its page here says to cancel it there
   too.
 - Clearing the capacity here removes the limit on Luma, unless this event never had that limit here since its
   link last changed. A place can't be removed through Luma's API, so it
   stays there. A name or description from Luma beyond 200 or 5,000 characters is saved cut, and a cut
   description isn't sent back.
-- **Changes of name, time or place and cancellations made on Luma arrive only through the registered webhook.** The
+- **Changes of name, time, place or Luma description and cancellations made on Luma arrive only through the registered webhook.** The
   scheduled check reads the status and the guests. An update applies unless an edit here is newer or still waits to be
   sent; a cancellation, unless an edit here is newer.
 - The event page lists the guests, with approve and decline. They are copied into the event's attendance. A
   check-in taken back on Luma is taken back here, unless a CSV gave it another time since.
-- Changing from Free to Plus adopts upcoming published events by their link, without changing them. A link
+- Changing from Free to Plus adopts upcoming published events by their link, without changing them. Their text on
+  Luma arrives here with the next change made there. A link
   Luma can't resolve shows an error until an officer fixes it. A new Luma event is made only for an event with
   no link.
-- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next save,
-  a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
+- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next save of
+  the event, a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
   one: check the Luma calendar.**
 - **Register webhook** makes Luma post changes to `/api/hooks/luma`, which must bypass Cloudflare Access
   ([Cloudflare setup](deploy/cloudflare.md)). Deliveries are signed, checked for repeats for 7 days, refused
@@ -211,8 +219,8 @@ stored.
 
 - A token acts with its creator's permissions, read on every call. It answers 401 while the creator is inactive
   or lacks **Audit log and tokens**, and 403 while they lack what the scope needs: **Approve purchases** for
-  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Admin** for `dobby:write`
-  and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
+  `agent:jobs`, **Manage Launchpad** for `ingest:buildspace` and `bot:launchpad-roles`, **Manage connections**
+  for `bot:settings`, **Admin** for `dobby:write` and `dobby:requests`. `ingest:luma`, `calendar:read`, `calendar:write` and `dobby:read` need nothing more.
 - Revoking a token stops it at once. Deactivating its creator revokes all of theirs
   (`token.revoked_with_user`).
 - `agent:jobs` lists, claims and completes purchase jobs. Only the token that claimed a job may complete it. A
@@ -220,9 +228,35 @@ stored.
 - `bot:launchpad-roles` only reads who is a Launchpad builder or mentor
   ([Discord roles](launchpad-cohorts.md#discord-roles)). Reads don't change a token's **last used** time.
 
+- `bot:settings` only reads [the Discord bot's settings](#discord-bot-settings). One token may hold it together with
+  `bot:launchpad-roles`; its creator then needs both permissions.
+
 **Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
 as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
 the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
+
+### Discord bot settings
+
+The bot in the club's Discord server gets all its values during its own setup and works without the dashboard.
+Afterwards an owner can change some of them in **Settings** → **Discord bot**: the member, builder, mentor and
+officer roles, the officer channel and who else may see it, the channels where the bot answers an @mention, and
+practice mode. The server and the bot's keys are never here.
+
+`GET /api/bot/settings` gives the bot what was changed. It needs a service token with `bot:settings`:
+
+```json
+{"revision": 7, "settings": {"memberRoleId": "123456789012345678", "mentionChannelIds": [], "practiceMode": true}}
+```
+
+- A missing field means the value from the bot's setup. An empty list means none.
+- `"settings": {}` means that all values come from the setup. `"settings": null` or no `settings` is unclear: the
+  dashboard never sends that, and the bot then changes nothing.
+- `revision` is 0 until the first save and goes up with every save, also when an owner goes back to the values from
+  setup (`"settings": {}`). A restored backup can lower it, so the bot should take any other number as a change.
+- The dashboard checks only the form: IDs of 17 to 20 digits, four different roles, and at most 20 different IDs in a
+  list. The bot checks the rest in Discord, and tells the officers in their channel if it refuses a change. The
+  dashboard doesn't know whether the bot uses a change.
+- Every save is in the audit log with the old and new values. If someone else saved first, a save is refused (409).
 
 ### Dobby
 

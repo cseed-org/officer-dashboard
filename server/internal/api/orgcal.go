@@ -76,6 +76,7 @@ func orgInstant(s string) bool { _, err := time.Parse(time.RFC3339Nano, s); retu
 // orgFillAttendees adds who each item invites, with their last answer in Google, and the
 // caller's own answer (myStatus: null when the caller isn't invited).
 func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
+	c.hideNotes(list)
 	me := ""
 	if c.User != nil {
 		me = c.User.ID

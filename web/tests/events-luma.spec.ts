@@ -12,7 +12,7 @@ const item = (id: string, over: Record<string, unknown> = {}) => ({
 const range = (id: string, from: string, to: string) => item(id, { startsAt: '', endsAt: null, tentativeFrom: from, tentativeTo: to });
 const luma = { plan: 'plus', noLuma: false, url: 'https://luma.com/demo', lumaEventId: 'evt-1', registered: 12, capacity: 40, registration: 'open', approvalRequired: false, phase: 'upcoming', checkedAt: Date.now(), okAt: Date.now(), unavailable: false, syncError: null, guestsError: null, guests: null };
 const detail = (over: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
-  event: { ...item('ev-1', { name: 'Demo night' }), url: null, description: null, notion: { url: null, placeholder: true }, updatedAt: '2026-12-01T00:00:00.000Z', hostProfiles: [], luma, ...over },
+  event: { ...item('ev-1', { name: 'Demo night' }), url: null, description: null, lumaDescription: null, notion: { url: null, placeholder: true }, updatedAt: '2026-12-01T00:00:00.000Z', hostProfiles: [], luma, ...over },
   requests: [], spentCents: 0, designRequests: [], ...more,
 });
 const lookups = { expenseAccounts: [], funds: [], events: [], subteams: [team], hosts: [{ ...person, teamIds: [team.id] }], currentFiscalYear: 2027, lumaPlan: 'plus' };

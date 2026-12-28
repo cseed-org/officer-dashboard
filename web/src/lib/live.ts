@@ -48,14 +48,13 @@ export interface Presence {
    * adopt it or ask before overwriting it. A no-op for create-only fields.
    */
   saved(text: string): void;
+  /** The server refused a save made from an older text: read the record's, and ask about it. */
+  refresh(): void;
 }
 
 export interface PresenceOptions {
-  /**
-   * False for create-only fields (comments, check-ins, audit notes, outreach entries): saving
-   * one adds a new entry and never replaces someone else's text, so there is nothing to adopt
-   * or ask about. Peers and "typing…" still show.
-   */
+  /** False for create-only fields (comments, check-ins, audit notes, outreach): a save adds an entry
+   * and replaces nobody's text, so there is nothing to adopt or ask about. Peers still show. */
   overwrites?: boolean;
   /** What the page's list endpoint needs to find the record: a project's cohort, a meeting's day. */
   within?: string | null;
@@ -184,7 +183,7 @@ class LiveClient {
   }
 
   /** Take what the record holds now. Only the newest read of a field counts. */
-  private async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
+  async reload(record: string, field: string, user: LiveUser = { id: '', name: 'Someone', avatarUrl: null }) {
     const key = record + '\n' + field;
     const at = ++this.clock;
     this.reads.set(key, at);
@@ -457,6 +456,7 @@ function presenceOn(c: LiveClient, record: string, field: string, opts: Presence
     subscribe: (cb) => c.subscribe(record, cb, opts.within ?? ''),
     editing: (on, text) => c.setMine(record, field, { editing: on, ...(text !== undefined ? { text } : {}), saved: false }, 0),
     typing: (text) => c.setMine(record, field, { editing: true, text, saved: false }, TYPING_MS),
+    refresh: () => void c.reload(record, field),
     saved: (text) => {
       if (overwrites) c.markSaved(record, field, text);
     },

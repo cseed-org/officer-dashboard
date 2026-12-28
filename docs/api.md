@@ -137,6 +137,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/analytics/people` | officer | query `AnalyticsPeopleQuery` | `AnalyticsPeopleResponse` |  |
 | GET | `/api/attachments/:id` | officer |  | binary | requester, uploader or `approve_purchases` |
 | GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
+| GET | `/api/bot/settings` | token:bot:settings |  | `BotSettingsResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
@@ -340,6 +341,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | PUT | `/api/settings/connections/:name` | owner | `ConnectionPutBody` | `ConnectionSaved` |  |
 | DELETE | `/api/settings/connections/:name` | owner | query `ConnectionDeleteQuery` | `ConnectionCleared` |  |
 | POST | `/api/settings/connections/:name/test` | owner | `ConnectionTestBody` | `ConnectionTest` |  |
+| GET | `/api/settings/discord-bot` | owner |  | `DiscordBotSettings` |  |
+| PUT | `/api/settings/discord-bot` | owner | `DiscordBotSettingsPut` | `DiscordBotSettings` |  |
 | GET | `/api/settings/discord-messages` | `manage_connections` |  | `DiscordMessagesResponse` |  |
 | PUT | `/api/settings/discord-messages` | `manage_connections` | `DiscordMessagesPut` | `DiscordMessagesResponse` |  |
 | POST | `/api/settings/discord-messages/:id/test` | `manage_connections` |  | `ConnectionTest` |  |
@@ -546,6 +549,13 @@ with **Handles design requests** (`handles_design`); without such a team there a
 ## Events
 
 Every officer can create, edit and delete events and set the cover.
+
+- **Two texts**, both Markdown. `description` is the officers' internal **notes** (20,000 characters): it never goes to
+  Luma, and service tokens don't get it from `/api/orgcal/events`. `lumaDescription` is the **public** text on Luma (5,000
+  characters), sent only on Luma Plus: `null` when nobody ever wrote one, `""` when it was cleared.
+- **A newer text isn't overwritten.** Send the text yours was made from as `descriptionWas` or `lumaDescriptionWas`.
+  When the event holds another by now, the answer is 409 `conflict` with `details.fieldErrors`, and nothing is saved.
+  Without it, the text is replaced.
 
 - **Status** is `draft`, `published`, `completed` or `cancelled`. New events are drafts; a Luma import or
   ingest creates published ones, and importing a guest list for a draft publishes it

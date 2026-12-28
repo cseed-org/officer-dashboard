@@ -458,7 +458,10 @@ export const LumaGuestSetRequest = z.object({ status: z.enum(['approved', 'decli
 export const EventDetailResponse = z.object({
   event: EventListItem.extend({
     url: z.string().nullable(),
+    /** The officers' internal notes (Markdown). They never go to Luma, and Luma never writes them. */
     description: z.string().nullable(),
+    /** The public description on Luma, while Luma Plus is in force. Null: nobody ever wrote one; "": cleared. */
+    lumaDescription: z.string().nullable(),
     /** TODO(notion): placeholder is true while the NotionSync stub is in use (no page exists). */
     notion: z.object({ url: z.string().nullable(), placeholder: z.boolean() }),
     updatedAt: IsoDateTime,
@@ -505,7 +508,14 @@ export const EventUpsertRequest = z.object({
   hostOfficerIds: z.array(Id).max(50).optional(),
   /** Defaults to draft on create. */
   status: EventStatus.optional(),
-  description: z.string().max(5000).nullable().optional(),
+  /** The officers' internal notes, as Markdown. Never sent to Luma. */
+  description: z.string().max(20000).nullable().optional(),
+  /** The public description on Luma, as Markdown. Luma Plus sends it; on other plans it is only kept. Empty clears it on Luma too, unless nobody ever wrote one. */
+  lumaDescription: z.string().max(5000).nullable().optional(),
+  /** The stored text a new description was written from: 409 when the event holds another by now. */
+  descriptionWas: z.string().max(20000).nullable().optional(),
+  /** The same for lumaDescription. */
+  lumaDescriptionWas: z.string().max(5000).nullable().optional(),
   capacity: z.number().int().min(1).max(100000).nullable().optional(),
   hostSubteamId: Id.nullable().optional(),
   lumaUrl: LumaEventUrl.nullable().optional(),
@@ -2556,6 +2566,35 @@ export const BuildspaceIngest = z.object({
  discordId: DiscordId, externalId: z.string().trim().min(1).max(100), kind: z.literal('weekly'), date: IsoDate,
  body: z.string().trim().min(1).max(10000), status: z.enum(['resolved','on-track','needs-help']),
 });
+export const BOT_SETTINGS_LIST_MAX = 20;
+const BotIdList = z.array(DiscordId).max(BOT_SETTINGS_LIST_MAX);
+/**
+ * What an owner changed for the club's Discord bot. A field that is missing keeps the value from the
+ * bot's setup; an empty list means none. Never a key, token or the server's ID.
+ */
+export const BotSettings = z.object({
+ memberRoleId: DiscordId.optional(), builderRoleId: DiscordId.optional(), mentorRoleId: DiscordId.optional(), officerRoleId: DiscordId.optional(),
+ officerChannelId: DiscordId.optional(), officerChannelViewerIds: BotIdList.optional(), mentionChannelIds: BotIdList.optional(), practiceMode: z.boolean().optional(),
+});
+export type BotSettings = z.infer<typeof BotSettings>;
+/**
+ * GET /api/bot/settings. `revision` is 0 until the first save and goes up with each; a restored backup
+ * can lower it, so the bot takes any other number as a change.
+ */
+export const BotSettingsResponse = z.object({revision: z.number().int().min(0), settings: BotSettings});
+/** What Settings shows an owner. `updatedBy` is a name. */
+export const DiscordBotSettings = BotSettingsResponse.extend({updatedAt: z.string().nullable(), updatedBy: z.string().nullable()});
+export type DiscordBotSettings = z.infer<typeof DiscordBotSettings>;
+/**
+ * PUT /api/settings/discord-bot replaces all of them: null is the same as missing, and {} goes back to the
+ * bot's setup. The roles must differ and a list has no doubles. `revision` is the one that was
+ * read: 409 when someone saved since. A save that changes nothing keeps the revision.
+ */
+export const DiscordBotSettingsPut = z.object({revision: z.number().int().min(0), settings: z.object({
+ memberRoleId: DiscordId.nullish(), builderRoleId: DiscordId.nullish(), mentorRoleId: DiscordId.nullish(), officerRoleId: DiscordId.nullish(),
+ officerChannelId: DiscordId.nullish(), officerChannelViewerIds: BotIdList.nullish(), mentionChannelIds: BotIdList.nullish(), practiceMode: z.boolean().nullish(),
+})});
+
 /** GET /api/bot/launchpad-roles: who gets which Discord role. Nothing else about a person belongs here. */
 export const LaunchpadRolesResponse = z.object({
  roles: z.array(z.object({discordId: z.string().min(1), kind: z.enum(['builder', 'mentor'])})),
@@ -2912,6 +2951,7 @@ export const ENDPOINTS = {
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
  launchpadRoles: {method: 'GET', path: '/api/bot/launchpad-roles', auth: 'token:bot:launchpad-roles', response: LaunchpadRolesResponse},
+ botSettings: {method: 'GET', path: '/api/bot/settings', auth: 'token:bot:settings', response: BotSettingsResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
  launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
  launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},
@@ -2985,6 +3025,8 @@ export const ENDPOINTS = {
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
   backupSettingsGet: { method: 'GET', path: '/api/settings/backups', auth: 'manage_connections', response: BackupSettings },
   backupSettingsPut: { method: 'PUT', path: '/api/settings/backups', auth: 'manage_connections', body: BackupSettingsPut, response: BackupSettings },
+  discordBotSettingsGet: { method: 'GET', path: '/api/settings/discord-bot', auth: 'owner', response: DiscordBotSettings },
+  discordBotSettingsPut: { method: 'PUT', path: '/api/settings/discord-bot', auth: 'owner', body: DiscordBotSettingsPut, response: DiscordBotSettings },
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'organization_settings', body: ClubSettingsUpdate, response: ClubSettings },
   /** A link's uploaded icon (PNG, or an SVG the server has cleaned). `link`: website, notion or drive. */
   linkIconGet: { method: 'GET', path: '/api/club/link-icons/:link', auth: 'officer', response: 'binary' },

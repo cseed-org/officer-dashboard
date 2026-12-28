@@ -19,8 +19,7 @@ import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { EventList } from './events/EventList';
 import { HandoffKit } from './events/luma/HandoffKit';
-import { usePresence } from '../../lib/live';
-import { RichTextView } from '../richtext/RichTextView';
+import { EventTextsView } from './events/EventTexts';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
 import { MovedNotes } from './events/MovedNotes';
@@ -269,7 +268,6 @@ export default function EventsView() {
 
 export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?: () => void; onTitle?: (name: string) => void }) {
   const detail = useApi('eventDetail', { params: { id } });
-  const descLive = usePresence(`event:${id}`, 'description');
   const loadedName = detail.status === 'ready' ? detail.data.event.name : null;
   useEffect(() => {
     if (loadedName) onTitle?.(loadedName);
@@ -454,18 +452,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         />
       </section>
 
-      <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
-        <h2 id={`description-${e.id}-h`}>Description</h2>
-        <RichTextView
-          value={e.description}
-          presence={descLive}
-          empty={
-            <p class="muted">
-              No description yet. <a href={href.eventEdit(e.id)}>Add one</a>
-            </p>
-          }
-        />
-      </section>
+      <EventTextsView event={e} />
     </div>
   );
 }

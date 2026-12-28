@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"officerdashboard/internal/driveexport"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/files/drivefake"
+	"officerdashboard/internal/lumasync"
 )
 
 const (
@@ -771,5 +774,89 @@ func TestMeetingReadersChangeAtOnceInLiveTyping(t *testing.T) {
 	}
 	if got := priya.send(map[string]any{"op": "typing", "record": "note:" + id, "field": "summary", "editing": true, "text": "x"}); got != 204 {
 		t.Errorf("Priya may not type: %d", got)
+	}
+}
+
+// Share writes into the notes of an event only: the public text stays, service tokens still don't get
+// the notes, and a form that was open before can't save over the new part unseen.
+func TestMeetingShareBesideTheEventForm(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	who := e.officer()
+	event := e.newEvent("Two texts")
+	save := func(body map[string]any) reply { return e.do("PATCH", "/api/events/"+event, body, who) }
+	old := strings.TrimSpace(strings.Repeat("Old text. ", 600)) // more than Luma takes
+	e.mustOK(save(map[string]any{"description": old, "lumaDescription": "Public"}))
+	id := e.draft("items", []any{meetingItem("decision", secretText, event)})
+	e.mustOK(e.step(id, "share", who))
+	shared := e.eventNotes(event)
+	if !strings.Contains(shared, secretText) || !strings.HasSuffix(shared, old) {
+		t.Fatalf("shared: %q", shared)
+	}
+
+	expectStatus(t, "a form from before", save(map[string]any{"description": old + " Mine.", "descriptionWas": old}), 409)
+	if e.eventNotes(event) != shared {
+		t.Error("the refused save changed the notes")
+	}
+	e.mustOK(save(map[string]any{"description": shared + " Mine.", "descriptionWas": shared}))
+	if s := e.mustOK(e.get("/api/meeting-notes/"+id+"/parts", who)).str("parts", 0, "state"); s != "added" {
+		t.Errorf("text outside the part made it %q", s)
+	}
+
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "calendar", "scopes": []string{"calendar:read"}}, e.director())).str("plaintext")
+	list := "/api/orgcal/events?from=2026-11-01&to=2026-12-01"
+	if r := e.mustOK(e.get(list, bearer(token))); strings.Contains(string(r.Raw), secretText) || !strings.Contains(string(r.Raw), "event-"+event) {
+		t.Errorf("a service token reads %s", r.Raw)
+	}
+	e.mustOK(e.step(id, "private", who))
+	expectStatus(t, "a form from before they were private", save(map[string]any{"description": shared + " Mine too.", "descriptionWas": shared + " Mine."}), 409)
+	if notes, luma := e.texts(event); notes != old+" Mine." || luma != "Public" {
+		t.Errorf("left: notes %q, Luma description %v", notes, luma)
+	}
+}
+
+// Share and Make private send Luma nothing, and a change made there just before still counts.
+func TestMeetingShareSendsLumaNothing(t *testing.T) {
+	t.Parallel()
+	e, mock, _ := lumaEnv(t)
+	owner, who := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	event := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "On Luma", "startsAt": testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339), "status": "published", "lumaDescription": "Public"}, who)).str("event", "id")
+	e.srv.luma.Pass(context.Background())
+	sent := func() int { return mock.Called("POST /v1/events/create") + mock.Called("POST /v1/events/update") }
+	before := sent()
+	if before == 0 {
+		t.Fatal("the event isn't on Luma")
+	}
+	e.clock = e.clock.Add(time.Minute)
+	signed := e.clock
+	e.clock = e.clock.Add(time.Second)
+	id := e.draft("items", []any{meetingItem("decision", secretText, event)})
+	for _, what := range []string{"share", "private"} {
+		e.mustOK(e.step(id, what, who))
+		if got := strings.Contains(e.eventNotes(event), secretText); got != (what == "share") {
+			t.Fatalf("%s: the event has the text: %v", what, got)
+		}
+		e.srv.luma.Pass(context.Background())
+		if got := sent(); got != before {
+			t.Errorf("%s sent Luma %d changes", what, got-before)
+		}
+	}
+	if raw, _ := json.Marshal(mock.Bodies); strings.Contains(string(raw), secretText) {
+		t.Errorf("Luma got the text: %s", raw)
+	}
+
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	data := mock.EventJSON(e.mustOK(e.get("/api/events/"+event, who)).str("event", "luma", "lumaEventId"))
+	data["description_md"] = "Edited on Luma"
+	res, err := mock.Hook(srv.URL+lumasync.HookPath, "msg-m", "event.updated", data, signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, luma := e.texts(event); res.StatusCode != 200 || luma != "Edited on Luma" {
+		t.Errorf("a change made on Luma before Share: %d, %v", res.StatusCode, luma)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
-	"unicode/utf16"
 
 	"officerdashboard/internal/live"
 	"officerdashboard/internal/meetingnotes"
@@ -17,9 +16,6 @@ import (
 // Sharing a meeting's notes writes each event's part into that event's notes; making them private or
 // deleting them takes the parts out. The officer first sees exactly that (meetingParts), and sends
 // back its hash: when anything of it is no longer true, nothing is written.
-
-// eventNotesMax is how long an event's notes may be, as readEvent counts it.
-const eventNotesMax = 5000
 
 type meetingPart struct {
 	Event meetingRefDTO `json:"event"`
@@ -98,7 +94,7 @@ func (c *Ctx) meetingParts(q *store.Queries, m *store.MeetingNote) (parts []meet
 		} else {
 			p.State = "new"
 			p.Text = meetingnotes.Part(m.Title, c.baseURL()+meetingnotes.Path(m.ID), time.UnixMilli(m.StartsAt).In(zone), c.S.now(), meetingItemsOf(m, id))
-			p.Full = notesLength(meetingnotes.Add(p.notes, p.Text, func(string) bool { return false })) > eventNotesMax
+			p.Full = utf16Len(meetingnotes.Add(p.notes, p.Text, func(string) bool { return false })) > eventNotesMax
 		}
 		parts = append(parts, p)
 	}
@@ -106,8 +102,6 @@ func (c *Ctx) meetingParts(q *store.Queries, m *store.MeetingNote) (parts []meet
 	sum := sha256.Sum256(raw)
 	return parts, hex.EncodeToString(sum[:]), err
 }
-
-func notesLength(s string) int { return len(utf16.Encode([]rune(s))) }
 
 func (c *Ctx) meetingPartsGet() error {
 	if _, err := c.notesOfficer(); err != nil {
@@ -277,7 +271,15 @@ func (c *Ctx) setMeetingStatus(w *store.Queries, m *store.MeetingNote, status, a
 // The audit entry has sizes only.
 func (c *Ctx) writeEventNotes(w *store.Queries, p meetingPart, notes, action, meetingID string) error {
 	ctx := c.Context()
+	was, err := w.EventByID(ctx, p.Event.ID)
+	if err != nil {
+		return err
+	}
 	if err := w.UpdateEvent(ctx, p.Event.ID, store.EventPatch{Description: store.Opt[string]{Set: true, V: notes, Null: notes == ""}}, c.S.nowMs()); err != nil {
+		return err
+	}
+	// Luma gets nothing of the notes, and this is no newer edit than a change made there.
+	if err := c.S.luma.Edited(ctx, w, was, nil); err != nil {
 		return err
 	}
 	if err := c.audit(ctx, w, action, "event", p.Event.ID, map[string]any{"characters": len([]rune(p.notes))}, map[string]any{"characters": len([]rune(notes)), "meetingId": meetingID}); err != nil {

@@ -47,7 +47,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await fillWhen(editor, day(7), '18:00', '20:00');
   await editor.getByLabel(/^Location/).fill('The Nest · Room 250');
   await editor.locator('#ev-teams').getByLabel('Events').check();
-  await editor.getByLabel(/^Description/).fill('An honest conversation with founders.');
+  await editor.getByLabel(/^Notes/).fill('An honest conversation with founders.');
   await openFold(editor, /^Details/);
   await editor.getByLabel(/^Capacity/).fill('100');
   await editor.getByRole('button', { name: 'Save draft' }).click();
