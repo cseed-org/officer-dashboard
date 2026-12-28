@@ -65,6 +65,13 @@ already copied elsewhere can't be taken back.
 Any officer can change who was there while notes are shared. So before they turn private, the officer sees the names of
 everyone who will still read them.
 
+## Recording with Dobby
+
+When the server has Dobby's address, **Record** is beside **Write notes**. It makes an in-person draft named after the
+day and opens Dobby's recorder for it in a new tab. The recorder runs on Dobby's own page, and the dashboard never gets
+the sound. If the browser blocks the new tab, the draft has the link: **Open Dobby's recorder** is on each of the
+officer's own in-person drafts until a recording starts.
+
 ## Notes from Dobby
 
 Dobby, the club's Discord bot, puts its notes in a draft for the officer who asked for them. The routes are in

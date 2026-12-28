@@ -156,6 +156,94 @@ test('an officer writes notes, sees what each event gets, shares them, and takes
   }
 });
 
+/** Dobby's address, and a stand-in for its recorder page. */
+async function withDobby(page: Page) {
+  await page.route((url) => url.pathname === '/api/me', async (route) => {
+    const real = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...real, dobbyUrl: 'https://dobby.example.org' } });
+  });
+  await page.context().route('https://dobby.example.org/**', (route) => route.fulfill({ contentType: 'text/html', body: `<title>Recorder</title><p>opener: <script>document.write(String(window.opener))</script></p>` }));
+}
+const recordButton = (page: Page) => page.getByRole('button', { name: 'Record', exact: true });
+const recorderLink = (page: Page) => page.locator('dialog#meeting-note').getByRole('link', { name: 'Open Dobby’s recorder' });
+
+test('Record makes one in-person draft and opens Dobby’s recorder for it', async ({ browser }, info) => {
+  const { page, ctx } = await officer(browser, 'officer');
+  try {
+    // Without Dobby's address there is no button, and no link in a draft.
+    const plain = await draft(page, { kind: 'in_person' });
+    await page.goto(`/meeting-notes?id=${plain.id}`);
+    await expect(page.locator('dialog#meeting-note').getByRole('heading', { name: plain.title })).toBeVisible();
+    await expect(recorderLink(page)).toHaveCount(0);
+    await expect(recordButton(page)).toHaveCount(0);
+
+    await withDobby(page);
+    await page.reload();
+    await expect(recorderLink(page)).toHaveAttribute('href', `https://dobby.example.org/recorder?meeting=${plain.id}`);
+    const written = await draft(page);
+    await page.goto(`/meeting-notes?id=${written.id}`);
+    await expect(page.locator('dialog#meeting-note').getByRole('heading', { name: written.title })).toBeVisible();
+    await expect(recorderLink(page)).toHaveCount(0);
+
+    const errors = watchErrors(page);
+    await page.goto('/meeting-notes');
+    await settle(page);
+    await expect(recordButton(page)).toBeVisible();
+    expect(await overflow(page)).toEqual([]);
+    await shot(page, 'record', info);
+    let made = 0;
+    page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/meeting-notes') made++; });
+    const opened = page.waitForEvent('popup');
+    await recordButton(page).click();
+    const recorder = await opened;
+    await recorder.waitForURL('https://dobby.example.org/recorder?meeting=*');
+    const id = new URL(recorder.url()).searchParams.get('meeting')!;
+    await expect(recorder.getByText('opener: null')).toBeVisible();
+    const notes = page.locator('dialog#meeting-note');
+    await expect(notes.getByText('Dobby’s recorder is open in a new tab.')).toBeVisible();
+    await expect(notes.getByText('In person')).toBeVisible();
+    await expect(recorderLink(page)).toHaveAttribute('href', recorder.url());
+    expect(new URL(page.url()).searchParams.get('id')).toBe(id);
+    expect(made).toBe(1);
+    const saved = (await (await page.request.get(`/api/meeting-notes/${id}`)).json()).meeting as MeetingNote;
+    expect(saved).toMatchObject({ kind: 'in_person', status: 'draft', mine: true, recording: null });
+    expect(saved.title).toMatch(/^Meeting on \w{3} \d{1,2}, \d{4}$/);
+    expect(await overflow(page)).toEqual([]);
+    await shot(page, 'record-draft', info);
+    expect(errors).toEqual([]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('Record without a new tab leaves the link, and a failed request opens nothing', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Once.');
+  const { page, ctx } = await officer(browser, 'officer');
+  try {
+    await withDobby(page);
+    await page.goto('/meeting-notes');
+    await settle(page);
+    let refused = 0;
+    await page.route((url) => url.pathname === '/api/meeting-notes', (route) => {
+      if (route.request().method() !== 'POST' || refused++) return route.fallback();
+      return route.fulfill({ status: 503, json: { error: { code: 'internal', message: 'Please try again.' } } });
+    });
+    const opened = page.waitForEvent('popup');
+    await recordButton(page).click();
+    const tab = await opened;
+    await expect(page.getByText('The recording wasn’t started. Please try again.')).toBeVisible();
+    await expect.poll(() => tab.isClosed()).toBe(true);
+
+    await page.evaluate(() => { window.open = () => null; });
+    await recordButton(page).click();
+    await expect(page.locator('dialog#meeting-note').getByText('Draft saved. Open Dobby’s recorder to start.')).toBeVisible();
+    await expect(recorderLink(page)).toBeVisible();
+    await expect(page.getByText('The recording wasn’t started.')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('sharing while somebody writes in the event’s notes loses neither text', async ({ browser }, info) => {
   test.skip(info.project.name !== 'desktop', 'Once.');
   const a = await officer(browser, 'officer');
