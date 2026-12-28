@@ -1,4 +1,4 @@
-import type { MeetingCertainty, MeetingItemKind, MeetingNoteKind, MeetingNoteListItem, MeetingNoteStatus } from '../../../lib/contracts';
+import type { MeetingCertainty, MeetingItemKind, MeetingNote, MeetingNoteKind, MeetingNoteListItem, MeetingNoteStatus } from '../../../lib/contracts';
 import type { Hue } from '../../../lib/colors';
 import { fmtDate, fmtDateTime, fmtTime, plural, todayPacific } from '../../../lib/format';
 
@@ -33,4 +33,8 @@ export function recordingText(m: Pick<MeetingNoteListItem, 'recording' | 'record
   if (m.recording === 'failed') return `Dobby couldn’t write the notes${m.recordingReason ? `: ${m.recordingReason}` : '.'}`;
   return null;
 }
+/** The writer's own in-person draft that nobody has recorded yet. */
+export const canRecord = (m: Pick<MeetingNote, 'kind' | 'status' | 'mine' | 'readOnly' | 'recording'>) => m.kind === 'in_person' && m.status === 'draft' && m.mine && !m.readOnly && !m.recording;
+/** Dobby's page that records this meeting. */
+export const recorderUrl = (dobbyUrl: string, id: string) => `${dobbyUrl}/recorder?meeting=${encodeURIComponent(id)}`;
 export const dobbyWorks = (m: Pick<MeetingNoteListItem, 'recording'>) => m.recording === 'recording' || m.recording === 'processing';

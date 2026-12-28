@@ -436,6 +436,10 @@ func (c *Ctx) meetingNoteCreate() error {
 		return err
 	}
 	in.apply(m)
+	// An empty in-person draft waits for its recording, maybe for days: Dobby then says when it really began.
+	if m.Kind == "in_person" && m.EndsAt == nil && !m.TextEdited {
+		m.OfficerStart = false
+	}
 	// No audit entry: nobody but its recorder learns that a draft exists.
 	if err := c.officerWrite(func(w *store.Queries) error {
 		if err := c.meetingPeopleOK(w, m.Attendees, nil); err != nil {
