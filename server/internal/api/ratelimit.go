@@ -21,6 +21,7 @@ const (
 	dobbyReadsPerMinute         = 120 // per token
 	dobbyWritesPerMinute        = 20  // per token
 	dobbyOfficerWritesPerMinute = 10  // per officer it acts for
+	dobbyChecksPerMinute        = 30  // addresses per token, so it can't be used to find out who is an officer
 	// maxLimiterKeys bounds each limiter's memory: past it, an arbitrary bucket is dropped
 	// for each new client (at worst that client starts over with a full bucket).
 	maxLimiterKeys = 10_000
