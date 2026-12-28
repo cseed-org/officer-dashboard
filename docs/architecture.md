@@ -84,7 +84,6 @@ modules in [go.mod](../server/go.mod):
 | `github.com/mattn/go-sqlite3` | SQLite through cgo, so a build needs a C compiler |
 | `filippo.io/age` | encrypts backups to a key that stays offline |
 | `golang.org/x/image` | reads WebP pictures |
-| `golang.org/x/net` | the public suffix list, to compare the domains of `DOBBY_URL` and `APP_URL` |
 | `golang.org/x/sys`, `golang.org/x/term` | Linux system calls and terminal prompts in `dashboard setup` |
 
 ## Readable Drive exports

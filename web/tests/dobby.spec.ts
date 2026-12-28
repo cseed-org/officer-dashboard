@@ -200,8 +200,11 @@ test('the frame opens the recorder in a tab, and cannot move the whole window', 
   await devSignIn(page, { as: 'owner' }, '/settings#dobby');
   const [recorder] = await Promise.all([context.waitForEvent('page'), inside(page).getByRole('link', { name: 'Recorder' }).click()]);
   await expect(recorder.getByRole('heading', { name: 'Recorder' })).toBeVisible();
-  // The sandbox stays behind: the recorder's own scripts and downloads have all that a tab has.
-  expect(await recorder.evaluate(() => window.origin)).toBe(dobby.origin);
+  // The sandbox stays behind. It has no allow-modals, so a page in it can't ask anything, nor can a tab that
+  // inherits it: confirm() is then false without a dialog. Both pages here would get a yes.
+  for (const p of [page, recorder]) p.on('dialog', (dialog) => dialog.accept());
+  expect(await recorder.evaluate(() => confirm('Record?'))).toBe(true);
+  expect(await inside(page).locator('body').evaluate(() => confirm('Record?'))).toBe(false);
   await recorder.close();
 
   // Had it moved the window, there would be no frame left to save in.

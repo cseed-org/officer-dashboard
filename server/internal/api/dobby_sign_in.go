@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/publicsuffix"
-
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/validate"
 )
@@ -99,26 +97,23 @@ func dobbyOrigin(address, appURL string) (string, error) {
 	return origin, nil
 }
 
-// SameSite reports whether Dobby and the dashboard end in the same registrable domain, such as
-// example.org. Otherwise the browser sends neither site's cookie from the frame, where people then look
-// signed out.
+// SameSite reports whether Dobby and the dashboard end in the same domain, such as example.org.
+// Otherwise the browser sends neither site's cookie from the frame, where people then look signed out.
 func (d *DobbyPage) SameSite(appURL string) bool {
 	page, pageErr := url.Parse(d.Origin)
 	app, appErr := url.Parse(appURL)
 	return pageErr == nil && appErr == nil && siteOf(page.Hostname()) == siteOf(app.Hostname())
 }
 
-// siteOf is host's registrable domain by the list that browsers use: under co.uk or github.io the last
-// two labels are not enough. An IP address or a name without one, such as localhost, is a site itself.
+// siteOf is the last two labels of host, or all of an IP address or a name such as localhost. Two sites
+// under a suffix like co.uk pass for one, which is acceptable for a warning.
 func siteOf(host string) string {
-	host = strings.ToLower(host)
-	if net.ParseIP(host) != nil {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	labels := strings.Split(host, ".")
+	if net.ParseIP(host) != nil || len(labels) < 2 {
 		return host
 	}
-	if site, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
-		return site
-	}
-	return host
+	return strings.Join(labels[len(labels)-2:], ".")
 }
 
 // PublicKey is what checks the codes: the 32 raw bytes in base64url.
