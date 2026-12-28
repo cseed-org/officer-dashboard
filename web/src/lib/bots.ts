@@ -62,14 +62,16 @@ export function keyStopped(key: BotKey, now = Date.now()): string | null {
 }
 
 /** What someone should do about a key, the most urgent first; nothing when it is fine. */
-export function keyHints({ keys, keyId }: Pick<BotView, 'keys' | 'keyId'>, key: BotKey, now = Date.now()): string[] {
+export function keyHints({ keys, keyId, state }: Pick<BotView, 'keys' | 'keyId' | 'state'>, key: BotKey, now = Date.now()): string[] {
   // A newer key that can do all this one does, and that the bot has gone over to.
   const next = keys.find(
     (k) =>
       k.id !== key.id && k.creatorAllowed && !keyStopped(k, now) && at(k.createdAt) > at(key.createdAt) &&
       key.scopes.every((s) => k.scopes.includes(s)) && keyId !== key.id && (keyId === k.id || at(k.lastUsedAt) > at(key.lastUsedAt)),
   );
-  if (next && !key.revokedAt) return [`The bot uses the newer key “${next.name}” now. Revoke this one.`];
+  if (next && !key.revokedAt && (state === 'ok' || state === 'degraded')) {
+    return [`The bot uses the newer key “${next.name}” now. Revoke this one.`];
+  }
   const why = keyStopped(key, now);
   if (why) return [`${why} Make a new one: see “Replace a key” below.`];
   const out: string[] = [];

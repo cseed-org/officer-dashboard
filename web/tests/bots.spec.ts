@@ -33,7 +33,7 @@ test.describe('without a browser', () => {
   });
 
   test('a key says what to do about it, and nothing when it is fine', () => {
-    const hints = (over: Partial<BotKey>) => keyHints({ keyId: 'k1', keys: [key(over)] }, key(over)).join(' ');
+    const hints = (over: Partial<BotKey>) => keyHints(bot({ keyId: 'k1', keys: [key(over)] }), key(over)).join(' ');
     const inDays = (n: number) => ago(-n * DAY);
     expect(hints({})).toBe('');
     expect(hints({ expiresAt: inDays(31) })).toBe('');
@@ -56,14 +56,15 @@ test.describe('without a browser', () => {
 
   test('the old key is to be revoked only once the bot uses a newer one that can do as much', () => {
     const next = key({ id: 'k2', name: 'Dobby 2027', createdAt: ago(10) });
-    const say = (keyId: string, newer: BotKey) => keyHints({ keyId, keys: [newer, key()] }, key()).join(' ');
+    const say = (keyId: string, newer: BotKey) => keyHints(bot({ keyId, keys: [newer, key()] }), key()).join(' ');
     expect(say('k2', next)).toBe('The bot uses the newer key “Dobby 2027” now. Revoke this one.');
     expect(say('k1', next)).toBe('');
     expect(say('k2', { ...next, scopes: ['dobby:read'] })).toBe('');
     expect(say('k2', { ...next, creatorAllowed: false })).toBe('');
     expect(say('k2', { ...next, expiresAt: ago(1) })).toBe('');
     // Never the new one.
-    expect(keyHints({ keyId: 'k2', keys: [next, key()] }, next)).toEqual([]);
+    expect(keyHints(bot({ keyId: 'k2', keys: [next, key()] }), next)).toEqual([]);
+    expect(keyHints(bot({ state: 'offline', keyId: 'k2', keys: [next, key()] }), key())).toEqual([]);
   });
 });
 
@@ -89,9 +90,20 @@ test('a bot that runs, and one that never called', async ({ page }) => {
   const other = panel.locator('[data-bot="public"]');
   await expect(other).toContainText('Never reported');
   await expect(other.getByRole('link')).toHaveCount(0); // only owners have its settings
-  await expect(other).toContainText('No key, so it can’t use the dashboard.');
+  await expect(other).toContainText('No key of its own.');
   await expect(other.locator('[data-check]')).toHaveCount(0);
 });
+
+for (const state of ['waiting', 'offline'] as const) {
+  test(`${state} shows historical checks and key`, async ({ page }) => {
+    const panel = await open(page, [bot({ state }), never]);
+    const dobby = panel.locator('[data-bot="dobby"]');
+    await expect(dobby).toContainText('When it last reported');
+    await expect(dobby.locator('[data-check="discord"] .badge--neutral')).toHaveText('Worked');
+    await expect(dobby.locator('[data-bot-key="Dobby"] .badge--neutral')).toHaveText('Last used');
+    await expect(dobby.locator('.badge--positive')).toHaveCount(0);
+  });
+}
 
 test('offline, a failed check, and what to do about keys', async ({ page }) => {
   const theirs: BotKey = { ...key(), scopes: ['bot:launchpad-roles'] };
