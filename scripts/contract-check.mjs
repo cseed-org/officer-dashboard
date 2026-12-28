@@ -553,7 +553,24 @@ await call('agentJobs', { who: officer, expect: 401 });
   must((await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer('meeting'), body: meeting })).json.meeting.id === made.id, 'a repeated create answers with the first meeting');
   await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer(''), body: meeting, expect: 400 }); // no Idempotency-Key
   made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-2'), body: { expectedUpdatedAt: made.updatedAt, title: 'Contract check meeting 2' } })).json.meeting;
+  const another = '100000000000000005'; // each officer has 10 writes a minute
+  const guests = { addInvitees: [{ kind: 'user', id: 'user-marcus' }], expectedUpdatedAt: made.updatedAt };
+  must(made.guests.everyone && !made.guests.officers.length, 'the meeting invites everyone', made);
+  made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests', another), body: guests })).json.meeting;
+  must(made.guests.officers.length === 1 && made.guests.officers[0].id === 'user-marcus', 'Dobby adds one guest', made);
+  await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests-2', another), body: { removeInvitees: [{ kind: 'user', id: 'user-priya' }], expectedUpdatedAt: made.updatedAt }, expect: 400 }); // not invited by name
   await call('dobbyMeetingDelete', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-3'), query: { expectedUpdatedAt: made.updatedAt } });
+
+  const check = { emails: ['nobody@example.org'] };
+  must((await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: check })).json.active.join() === 'false', 'nobody is no officer');
+  await call('dobbyOfficersCheck', { who: reader, body: check, expect: 403 }); // for nobody
+  await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: { emails: [] }, expect: 400 });
+  await call('dobbyCalendarEmailGet', { who: reader, headers: forOfficer(''), expect: 403 });
+  const inviteAt = await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar', another), body: { calendarEmail: 'owner.calendar@example.org' } });
+  must(inviteAt.json.effectiveEmail === 'owner.calendar@example.org', 'invitations go to the new address', inviteAt.json);
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer(''), body: { calendarEmail: null }, expect: 400 }); // no Idempotency-Key
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar-2', another), body: { calendarEmail: null } });
+  must((await call('dobbyCalendarEmailGet', { who: dobby, headers: forOfficer('', another) })).json.calendarEmail === null, 'the account email is used again');
 
   const options = (await call('dobbyRequestOptions', { who: dobby, headers: forOfficer('') })).json;
   const { functionalClass: _, ...bought } = fields;

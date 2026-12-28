@@ -254,7 +254,7 @@ func New(cfg Config) *Server {
 	s.hookLimit = newRateLimiter(120, cfg.Now)
 	s.orgHookDebounce = 3 * time.Second
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
-	s.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, cfg.Now)
+	s.dobbyLimit = newDobbyLimits(dobbyReadsPerMinute, dobbyWritesPerMinute, dobbyOfficerWritesPerMinute, dobbyChecksPerMinute, cfg.Now)
 	s.dobbySignInLimit = newRateLimiter(dobbySignInsPerMinute, cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}

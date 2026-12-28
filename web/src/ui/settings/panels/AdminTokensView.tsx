@@ -25,8 +25,8 @@ const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'agent:jobs': 'claim and complete approved purchases (buying agent)',
   'calendar:read': 'read the organization calendar (agents)',
   'calendar:write': 'create, edit and delete Internal/External meetings (agents)',
-  'dobby:read': 'read events and what they still need, programs, projects, the club calendar, and officers’ names, teams and Discord IDs (Dobby)',
-  'dobby:write': 'change events, projects and single meetings for the officer who asks Dobby, within what that officer may do',
+  'dobby:read': 'read events and what they still need, programs, projects, the club calendar, and officers’ names, teams and Discord IDs; check whether an address is an officer’s (Dobby)',
+  'dobby:write': 'change events, projects and single meetings, and read and change the officer’s own calendar email, for the officer who asks Dobby and within what they may do',
   'dobby:requests': 'create, submit and follow the asking officer’s own purchase and design requests; never approve or pay (Dobby)',
 };
 

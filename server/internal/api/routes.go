@@ -287,6 +287,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	// Dobby, the Discord bot (dobby.go), for an officer it names.
 	h("GET /api/agent/dobby/changes", (*Ctx).dobbyChanges, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/officers", (*Ctx).dobbyOfficers, serviceToken("dobby:read"))
+	h("POST /api/agent/dobby/officers/check", (*Ctx).dobbyOfficersCheck, serviceToken("dobby:read").andMore())
 	h("GET /api/agent/dobby/events", (*Ctx).dobbyEvents, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/events/{id}", (*Ctx).dobbyEvent, serviceToken("dobby:read"))
 	h("GET /api/agent/dobby/programs", (*Ctx).dobbyPrograms, serviceToken("dobby:read"))
@@ -302,6 +303,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 		h("GET /api/dobby/sign-in", (*Ctx).dobbySignIn, officer.browserOnly().orSignedOut())
 	}
 	// Appending a note to an event or project goes here: POST …/events/{id}/notes, dobby:write.
+	h("GET /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmail, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmailPut, serviceToken("dobby:write").andMore())
 	h("GET /api/agent/dobby/request-options", (*Ctx).dobbyRequestOptions, serviceToken("dobby:requests").andMore())
 	h("GET /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchases, serviceToken("dobby:requests").andMore())
 	h("POST /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchaseCreate, serviceToken("dobby:requests").andMore())
