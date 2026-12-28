@@ -361,6 +361,13 @@ func (c *Ctx) memberRestore() error {
 					return err
 				}
 			}
+			discord, err := live.Discord()
+			if err != nil {
+				return err
+			}
+			if err := w.SaveMemberDiscord(ctx, discord); err != nil {
+				return err
+			}
 			if leftOff, err = c.restoreMemberAccess(ctx, w, id); err != nil {
 				return err
 			}

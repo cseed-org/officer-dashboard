@@ -96,10 +96,12 @@ type NotionLink struct {
 
 type EventDetail struct {
 	EventListItem
-	URL         *string    `json:"url"`
-	Description *string    `json:"description"`
-	Notion      NotionLink `json:"notion"`
-	UpdatedAt   string     `json:"updatedAt"`
+	URL *string `json:"url"`
+	// Description is the officers' notes. LumaDescription is the public text on Luma.
+	Description     *string    `json:"description"`
+	LumaDescription *string    `json:"lumaDescription"`
+	Notion          NotionLink `json:"notion"`
+	UpdatedAt       string     `json:"updatedAt"`
 	// HostProfiles are the host officers with their role and teams, for the event page.
 	HostProfiles []HostProfile `json:"hostProfiles"`
 	// Luma is the event's Luma block: the plan, its link, and the status last read.

@@ -461,7 +461,10 @@ export const LumaGuestSetRequest = z.object({ status: z.enum(['approved', 'decli
 export const EventDetailResponse = z.object({
   event: EventListItem.extend({
     url: z.string().nullable(),
+    /** The officers' internal notes (Markdown). They never go to Luma, and Luma never writes them. */
     description: z.string().nullable(),
+    /** The public description on Luma, while Luma Plus is in force. Null: nobody ever wrote one; "": cleared. */
+    lumaDescription: z.string().nullable(),
     /** TODO(notion): placeholder is true while the NotionSync stub is in use (no page exists). */
     notion: z.object({ url: z.string().nullable(), placeholder: z.boolean() }),
     updatedAt: IsoDateTime,
@@ -508,7 +511,14 @@ export const EventUpsertRequest = z.object({
   hostOfficerIds: z.array(Id).max(50).optional(),
   /** Defaults to draft on create. */
   status: EventStatus.optional(),
-  description: z.string().max(5000).nullable().optional(),
+  /** The officers' internal notes, as Markdown. Never sent to Luma. */
+  description: z.string().max(20000).nullable().optional(),
+  /** The public description on Luma, as Markdown. Luma Plus sends it; on other plans it is only kept. Empty clears it on Luma too, unless nobody ever wrote one. */
+  lumaDescription: z.string().max(5000).nullable().optional(),
+  /** The stored text a new description was written from: 409 when the event holds another by now. */
+  descriptionWas: z.string().max(20000).nullable().optional(),
+  /** The same for lumaDescription. */
+  lumaDescriptionWas: z.string().max(5000).nullable().optional(),
   capacity: z.number().int().min(1).max(100000).nullable().optional(),
   hostSubteamId: Id.nullable().optional(),
   lumaUrl: LumaEventUrl.nullable().optional(),
@@ -1477,7 +1487,11 @@ export type ServiceTokensResponse = z.infer<typeof ServiceTokensResponse>;
 /** POST /api/admin/tokens */
 export const ServiceTokenCreateRequest = z.object({
   name: z.string().trim().min(1).max(100),
-  scopes: z.array(ServiceTokenScope).min(1),
+  /** Dobby's (`dobby:`) and the Discord bot's (`bot:`) each stay on a token of their own: it tells which bot is calling. */
+  scopes: z.array(ServiceTokenScope).min(1).refine((all) => {
+    const bots = all.map((s) => /^(dobby|bot):/.exec(s)?.[1]);
+    return bots.every((b) => b === bots[0]);
+  }, 'A bot’s token can’t hold other permissions as well. Create one token for each.'),
   /** Days until expiry; null = never. */
   expiresInDays: z.number().int().min(1).max(365).nullable().default(90),
 });
@@ -1710,6 +1724,8 @@ export type PersonActivityItem = z.infer<typeof PersonActivityItem>;
 export const OfficerActivityResponse = z.object({
   stats: z.object({ eventsHosted: z.number().int().min(0), openDesign: z.number().int().min(0), openPurchases: z.number().int().min(0) }),
   items: z.array(PersonActivityItem),
+  /** The bots that stop when this person's account is turned off: they use a key this person made. In the browser only, for people who may do that. */
+  stopsBots: z.array(z.enum(['dobby', 'public'])).optional(),
 });
 export type OfficerActivityResponse = z.infer<typeof OfficerActivityResponse>;
 export const CalendarWidgetUpdate = z.union([CalendarWidgetOptions, CalendarWidgetOptions.omit({ sources: true }).extend({ events: z.boolean(), design: z.boolean() })]);
@@ -2146,7 +2162,7 @@ export const ConnectionTestBody = z.object({values: ConnectionValues.optional()}
 export const ConnectionSaved = z.object({connection: Connection, test: ConnectionTest, reconnectRequired: z.number().int().min(0)});
 export const ConnectionCleared = z.object({connection: Connection, reconnectRequired: z.number().int().min(0)});
 
-type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
+type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | 'token:bot' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
 export interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
@@ -2330,6 +2346,8 @@ export const PersonProfile = z.object({
   offOfficers: z.array(PersonOfficer).default([]),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
+  /** The Discord accounts the membership site has for them, several after a merge. Null for anybody who isn't a member now. The id is text: JavaScript rounds a number that long. */
+  discord: z.array(z.object({ id: z.string(), username: z.string() })).nullable().default(null),
   /** This officer may merge them with another member. False with `MEMBER_MERGING=off`. */
   merging: z.boolean().default(false),
   /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
@@ -2575,8 +2593,28 @@ export type BotSettings = z.infer<typeof BotSettings>;
  * can lower it, so the bot takes any other number as a change.
  */
 export const BotSettingsResponse = z.object({revision: z.number().int().min(0), settings: BotSettings});
-/** What Settings shows an owner. `updatedBy` is a name. */
-export const DiscordBotSettings = BotSettingsResponse.extend({updatedAt: z.string().nullable(), updatedBy: z.string().nullable()});
+/** All the settings as the bot has them: an ID that isn't set is null, an empty list means none. */
+export const BotValues = z.object({
+ memberRoleId: DiscordId.nullable(), builderRoleId: DiscordId.nullable(), mentorRoleId: DiscordId.nullable(), officerRoleId: DiscordId.nullable(),
+ officerChannelId: DiscordId.nullable(), officerChannelViewerIds: BotIdList, mentionChannelIds: BotIdList, practiceMode: z.boolean(),
+});
+export type BotValues = z.infer<typeof BotValues>;
+/**
+ * POST /api/bot/settings/current: what the bot uses now, and what its own setup says. It reports after a
+ * start and after each revision that it applied or refused; the last report wins. `appliedRevision` is null
+ * while it uses none from the dashboard. Fields the dashboard doesn't know are ignored and not stored.
+ */
+export const BotReportBody = z.object({
+ appliedRevision: z.number().int().min(0).nullable(), refused: z.object({revision: z.number().int().min(0), setting: z.string().nullish()}).nullable(),
+ settings: BotValues, setupSettings: BotValues,
+});
+/** The last report as an owner sees it. `setting` is null when the dashboard doesn't know its name. */
+export const BotCurrent = BotReportBody.extend({
+ refused: z.object({revision: z.number().int().min(0), setting: BotValues.keyof().nullable()}).nullable(), reportedAt: z.string(),
+});
+export type BotCurrent = z.infer<typeof BotCurrent>;
+/** What Settings shows an owner. `updatedBy` is a name; `current` is null until the bot reports. */
+export const DiscordBotSettings = BotSettingsResponse.extend({updatedAt: z.string().nullable(), updatedBy: z.string().nullable(), current: BotCurrent.nullable()});
 export type DiscordBotSettings = z.infer<typeof DiscordBotSettings>;
 /**
  * PUT /api/settings/discord-bot replaces all of them: null is the same as missing, and {} goes back to the
@@ -2592,6 +2630,61 @@ export const DiscordBotSettingsPut = z.object({revision: z.number().int().min(0)
 export const LaunchpadRolesResponse = z.object({
  roles: z.array(z.object({discordId: z.string().min(1), kind: z.enum(['builder', 'mentor'])})),
 });
+
+/** `name`: discord, database, feed, model, …; an unknown one is fine. A name left out means "not known yet", not "fine". */
+export const BotCheck = z.object({ name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/), ok: z.boolean() });
+/** POST /api/bot/status, once a minute from each Discord bot. Unknown fields are ignored and never stored; no free text. */
+export const BotStatusRequest = z.object({
+  version: z.string().min(1).max(50),
+  startedAt: IsoDateTime,
+  practiceMode: z.boolean().nullable().optional(),
+  checks: z.array(BotCheck).max(10),
+});
+/** Only ever grows: bots ignore what they don't know. */
+export const BotStatusResponse = z.object({
+  apiVersion: z.literal(1),
+  /** One word for each thing this dashboard has for bots (docs/integrations.md#bots). */
+  features: z.array(z.string()),
+  clubTimezone: IanaTimezone,
+  now: IsoDateTime,
+  key: z.object({ expiresAt: IsoDateTime.nullable() }),
+});
+/** A service token of a bot: every one that isn't revoked, and the one the bot last called with even if it is. */
+export const BotKey = z.object({
+  id: Id,
+  name: z.string(),
+  prefix: z.string(),
+  scopes: z.array(ServiceTokenScope),
+  createdBy: z.string(),
+  /** Their account is on. */
+  creatorActive: z.boolean(),
+  /** They still hold what the key needs; without that the dashboard refuses it. */
+  creatorAllowed: z.boolean(),
+  createdAt: IsoDateTime,
+  lastUsedAt: IsoDateTime.nullable(),
+  expiresAt: IsoDateTime.nullable(),
+  revokedAt: IsoDateTime.nullable(),
+});
+export type BotKey = z.infer<typeof BotKey>;
+/** `waiting`: the dashboard itself started less than five minutes ago and hasn't heard from the bot since. */
+export const BotState = z.enum(['never', 'waiting', 'ok', 'degraded', 'offline']);
+export type BotState = z.infer<typeof BotState>;
+export const BotView = z.object({
+  /** `public`: the bot in the club's Discord server. */
+  bot: z.enum(['dobby', 'public']),
+  state: BotState,
+  lastSeenAt: IsoDateTime.nullable(),
+  version: z.string().nullable(),
+  startedAt: IsoDateTime.nullable(),
+  practiceMode: z.boolean().nullable(),
+  checks: z.array(BotCheck),
+  /** The key it last called with, which may be revoked since. */
+  keyId: Id.nullable(),
+  keys: z.array(BotKey),
+});
+export type BotView = z.infer<typeof BotView>;
+/** GET /api/settings/bots */
+export const SettingsBotsResponse = z.object({ bots: z.array(BotView) });
 
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
 export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'events']);
@@ -2689,6 +2782,85 @@ export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
 // ───────────────────────────── Endpoint index ─────────────────────────────
 
+// ───────────────────────────── Meeting notes ─────────────────────────────
+// docs/meeting-notes.md. Only an officer's browser session; never an agent.
+
+export const MeetingNoteStatus = z.enum(['draft', 'shared', 'private']);
+export type MeetingNoteStatus = z.infer<typeof MeetingNoteStatus>;
+export const MeetingNoteKind = z.enum(['in_person', 'discord', 'written']);
+export type MeetingNoteKind = z.infer<typeof MeetingNoteKind>;
+/** How far Dobby is; null for notes written by hand. */
+export const MeetingRecording = z.enum(['recording', 'processing', 'failed', 'done']);
+export type MeetingRecording = z.infer<typeof MeetingRecording>;
+export const MeetingItemKind = z.enum(['decision', 'update', 'task']);
+export type MeetingItemKind = z.infer<typeof MeetingItemKind>;
+export const MeetingCertainty = z.enum(['decided', 'proposed', 'unclear']);
+export type MeetingCertainty = z.infer<typeof MeetingCertainty>;
+const MeetingRef = z.object({ id: Id, name: z.string() });
+export type MeetingRef = z.infer<typeof MeetingRef>;
+/** `text`, `owner` and `due` are plain text. `done` is for tasks. */
+export const MeetingItem = z.object({
+  id: Id, kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string(), owner: z.string().nullable(), due: z.string().nullable(), done: z.boolean(),
+  events: z.array(MeetingRef), projects: z.array(MeetingRef),
+});
+export type MeetingItem = z.infer<typeof MeetingItem>;
+/** `mine`: the caller wrote or recorded it, and alone may share it, make it private or delete it. `deletesAt`: an unshared draft goes then. */
+export const MeetingNoteListItem = z.object({
+  id: Id, title: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable(), kind: MeetingNoteKind, status: MeetingNoteStatus, mine: z.boolean(), recorder: UserSummary,
+  events: z.array(MeetingRef), openTasks: z.number().int().nonnegative(), restricted: z.boolean(), recording: MeetingRecording.nullable(), recordingReason: z.string().nullable(),
+  deletesAt: IsoDateTime.nullable(),
+});
+export type MeetingNoteListItem = z.infer<typeof MeetingNoteListItem>;
+export const MeetingNotesResponse = page(MeetingNoteListItem);
+/** The owner identifies notes by club date, writer and status. The ID is for deletion. */
+export const FormerMeetingNotesResponse = z.object({
+  items: z.array(z.strictObject({ id: Id, date: IsoDate, recorder: z.string(), status: MeetingNoteStatus })),
+});
+/** Only shared notes name the events where an added part could not be found. */
+export const FormerMeetingDeleteResponse = z.object({ missing: z.boolean(), events: z.array(MeetingRef) });
+/** `summary` is Markdown. `event` is what the meeting was started for. */
+export const MeetingNote = MeetingNoteListItem.extend({
+  readOnly: z.boolean(),
+  event: MeetingRef.nullable(), attendees: z.array(UserSummary), summary: z.string(), gaps: z.array(z.string()), items: z.array(MeetingItem),
+  version: z.number().int(), createdAt: IsoDateTime, updatedAt: IsoDateTime, updatedBy: UserSummary.nullable(),
+});
+export type MeetingNote = z.infer<typeof MeetingNote>;
+export const MeetingNoteResponse = z.object({ meeting: MeetingNote });
+/** Always the whole notes. An event or project that is gone is left off. Items keep their `id`; new ones have none. */
+export const MeetingNoteCreateRequest = z.object({
+  title: z.string().trim().min(1).max(200), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable().optional(), kind: MeetingNoteKind,
+  attendeeIds: z.array(Id).max(200), eventId: Id.nullable().optional(), summary: z.string().max(4000).optional(), gaps: z.array(z.string().max(300)).max(60).optional(),
+  items: z.array(z.object({
+    id: Id.optional(), kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string().trim().min(1).max(500), owner: z.string().max(100).nullable().optional(),
+    due: z.string().max(100).nullable().optional(), done: z.boolean().optional(), eventIds: z.array(Id).max(20).optional(), projectIds: z.array(Id).max(20).optional(),
+  })).max(300),
+});
+export type MeetingNoteCreateRequest = z.infer<typeof MeetingNoteCreateRequest>;
+/** `version` is the one these notes were read at; 409 `changed` when they have another by now. */
+export const MeetingNoteSaveRequest = MeetingNoteCreateRequest.extend({ version: z.number().int().min(1) });
+/** Why a 409 refused, in `details.reason`. `full` also has `details.events`. */
+export const MeetingRefusal = z.enum(['changed', 'recording', 'restricted', 'full', 'parts_edited']);
+export type MeetingRefusal = z.infer<typeof MeetingRefusal>;
+/** What Share adds to an event's notes (`new`, exactly as it will land), or added: as written, edited there since, or gone from there. */
+export const MeetingPart = z.object({ event: MeetingRef, state: z.enum(['new', 'added', 'edited', 'gone']), text: z.string(), full: z.boolean() });
+export type MeetingPart = z.infer<typeof MeetingPart>;
+export const MeetingPartsResponse = z.object({ parts: z.array(MeetingPart), preview: z.string(), version: z.number().int() });
+/** `preview` and `version` as the parts were read. `edited`: what becomes of parts edited since; asked for with 409 `parts_edited`. */
+export const MeetingStepRequest = z.object({
+  version: z.number().int().min(1), preview: z.string().max(64), edited: z.enum(['remove', 'keep']).optional(), withoutDobby: z.boolean().optional(), confirmRestricted: z.boolean().optional(),
+});
+export type MeetingStepRequest = z.infer<typeof MeetingStepRequest>;
+const EventMeetingLine = z.object({
+  kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string(), owner: z.string().nullable(), due: z.string().nullable(), meetingId: Id, title: z.string(), at: IsoDateTime,
+});
+export type EventMeetingLine = z.infer<typeof EventMeetingLine>;
+/** What shared notes say about an event, latest first: three updates at most, the last thing decided, and up to 20 open tasks. Never from drafts or private notes. */
+export const EventMeetings = z.object({
+  event: MeetingRef, startsAt: z.string().nullable(), updates: z.array(EventMeetingLine), decision: EventMeetingLine.nullable(), openTasks: z.array(EventMeetingLine), openTaskCount: z.number().int().nonnegative(),
+});
+export type EventMeetings = z.infer<typeof EventMeetings>;
+export const EventMeetingsResponse = z.object({ events: z.array(EventMeetings) });
+
 // ───────────────────────────── Dobby ─────────────────────────────
 // /api/agent/dobby/*, for the club's Discord bot (docs/integrations.md#dobby). The header
 // X-Dobby-Officer names the officer a request is for, by Discord ID; every write also takes an
@@ -2758,6 +2930,33 @@ export const DobbyChangesQuery = z.strictObject({ cursor: z.string().optional() 
 export const DobbyChangesResponse = z.object({
   items: z.array(z.object({ type: z.enum(['event', 'program', 'project', 'meeting', 'officer', 'team', 'purchase_request', 'design_request']), id: z.string(), officerId: Id.nullable() })),
   cursor: z.string(), more: z.boolean(), reset: z.boolean(),
+});
+/**
+ * A meeting whose notes the named officer keeps; anyone else's is a 404. `draft` is null once they shared it or made it
+ * private. `textEdited`: they wrote in the notes. A `failed` recording may be one Dobby said nothing about for 28 hours.
+ */
+export const DobbyMeetingNoteResponse = z.object({ meeting: z.object({
+  id: Id, status: MeetingNoteStatus, recording: MeetingRecording.nullable(), url: z.string(), updatedAt: IsoDateTime,
+  draft: z.object({
+    title: z.string(), kind: MeetingNoteKind, startsAt: IsoDateTime, endsAt: IsoDateTime.nullable(), event: DobbyRef.nullable(), attendees: z.array(DobbyRef),
+    restricted: z.boolean(), textEdited: z.boolean(),
+  }).nullable(),
+}) });
+/** One begun in Discord. `restricted`: not every officer can read its channel; true when unsure. Attendees who aren't active officers, and an event that is gone, are left out. */
+export const DobbyMeetingNoteCreateRequest = z.strictObject({
+  title: z.string().trim().min(1).max(200), startsAt: IsoDateTime, endsAt: IsoDateTime.nullable().optional(), recording: z.enum(['recording', 'processing']),
+  restricted: z.boolean(), attendeeIds: z.array(Id).max(200).optional(), eventId: Id.nullable().optional(),
+});
+/** `reason` goes with `failed`, and only with it. */
+export const DobbyMeetingNoteStateRequest = z.strictObject({ recording: z.enum(['recording', 'processing', 'failed']), reason: z.string().trim().min(1).max(200).optional() });
+/** The first result goes below what the officer wrote meanwhile. Later ones replace the last; 409 `edited` when the officer wrote something. */
+export const DobbyMeetingNoteResultRequest = z.strictObject({
+  startsAt: IsoDateTime.optional(), endsAt: IsoDateTime.nullable().optional(), attendeeIds: z.array(Id).max(200).optional(),
+  summary: z.string().trim().max(4000), gaps: z.array(z.string().max(300)).max(20).optional(),
+  items: z.array(z.object({
+    kind: MeetingItemKind, certainty: MeetingCertainty, text: z.string().trim().min(1).max(500), owner: z.string().max(100).nullable().optional(), due: z.string().max(100).nullable().optional(),
+    eventIds: z.array(Id).max(20).optional(), projectIds: z.array(Id).max(20).optional(),
+  })).max(100),
 });
 const expectedUpdatedAt = IsoDateTime.describe('The updatedAt you last read; 409 when the record changed since.');
 export const DobbyEventPatchRequest = z.strictObject({
@@ -2857,7 +3056,10 @@ export const ENDPOINTS = {
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
  launchpadRoles: {method: 'GET', path: '/api/bot/launchpad-roles', auth: 'token:bot:launchpad-roles', response: LaunchpadRolesResponse},
+ /** `token:bot`: any service token with only one bot's scopes. The token says which bot is calling. */
+ botStatus: {method: 'POST', path: '/api/bot/status', auth: 'token:bot', body: BotStatusRequest, response: BotStatusResponse},
  botSettings: {method: 'GET', path: '/api/bot/settings', auth: 'token:bot:settings', response: BotSettingsResponse},
+ botSettingsCurrent: {method: 'POST', path: '/api/bot/settings/current', auth: 'token:bot:settings', body: BotReportBody, response: OkResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
  launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
  launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},
@@ -2908,6 +3110,17 @@ export const ENDPOINTS = {
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 
+  meetingNotes: { method: 'GET', path: '/api/meeting-notes', auth: 'officer', query: PageQuery, response: MeetingNotesResponse },
+  formerMeetingNotes: { method: 'GET', path: '/api/meeting-notes/former', auth: 'owner', response: FormerMeetingNotesResponse },
+  formerMeetingDelete: { method: 'DELETE', path: '/api/meeting-notes/former/:id', auth: 'owner', response: FormerMeetingDeleteResponse },
+  meetingNoteEvents: { method: 'GET', path: '/api/meeting-notes/events', auth: 'officer', response: EventMeetingsResponse },
+  meetingNoteCreate: { method: 'POST', path: '/api/meeting-notes', auth: 'officer', body: MeetingNoteCreateRequest, response: MeetingNoteResponse },
+  meetingNote: { method: 'GET', path: '/api/meeting-notes/:id', auth: 'officer', response: MeetingNoteResponse },
+  meetingNoteSave: { method: 'PUT', path: '/api/meeting-notes/:id', auth: 'officer', body: MeetingNoteSaveRequest, response: MeetingNoteResponse },
+  meetingNoteParts: { method: 'GET', path: '/api/meeting-notes/:id/parts', auth: 'officer', response: MeetingPartsResponse },
+  meetingNoteShare: { method: 'POST', path: '/api/meeting-notes/:id/share', auth: 'officer', body: MeetingStepRequest, response: MeetingNoteResponse },
+  meetingNotePrivate: { method: 'POST', path: '/api/meeting-notes/:id/private', auth: 'officer', body: MeetingStepRequest, response: MeetingNoteResponse },
+  meetingNoteDelete: { method: 'POST', path: '/api/meeting-notes/:id/delete', auth: 'officer', body: MeetingStepRequest, response: OkResponse },
  contactsList: { method: 'GET', path: '/api/contacts', auth: 'officer', query: ContactsQuery, response: z.object({ items: z.array(Contact) }) },
  contactCreate: { method: 'POST', path: '/api/contacts', auth: 'officer', body: ContactCreateRequest, response: ContactResponse },
  contactDetail: { method: 'GET', path: '/api/contacts/:id', auth: 'officer', response: ContactResponse },
@@ -2918,6 +3131,7 @@ export const ENDPOINTS = {
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer', auth: 'owner', body: OwnerTransferRequest, response: AdminUsersResponse },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
+  settingsBots: { method: 'GET', path: '/api/settings/bots', auth: 'audit_log_and_tokens', response: SettingsBotsResponse },
   backupSettingsGet: { method: 'GET', path: '/api/settings/backups', auth: 'manage_connections', response: BackupSettings },
   backupSettingsPut: { method: 'PUT', path: '/api/settings/backups', auth: 'manage_connections', body: BackupSettingsPut, response: BackupSettings },
   discordBotSettingsGet: { method: 'GET', path: '/api/settings/discord-bot', auth: 'owner', response: DiscordBotSettings },
@@ -3093,6 +3307,10 @@ export const ENDPOINTS = {
   dobbyOfficersCheck: { method: 'POST', path: '/api/agent/dobby/officers/check', auth: 'token:dobby:read', body: DobbyOfficersCheckRequest, response: DobbyOfficersCheckResponse },
   dobbyCalendarEmailGet: { method: 'GET', path: '/api/agent/dobby/calendar-email', auth: 'token:dobby:write', response: DobbyCalendarEmail },
   dobbyCalendarEmailPut: { method: 'PUT', path: '/api/agent/dobby/calendar-email', auth: 'token:dobby:write', body: DobbyCalendarEmailRequest, response: DobbyCalendarEmail },
+  dobbyMeetingNote: { method: 'GET', path: '/api/agent/dobby/meeting-notes/:id', auth: 'token:dobby:write', response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteCreate: { method: 'POST', path: '/api/agent/dobby/meeting-notes', auth: 'token:dobby:write', body: DobbyMeetingNoteCreateRequest, response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteState: { method: 'PUT', path: '/api/agent/dobby/meeting-notes/:id/state', auth: 'token:dobby:write', body: DobbyMeetingNoteStateRequest, response: DobbyMeetingNoteResponse },
+  dobbyMeetingNoteResult: { method: 'PUT', path: '/api/agent/dobby/meeting-notes/:id/result', auth: 'token:dobby:write', body: DobbyMeetingNoteResultRequest, response: DobbyMeetingNoteResponse },
   dobbyRequestOptions: { method: 'GET', path: '/api/agent/dobby/request-options', auth: 'token:dobby:requests', response: DobbyRequestOptionsResponse },
   dobbyPurchases: { method: 'GET', path: '/api/agent/dobby/purchase-requests', auth: 'token:dobby:requests', response: DobbyPurchasesResponse },
   dobbyPurchase: { method: 'GET', path: '/api/agent/dobby/purchase-requests/:id', auth: 'token:dobby:requests', response: DobbyPurchaseResponse },

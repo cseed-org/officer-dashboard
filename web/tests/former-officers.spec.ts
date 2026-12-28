@@ -89,3 +89,52 @@ test('the question is refused when their teams changed since it was asked', asyn
   await expect(question(page).getByRole('alert')).toContainText('changed since you looked');
   expect(await marcus(page)).toMatchObject({ active: true });
 });
+
+test('the question names the bots that stop, when they made a key a bot uses', async ({ page }) => {
+  await page.route(`**${MARCUS}/activity`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), stopsBots: ['dobby', 'public'] } });
+  });
+  await manage(page);
+  await page.locator('[data-make-former]').click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once, because they use a key that Marcus Chen made.');
+  expect(await overflow(page)).toEqual([]);
+  await question(page).locator('[data-confirm-no]').click();
+  await profile(page).getByRole('button', { name: 'Deactivate officer' }).click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once');
+  await question(page).locator('[data-confirm-no]').click();
+  await page.goto('/settings#accounts');
+  await settle(page);
+  await page.getByRole('button', { name: 'Actions for Marcus Chen' }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once');
+});
+
+test('a failed activity check is visible before turning an account off', async ({ page }) => {
+  await page.route(`**${MARCUS}/activity`, (route) => route.fulfill({ status: 503 }));
+  await manage(page);
+  await page.locator('[data-make-former]').click();
+  await expect(question(page)).toContainText("Couldn't check whether a bot uses a key of theirs.");
+});
+
+test('Accounts shows the pending bot check and explains a failed lookup', async ({ page }) => {
+  await page.goto('/settings#accounts');
+  await settle(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**${MARCUS}/activity`, async (route) => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  });
+  await page.getByRole('button', { name: 'Actions for Marcus Chen' }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
+  const checking = page.getByText('Checking for bots using their keys');
+  try {
+    await expect(checking).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(question(page)).toContainText("Couldn't check whether a bot uses a key of theirs.");
+  await expect(checking).toHaveCount(0);
+});

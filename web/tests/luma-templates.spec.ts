@@ -75,8 +75,8 @@ test('hosts: the avatar row shows the lead first with a ring, then opens into th
     // The lead is always a host, and is first.
     const detail = await page.request.get(`/api/events/${id}`).then((r) => r.json());
     expect(detail.event.hostProfiles[0]).toMatchObject({ id: me, lead: true });
-    // The description sits below the details, at the bottom of the page.
-    await expect(page.locator('[data-event-description]')).toContainText('Bring a laptop.');
+    // The notes sit below the details, at the bottom of the page.
+    await expect(page.locator('[data-event-notes]')).toContainText('Bring a laptop.');
     expect(await overflow(page)).toEqual([]);
     // Reduced motion: the list opens without a transition.
     await page.emulateMedia({ reducedMotion: 'reduce' });

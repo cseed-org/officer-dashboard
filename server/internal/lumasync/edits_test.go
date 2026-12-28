@@ -57,7 +57,7 @@ func (e *env) edit(id string, p store.EventPatch) {
 		if err := e.s.Relinked(e.ctx, w, was); err != nil {
 			return err
 		}
-		return e.s.Saved(e.ctx, w, id, nil)
+		return e.s.Edited(e.ctx, w, was, nil)
 	})
 }
 
@@ -221,7 +221,7 @@ func TestALateCancellationDoesNotUndoANewerEdit(t *testing.T) {
 	e.s.Pass(e.ctx)
 	signed := e.now.Add(time.Minute)
 	e.now = e.now.Add(2 * time.Minute)
-	e.edit("ev-1", store.EventPatch{Status: text("published")})
+	e.edit("ev-1", store.EventPatch{Name: text("Renamed here")})
 	data := map[string]any{"id": "evt-ev-1"}
 	if got := e.apply("late", "event.canceled", data, signed); got != "dashboard newer" || e.get("ev-1").Status != "published" || changed != 0 {
 		t.Fatalf("late cancellation: %s, status %s, %d calendar changes", got, e.get("ev-1").Status, changed)
@@ -464,6 +464,7 @@ func TestACapacityOnlyLumaHasIsLeftAlone(t *testing.T) {
 // try that links. A changed link drops it: the other Luma event keeps its details.
 func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 	edit, link := &store.EventPatch{Name: text("Edited")}, &store.EventPatch{LumaURL: text("https://lu.ma/second")}
+	notes := &store.EventPatch{Description: text("INTERNAL-NOTES: longer")}
 	down := errors.New("Luma is down")
 	for _, c := range []struct {
 		name            string
@@ -474,6 +475,10 @@ func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 		{"an edit during a try", edit, nil, down, 1},
 		{"an edit between two tries", nil, edit, down, 1},
 		{"an edit after a refused link", nil, edit, errBadLink, 1},
+		{"notes during a try", notes, nil, down, 0},
+		{"notes between two tries", nil, notes, down, 0},
+		{"notes after a refused link", nil, notes, errBadLink, 0},
+		{"an edit, then notes", edit, notes, down, 1},
 		{"another link during a try", link, nil, down, 0},
 		{"an edit, then another link", edit, link, down, 0},
 	} {
@@ -511,6 +516,26 @@ func TestAnEditBeforeTheLinkIsSentAfterIt(t *testing.T) {
 		if v := e.view("ev-1"); tries != 3 || v.LumaEventID == nil || adopted != want || len(sent) != c.sent || c.sent == 1 && sent[0] != "Edited" {
 			t.Errorf("%s: %d tries, adopted %q, sent %v, want %d", c.name, tries, adopted, sent, c.sent)
 		}
+	}
+}
+
+// Notes saved while the event is being linked send nothing after it either: Luma keeps its details.
+func TestNotesDuringTheLinkSendNothing(t *testing.T) {
+	e, h := hookedEnv(t)
+	e.event("ev-1", "published", "https://lu.ma/first", e.now.Add(96*time.Hour))
+	e.saved("ev-1", nil)
+	adopt, updates := h.publish, 0
+	h.publish = func(ev Event) (Link, error) {
+		e.edit("ev-1", store.EventPatch{Description: text("INTERNAL-NOTES: longer")})
+		return adopt(ev)
+	}
+	h.update = func(Event) error { updates++; return nil }
+	for range 3 {
+		e.s.Pass(e.ctx)
+		e.now = e.now.Add(retryPush + time.Minute)
+	}
+	if v := e.view("ev-1"); v.LumaEventID == nil || updates != 0 {
+		t.Fatalf("linked to %v, %d updates", v.LumaEventID, updates)
 	}
 }
 

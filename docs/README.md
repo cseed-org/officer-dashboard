@@ -25,10 +25,11 @@
 
 - [Organization calendar](org-calendar.md): meetings, invitations and Google sync.
 - [Home calendar](calendar-widget.md): the widget and its feed.
+- [Meeting notes](meeting-notes.md): drafts, sharing, and what lands in an event's notes.
 - [Weekly programs](programs.md): recurring sessions and their exceptions.
 - [Buildspace + Launchpad](launchpad-cohorts.md): cohorts, projects, builders, mentors, the portal and the Discord bot.
 - [Accounting](accounting.md): the ledger, purchases and reports.
-- [Members](members.md): merging two records of one member, and undoing it.
+- [Members](members.md): the Discord account on a member's page, merging two records of one member, and undoing it.
 - [Integrations](integrations.md): CSV import, Luma, Google Drive, Discord, Cloudflare and service tokens.
 - [MCP agents](mcp.md): connect an AI agent with your own permissions.
 - [Rich text and live typing](live-typing.md): the Markdown editor and its live channel.

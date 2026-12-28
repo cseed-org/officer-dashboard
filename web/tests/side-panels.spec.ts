@@ -264,10 +264,10 @@ test('live typing reaches the full page: the panel and the page are the same pre
   const ev = (await r.json()).event as { id: string };
   try {
     await b.page.goto(`/events/${ev.id}`);
-    const shown = pageDialog(b.page).locator('[data-event-description]');
-    await expect(shown).toContainText('No description yet');
+    const shown = pageDialog(b.page).locator('[data-event-notes]');
+    await expect(shown).toContainText('No notes yet');
     await a.page.goto(`/events?edit=${ev.id}`);
-    const desc = openDialog(a.page).getByRole('textbox', { name: /^Description/ });
+    const desc = openDialog(a.page).getByRole('textbox', { name: /^Notes/ });
     await expect(desc).toHaveAttribute('contenteditable', 'true');
     await desc.click();
     await a.page.keyboard.type('Doors at six');

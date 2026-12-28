@@ -68,7 +68,7 @@ test('retention falls back to 24 hourly copies, with the first of the hour, and 
  expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(1);
 });
 test('daily and weekly retention preserves 30 recent dailies, a monthly recovery point, 4 weeklies and the first of the week', async () => {
- for (const [kind,total] of [['daily',32],['d1-weekly',6]] as const) {
+ for (const [kind,total] of [['daily',32],['d1-weekly',7]] as const) {
   for (let n=0;n<total;n++) {
    const id=kind+n;
    expect((await call('/snapshots','POST',{id,kind,size:3,chunks:1,sha256:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'})).status).toBe(201);
@@ -78,8 +78,9 @@ test('daily and weekly retention preserves 30 recent dailies, a monthly recovery
  }
  await call('/prune','POST',{hourly:48});
  const snapshots=await (await call('/snapshots')).json() as any[];
- expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(31);
- expect(snapshots.filter(s=>s.kind==='d1-weekly')).toHaveLength(5);
+ // One more if the day (or the week) just turned: its first copy stays too.
+ expect(snapshots.filter(s=>s.kind==='daily').length-30).toBeOneOf([1,2]);
+ expect(snapshots.filter(s=>s.kind==='d1-weekly').length-4).toBeOneOf([1,2]);
 });
 test('concurrent reservations cannot overcommit storage', async () => {
  const responses=await Promise.all(Array.from({length:12},(_,n)=>call('/snapshots','POST',{id:'budget'+n,kind:'hourly',size:24700000,chunks:13,sha256:'0'.repeat(64)})));

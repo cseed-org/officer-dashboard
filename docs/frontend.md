@@ -74,6 +74,7 @@ and `404.html` for anything else (status 404).
 | `/officers` | `officers/index.html` | Officers: the directory for everyone (Officers, Club support contacts, Former officers) and `?tab=invites` (needs **Invite and add officers**). `?invite=new` opens the invite form, `?invite=<inviteId>` fills it from that invite, `?group=new` opens Invite a group, `?group=<groupId>` a group invite, `?profile=me` opens My profile. `?tab=access\|tokens\|audit` go to the Settings panels. With **Approve sign-in changes**, a notice names who gets no sign-in code and whose sign-in email needs a look, and one red line links to Settings → Sign-in list while the sync is paused, waiting for approval, failing or its token expires within 30 days |
 | `/officers?person=<userId\|contactId>` · `/contacts?person=<contactId>` | (same pages) | person drawer; old `?id=` detail links on Members and Contacts are rewritten to `?person=` |
 | `/contacts` | `contacts/index.html` | External Contacts: `?tab=speakers\|mentors\|support` (else Everyone), speaking history and outreach. `?new=1` opens the Add contact form |
+| `/meeting-notes` | `meeting-notes/index.html` | [Meeting notes](meeting-notes.md): the meetings, or `?tab=events` for the latest on each event. `?new=1` opens the form, `?id=<id>` the notes |
 | `/design` | `design/index.html` | Design board; query parameters select views, filters, requests and the new-request form |
 | `/onboarding` | `onboarding/index.html` | Officer welcome, four steps and a review |
 | `/org-setup` | `org-setup/index.html` | [Organization setup](api.md#organization-setup-and-teams), for the owner of a new install; `?step=`, `?return=review` |
@@ -88,7 +89,7 @@ and `404.html` for anything else (status 404).
 | `/join` | `join/index.html` | Where a [group invite](api.md#group-invites)'s link lands: `?invite=<token>`, `?error=unavailable\|own_invite\|state\|discord` |
 | `/speakers` | Go redirect | 308 to `/contacts?tab=speakers`, keeping the rest of the query string |
 | `/buildspace` | Go redirect | 301 to `/buildspace-launchpad`, preserving the query string |
-| `/events/<id>` · `/requests/<id>` · `/design/<id>` · `/members/<id>` · `/officers/<id>` · `/contacts/<id>` · `/buildspace/<personId>` · `/buildspace/projects/<id>` · `/buildspace/programs/<id>` | the list page (`events/`, `finance/`, `design/`, `members/`, `officers/`, `contacts/`, `buildspace-launchpad/` `index.html`) | A record's full page (see Side panels below), status 200. `/events/import` and `/requests/new` are not records |
+| `/events/<id>` · `/requests/<id>` · `/design/<id>` · `/meeting-notes/<id>` · `/members/<id>` · `/officers/<id>` · `/contacts/<id>` · `/buildspace/<personId>` · `/buildspace/projects/<id>` · `/buildspace/programs/<id>` | the list page (`events/`, `finance/`, `design/`, `meeting-notes/`, `members/`, `officers/`, `contacts/`, `buildspace-launchpad/` `index.html`) | A record's full page (see Side panels below), status 200. `/events/import` and `/requests/new` are not records |
 | anything else | `404.html` | |
 
 `/api/*` and `/auth/*` are the backend's. Sign-out is a form `POST /auth/logout`.

@@ -42,7 +42,7 @@ func RequiresOfficerSession(path string) bool {
 }
 
 // RedirectSections are the top-level page sections a post-login redirect may land in (besides "/").
-var RedirectSections = []string{"calendar", "buildspace", "buildspace-launchpad", "launchpad", "events", "requests", "finance", "admin", "settings", "setup", "officers", "members", "speakers", "contacts", "design", "onboarding", "org-setup", "oauth", "analytics", "dobby"}
+var RedirectSections = []string{"calendar", "buildspace", "buildspace-launchpad", "launchpad", "events", "meeting-notes", "requests", "finance", "admin", "settings", "setup", "officers", "members", "speakers", "contacts", "design", "onboarding", "org-setup", "oauth", "analytics", "dobby"}
 
 // SafeNext returns the post-login redirect target, or "/" unless it is one of the app's own
 // pages. Layers, each enough on its own for the cases it covers:

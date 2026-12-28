@@ -78,7 +78,7 @@ export const ATTACHMENT_MIME_TYPES = [
 ] as const;
 export const CSV_MAX_BYTES = 5 * 1024 * 1024;
 
-export const SEARCH_KINDS = ['event', 'request', 'user', 'account', 'contact'] as const;
+export const SEARCH_KINDS = ['event', 'request', 'user', 'account', 'contact', 'meeting'] as const;
 export const DESIGN_STAGES = ['new', 'accepted', 'in-progress', 'in-review', 'delivered'] as const;
 export const DESIGN_TYPES = ['poster', 'social', 'slides', 'merch', 'video', 'other'] as const;
 export const DESIGN_INDICATORS = ['needs-design', 'requested', 'not-needed', 'done'] as const;

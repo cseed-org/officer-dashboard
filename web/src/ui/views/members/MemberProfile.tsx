@@ -329,6 +329,7 @@ function About({ me, p, onUndone, onUnlinked, onStale, onUndoMerge }: { me: Curr
           ...(m.preferred_name && m.preferred_name !== m.first_name ? [['Goes by', m.preferred_name]] : []),
           ...(m.pronouns ? [['Pronouns', m.pronouns]] : []),
           ['Joined', fmtDate(m.join_date.slice(0, 10))],
+          ...(p.discord ? [['Discord', p.discord.map((d) => `${d.username} (ID ${d.id})`).join(', ') || 'Not linked']] : []),
         ] as [string, string][])
       : []),
   ];

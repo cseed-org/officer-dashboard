@@ -92,10 +92,11 @@ func moveBack(ctx context.Context, q *store.Queries, m store.MemberMerge, kept, 
 		return nil, errors.New("the merge has no record of what it moved in the dashboard")
 	}
 	back.Moved = *m.Moved
-	var errs [3]error
+	var errs [4]error
 	back.Merged, errs[0] = personOf(m.Plan.Last().Kept)
 	back.Kept, errs[1] = personOf(kept)
 	back.Extra, errs[2] = personOf(extra)
+	back.Discord, errs[3] = cloudflare.MemberRecord{Linked: m.Plan.Rows}.Discord()
 	if err := errors.Join(errs[:]...); err != nil {
 		return nil, err
 	}

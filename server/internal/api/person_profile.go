@@ -42,8 +42,10 @@ type PersonProfileDTO struct {
 	OffOfficers   []PersonOfficerDTO `json:"offOfficers"`
 	Figures       PersonFiguresDTO   `json:"figures"`
 	Emails        []PersonEmailDTO   `json:"emails"`
-	Events        []PersonEventDTO   `json:"events"`
-	Merges        []PersonMergeDTO   `json:"merges"`
+	// Discord are the member's Discord accounts, null for anybody who isn't a member now.
+	Discord []PersonDiscordDTO `json:"discord"`
+	Events  []PersonEventDTO   `json:"events"`
+	Merges  []PersonMergeDTO   `json:"merges"`
 	// Merging: this officer may merge the member with another one. Merge is one that can still be
 	// undone or isn't settled, for them only.
 	Merging bool            `json:"merging"`
@@ -80,6 +82,12 @@ type PersonEmailDTO struct {
 	Source      string  `json:"source"`
 	ConfirmedBy *string `json:"confirmedBy"`
 	ConfirmedAt *string `json:"confirmedAt"`
+}
+
+// PersonDiscordDTO is a Discord account that the membership site's bot has linked to the member.
+type PersonDiscordDTO struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
 }
 
 type PersonEventDTO struct {
@@ -206,6 +214,16 @@ func (c *Ctx) memberProfile(ctx context.Context, q *store.Queries, id string) (*
 			}
 		}
 		out.Emails = append(out.Emails, d)
+	}
+	if kept == nil {
+		linked, err := q.MemberDiscord(ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		out.Discord = []PersonDiscordDTO{}
+		for _, a := range linked[p.ID] {
+			out.Discord = append(out.Discord, PersonDiscordDTO{a.ID, a.Username})
+		}
 	}
 	accounts, err := c.memberOfficerAccounts(ctx, q, p.ID, kept != nil)
 	if err != nil {

@@ -22,8 +22,7 @@ import { DesignSection, designSummary } from './DesignSection';
 import { OfficerPicker } from './HostPickers';
 import { WhenFields } from './WhenFields';
 import { LumaSlot } from './luma/LumaSlot';
-import { usePresence } from '../../../lib/live';
-import { RichText } from '../../richtext/RichText';
+import { changedTexts, emptyLumaNote, EventTextFields, type EventTextValues, textsRefused, textsSaved, useEventTexts, usesLumaText } from './EventTexts';
 
 type Detail = EventDetailResponse['event'];
 /** What the footer says. `go`: where publishing is done, for a saved event. */
@@ -33,7 +32,7 @@ type Flash = Note & { tone: 'positive' | 'negative' };
 const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const COVER_MAX = 5 * 1024 * 1024;
 
-interface Draft {
+interface Draft extends EventTextValues {
   name: string;
   /** "No set date yet": plan with a tentative date range instead of a start/end. */
   tentative: boolean;
@@ -45,7 +44,6 @@ interface Draft {
   hostOfficerIds: string[];
   /** The lead ("" until one is picked: older events can have none). */
   hostUserId: string;
-  description: string;
   capacity: string;
   status: EventStatus;
   /** "Needs design" toggle: unchecked means not_needed. Unknown stays unknown until changed. */
@@ -55,7 +53,7 @@ interface Draft {
   noLuma: boolean;
 }
 
-const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', when: blankWhen, location: '', hostTeamIds: [], hostOfficerIds: [], hostUserId: '', description: '', capacity: '', status: 'draft', designNeed: 'unknown', lumaUrl: '', noLuma: false };
+const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', when: blankWhen, location: '', hostTeamIds: [], hostOfficerIds: [], hostUserId: '', description: '', lumaDescription: '', capacity: '', status: 'draft', designNeed: 'unknown', lumaUrl: '', noLuma: false };
 
 function fromEvent(e: Detail): Draft {
   return {
@@ -69,6 +67,7 @@ function fromEvent(e: Detail): Draft {
     hostOfficerIds: e.hostOfficers.map((u) => u.id),
     hostUserId: e.host?.id ?? '',
     description: e.description ?? '',
+    lumaDescription: e.lumaDescription ?? '',
     capacity: e.capacity === null ? '' : String(e.capacity),
     status: e.status,
     designNeed: e.designNeed,
@@ -173,7 +172,7 @@ function EditorForm({
   const savedNeed = event?.designNeed ?? 'unknown';
   const plan = lookups.lumaPlan;
   const hostTouched = useRef(false);
-  const descLive = usePresence(event ? `event:${event.id}` : null, 'description');
+  const texts = useEventTexts(event?.id);
   const set = (k: keyof Draft) => (e: Event) => {
     if (k === 'hostUserId') hostTouched.current = true;
     setD({ ...d, [k]: (e.currentTarget as HTMLInputElement).value });
@@ -258,7 +257,7 @@ function EditorForm({
       hostTeamIds: d.hostTeamIds,
       hostOfficerIds: d.hostOfficerIds.filter((id) => id !== d.hostUserId),
       hostUserId: d.hostUserId,
-      description: d.description.trim() || null,
+      ...changedTexts(d, clean),
       capacity: d.capacity.trim() ? Number(d.capacity) : null,
       ...(event ? { status: d.status } : {}),
       ...(d.designNeed !== savedNeed ? { designNeed: d.designNeed } : {}),
@@ -272,10 +271,11 @@ function EditorForm({
     try {
       const saved = event ? await api('eventUpdate', { params: { id: event.id }, body }) : await api('eventCreate', { body });
       sid = saved.event.id;
-      descLive?.saved(body.description ?? '');
+      textsSaved(texts, body);
     } catch (err) {
       const fields = fieldErrors(err);
       setErrors(fields);
+      textsRefused(texts, fields);
       setMessage({ tone: 'negative', text: errorMessage(err) });
       if (Object.keys(fields).length) refuse();
       else requestAnimationFrame(() => requestAnimationFrame(() => nowhere() && from?.focus()));
@@ -492,14 +492,12 @@ function EditorForm({
               <DesignSection need={d.designNeed} savedNeed={savedNeed} canSkip={canSkipDesign} eventId={id} requests={requests} onNeed={(designNeed) => setD({ ...d, designNeed })} leave={leave} />
             </Fold>
           </Folds>
-          <Field id="ev-description" label="Description" error={errors.description}>
-            <RichText maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} onAdopt={(description) => setClean((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description)} />
-          </Field>
+          <EventTextFields value={d} saved={clean} errors={errors} live={texts} luma={usesLumaText(plan, d.noLuma) || !!errors.lumaDescription} onLuma={!!event?.luma.lumaEventId} onChange={(v) => setD((cur) => ({ ...cur, ...v }))} onAdopt={(v) => setClean((cur) => ({ ...cur, ...v }))} />
         </div>
       </DrawerBody>
       <DrawerFoot>
         <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
-          {note.text}
+          {note.text}{said?.tone !== 'negative' && emptyLumaNote(plan, d, event)}
           {id && note.go && (
             <>
               {' '}

@@ -275,7 +275,7 @@ export function MemberDirectory({ me, list, onList, managing, onManaged }: { me:
               ),
             }}
           >
-            <ToolbarSearch id="member-search" label="Search members" value={search} placeholder="Name or email" onInput={setSearch} />
+            <ToolbarSearch id="member-search" label="Search members" value={search} placeholder="Name, email or Discord name" onInput={setSearch} />
           </Toolbar>
         </div>
         {!!error && (

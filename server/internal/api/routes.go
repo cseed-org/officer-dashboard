@@ -20,7 +20,9 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/buildspace-launchpad/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve, officer)
 	h("POST /api/ingest/buildspace-launchpad", (*Ctx).buildspaceIngest, serviceToken("ingest:buildspace").andMore())
 	h("GET /api/bot/launchpad-roles", (*Ctx).launchpadRoles, serviceToken("bot:launchpad-roles").andMore())
+	h("POST /api/bot/status", (*Ctx).botStatus, anyBotToken())
 	h("GET /api/bot/settings", (*Ctx).botSettings, serviceToken("bot:settings").andMore())
+	h("POST /api/bot/settings/current", (*Ctx).botSettingsCurrent, serviceToken("bot:settings").andMore())
 	h("PUT /api/buildspace-launchpad/schedule", (*Ctx).buildspaceSchedulePut, holds(auth.OrganizationSettings))
 
 	// Launchpad cohorts, portal accounts, mentor roster (docs/launchpad-cohorts.md). Canonical prefix only.
@@ -127,6 +129,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("DELETE /api/settings/luma/key", (*Ctx).lumaKeyDelete, owner.browserOnly())
 	h("POST /api/settings/luma/test", (*Ctx).lumaTest, holds(auth.ManageConnections).browserOnly())
 	h("POST /api/settings/luma/webhook", (*Ctx).lumaWebhook, holds(auth.ManageConnections).browserOnly())
+	h("GET /api/settings/bots", (*Ctx).settingsBots, holds(auth.AuditLogAndTokens).browserOnly())
 	h("GET /api/settings/discord-messages", (*Ctx).discordMessagesGet, holds(auth.ManageConnections).browserOnly())
 	h("PUT /api/settings/discord-messages", (*Ctx).discordMessagesPut, holds(auth.ManageConnections).browserOnly())
 	h("POST /api/settings/discord-messages/{id}/test", (*Ctx).discordMessageTest, holds(auth.ManageConnections).browserOnly())
@@ -173,6 +176,19 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/search", (*Ctx).search, officer.andMore())
 	h("GET /api/live", (*Ctx).liveStream, officer.browserOnly())
 	h("POST /api/live", (*Ctx).livePost, officer.browserOnly().andMore())
+
+	// Meeting notes (meeting_notes.go). Not MCP tools, and no agent may call them.
+	h("GET /api/meeting-notes", (*Ctx).meetingNotesList, officer.browserOnly())
+	h("GET /api/meeting-notes/former", (*Ctx).formerMeetingNotes, owner.browserOnly())
+	h("DELETE /api/meeting-notes/former/{id}", (*Ctx).formerMeetingDelete, owner.browserOnly().andMore())
+	h("GET /api/meeting-notes/events", (*Ctx).meetingNoteEvents, officer.browserOnly())
+	h("POST /api/meeting-notes", (*Ctx).meetingNoteCreate, officer.browserOnly())
+	h("GET /api/meeting-notes/{id}", (*Ctx).meetingNoteGet, officer.browserOnly().andMore())
+	h("PUT /api/meeting-notes/{id}", (*Ctx).meetingNoteSave, officer.browserOnly().andMore())
+	h("GET /api/meeting-notes/{id}/parts", (*Ctx).meetingPartsGet, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/share", (*Ctx).meetingShare, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/private", (*Ctx).meetingMakePrivate, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/delete", (*Ctx).meetingDelete, officer.browserOnly().andMore())
 
 	h("GET /api/contacts", (*Ctx).contactsList, officer)
 	h("POST /api/contacts", (*Ctx).contactCreate, officer)
@@ -302,9 +318,12 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 		h("GET /api/agent/dobby/sign-in-key", (*Ctx).dobbySignInKey, serviceToken("dobby:read"))
 		h("GET /api/dobby/sign-in", (*Ctx).dobbySignIn, officer.browserOnly().orSignedOut())
 	}
-	// Appending a note to an event or project goes here: POST …/events/{id}/notes, dobby:write.
 	h("GET /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmail, serviceToken("dobby:write").andMore())
 	h("PUT /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmailPut, serviceToken("dobby:write").andMore())
+	h("GET /api/agent/dobby/meeting-notes/{id}", (*Ctx).dobbyMeetingNoteGet, serviceToken("dobby:write").andMore())
+	h("POST /api/agent/dobby/meeting-notes", (*Ctx).dobbyMeetingNoteCreate, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/meeting-notes/{id}/state", (*Ctx).dobbyMeetingNoteState, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/meeting-notes/{id}/result", (*Ctx).dobbyMeetingNoteResult, serviceToken("dobby:write").andMore())
 	h("GET /api/agent/dobby/request-options", (*Ctx).dobbyRequestOptions, serviceToken("dobby:requests").andMore())
 	h("GET /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchases, serviceToken("dobby:requests").andMore())
 	h("POST /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchaseCreate, serviceToken("dobby:requests").andMore())

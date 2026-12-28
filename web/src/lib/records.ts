@@ -24,6 +24,7 @@ export const RECORD_ROUTES: RecordRoute[] = [
   { prefix: '/events', list: '/events', param: 'id', label: 'Events', reserved: ['import'] },
   { prefix: '/requests', list: '/finance', param: 'id', label: 'Requests & Finance', reserved: ['new'] },
   { prefix: '/design', list: '/design', param: 'id', label: 'Design' },
+  { prefix: '/meeting-notes', list: '/meeting-notes', param: 'id', label: 'Meeting Notes' },
   { prefix: '/members', list: '/members', param: 'person', label: 'Members' },
   { prefix: '/officers', list: '/officers', param: 'person', label: 'Board/Officers' },
   { prefix: '/contacts', list: '/contacts', param: 'person', label: 'External Contacts' },

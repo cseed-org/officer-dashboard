@@ -18,7 +18,7 @@ import (
 var bearerRE = regexp.MustCompile(`(?i)^Bearer ([^\s]+)$`)
 
 // authenticateToken checks the Bearer service token and its scope. Reads leave token
-// state unchanged, except Dobby's (dobbyUsed); mutations stamp last_used_at inside their own transaction.
+// state unchanged, except a bot's (tokenUsed); mutations stamp last_used_at inside their own transaction.
 func (c *Ctx) authenticateToken(scope string) (*store.ServiceToken, error) {
 	t, err := c.serviceTokenIn(c.S.db.Read(), scope)
 	if err == nil {
@@ -30,40 +30,58 @@ func (c *Ctx) authenticateToken(scope string) (*store.ServiceToken, error) {
 // serviceTokenIn also runs inside mutation transactions: a slow body cannot
 // outlive revocation, expiry, a scope change or its creator's authority.
 func (c *Ctx) serviceTokenIn(q *store.Queries, scope string) (*store.ServiceToken, error) {
-	m := bearerRE.FindStringSubmatch(c.R.Header.Get("Authorization"))
-	if m == nil {
-		return nil, fail(401, "unauthenticated", "Service token required")
-	}
-	t, err := q.TokenByHash(c.Context(), auth.SHA256Hex(m[1]))
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, fail(401, "unauthenticated", "Invalid or expired service token")
-	}
+	t, creator, err := c.liveTokenIn(q)
 	if err != nil {
 		return nil, err
 	}
-	if t.RevokedAt != nil || (t.ExpiresAt != nil && *t.ExpiresAt <= c.S.nowMs()) {
-		return nil, fail(401, "unauthenticated", "Invalid or expired service token")
-	}
-	// A token acts with its creator's authority: it is refused while the creator
-	// lacks that authority, even if the revocation on deactivation was somehow missed.
-	creator, err := q.UserByID(c.Context(), t.CreatedBy)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
-	}
-	if creator == nil || !hasPermission(c.Context(), q, creator, auth.AuditLogAndTokens) {
-		return nil, fail(401, "unauthenticated", "Invalid or expired service token")
-	}
-	has := false
-	for _, s := range t.Scopes {
-		has = has || s == scope
-	}
-	if !has {
+	if !slices.Contains(t.Scopes, scope) {
 		return nil, forbidden("Service token lacks required scope")
 	}
 	if permission := serviceScopePermission(scope); permission != "" && !hasPermission(c.Context(), q, creator, permission) {
 		return nil, forbidden("Service token creator lacks the permission for this scope")
 	}
 	return t, nil
+}
+
+// botTokenIn accepts any token that belongs to one bot, and says which.
+func (c *Ctx) botTokenIn(q *store.Queries) (*store.ServiceToken, string, error) {
+	t, _, err := c.liveTokenIn(q)
+	if err != nil {
+		return nil, "", err
+	}
+	bot := botOf(t.Scopes)
+	if bot == "" {
+		return nil, "", forbidden("This service token doesn't belong to one bot")
+	}
+	return t, bot, nil
+}
+
+// liveTokenIn is the request's token, whatever its scopes, and who created it.
+func (c *Ctx) liveTokenIn(q *store.Queries) (*store.ServiceToken, *store.User, error) {
+	m := bearerRE.FindStringSubmatch(c.R.Header.Get("Authorization"))
+	if m == nil {
+		return nil, nil, fail(401, "unauthenticated", "Service token required")
+	}
+	t, err := q.TokenByHash(c.Context(), auth.SHA256Hex(m[1]))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil, fail(401, "unauthenticated", "Invalid or expired service token")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if t.RevokedAt != nil || (t.ExpiresAt != nil && *t.ExpiresAt <= c.S.nowMs()) {
+		return nil, nil, fail(401, "unauthenticated", "Invalid or expired service token")
+	}
+	// A token acts with its creator's authority: it is refused while the creator
+	// lacks that authority, even if the revocation on deactivation was somehow missed.
+	creator, err := q.UserByID(c.Context(), t.CreatedBy)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, nil, err
+	}
+	if creator == nil || !hasPermission(c.Context(), q, creator, auth.AuditLogAndTokens) {
+		return nil, nil, fail(401, "unauthenticated", "Invalid or expired service token")
+	}
+	return t, creator, nil
 }
 
 func serviceScopePermission(scope string) auth.Permission {

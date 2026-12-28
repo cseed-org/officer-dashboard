@@ -13,8 +13,8 @@ type Kind = SearchResult['kind'] | 'page';
 type Item = { kind: Kind; id: string; title: string; subtitle: string; href: string };
 const keyOf = (item: Item) => `${item.kind}-${item.id}`;
 
-const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts' };
-const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact'];
+const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts', meeting: 'meeting notes' };
+const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact', 'meeting'];
 
 const pages = (accessTab: AdminTab | null, dobby: boolean): Item[] => [
   { kind: 'page', id: 'design', title: 'Design', subtitle: 'creative requests', href: '/design' },
@@ -25,6 +25,7 @@ const pages = (accessTab: AdminTab | null, dobby: boolean): Item[] => [
   { kind: 'page', id: 'buildspace', title: 'Buildspace + Launchpad', subtitle: 'builders, projects and mentors', href: '/buildspace-launchpad' },
   { kind: 'page', id: 'events', title: 'Events', subtitle: 'turnout and guests', href: href.events() },
   { kind: 'page', id: 'calendar', title: 'Calendar', subtitle: 'meetings, programs and events', href: href.calendar() },
+  { kind: 'page', id: 'meeting-notes', title: 'Meeting Notes', subtitle: 'decisions, updates and tasks', href: '/meeting-notes' },
   { kind: 'page', id: 'new-meeting', title: 'New meeting', subtitle: 'calendar', href: href.newMeeting() },
   { kind: 'page', id: 'import', title: 'Import a Luma CSV', subtitle: 'events', href: href.eventImport() },
   { kind: 'page', id: 'finance', title: 'Requests & finance', subtitle: 'requests, budgets, reports', href: href.finance() },

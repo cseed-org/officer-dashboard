@@ -1,0 +1,55 @@
+@layer features {
+.meeting-title {margin:0 0 8px;font-size:var(--fs-20);overflow-wrap:anywhere;}
+.meeting-status {display:flex;flex-wrap:wrap;gap:4px 8px;margin:0;}
+.meeting-read h3, .meeting-event h3 {margin:0 0 4px;font-size:var(--fs-13);font-weight:600;}
+.meeting-row-note {margin-left:6px;}
+
+/* The table is the first thing in its card, so it needs the card's corners. */
+.meetings-page > .tidy-card {overflow:hidden;}
+
+.meeting-former summary {cursor:pointer;padding:12px 16px;}
+.meeting-former-row {display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);}
+.meeting-former-row > span {flex:1;min-width:0;overflow-wrap:anywhere;}
+
+/* What was decided, said and promised */
+:is(.meeting-items, .meeting-items-form > ul, .meeting-event ul) {display:grid;gap:8px;margin:0;padding:0;list-style:none;}
+.meeting-items > li {display:grid;gap:2px;padding-left:10px;border-left:2px solid var(--line);}
+.meeting-item-text {overflow-wrap:anywhere;}
+.meeting-items .is-done .meeting-item-text {color:var(--muted);text-decoration:line-through;}
+.meeting-item-about {display:flex;flex-wrap:wrap;gap:2px 10px;}
+.meeting-gaps {margin:0;padding-left:18px;}
+
+/* The form */
+.meeting-items-form {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;}
+.meeting-items-form > ul {grid-template-columns:minmax(0,1fr);}
+.meeting-item-form {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-panel);}
+.meeting-item-form .textarea {min-height:60px;}
+.meeting-item-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.meeting-item-row .select {width:auto;max-width:100%;}
+.meeting-item-row .icon-btn {margin-left:auto;}
+.meeting-add-event {flex:0 1 200px;}
+.meeting-chip {display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:28px;padding:0 4px 0 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--sunken);font-size:var(--fs-12);}
+.meeting-chip > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.meeting-chip button {display:grid;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--muted);cursor:pointer;}
+.meeting-chip button:hover {background:var(--hover);color:var(--text);}
+
+/* Before sharing */
+.meeting-step p {margin:0;}
+.meeting-part {margin-top:10px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--sunken);}
+.meeting-part > h3 {margin:0 0 6px;font-size:var(--fs-13);font-weight:600;}
+
+/* Events and what was said about them */
+.meeting-event {padding:14px 16px;}
+.meeting-event header {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:10px;}
+.meeting-event h2 {margin:0;font-size:var(--fs-14);font-weight:600;overflow-wrap:anywhere;}
+.meeting-event-cols {display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:12px 24px;}
+.meeting-event-col {font-size:var(--fs-13);overflow-wrap:anywhere;}
+.meeting-event-col p {margin:0;}
+@media (max-width:767px) {
+  .meeting-event-cols {grid-template-columns:minmax(0,1fr);}
+  .meeting-chip {min-height:40px;}
+  .meeting-chip button {width:36px;height:36px;}
+  .meeting-row-note {display:none;}
+  .meeting-pair {grid-template-columns:minmax(0,1fr);}
+}
+}

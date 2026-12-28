@@ -60,7 +60,7 @@ func (s *Service) SetPlan(ctx context.Context, w *store.Queries, plan, by string
 	if err != nil {
 		return "", err
 	}
-	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET plan = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, s.ms(), by); err != nil {
+	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET plan_in_use = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, s.ms(), by); err != nil {
 		return "", err
 	}
 	return old, s.entered(ctx, w, before)
@@ -102,6 +102,14 @@ func queueFree(ctx context.Context, w *store.Queries, now time.Time, all bool) e
 		  AND ((e.starts_at IS NOT NULL AND e.starts_at_ms >= ?) OR (e.starts_at IS NULL AND e.updated_at > ?))
 		ON CONFLICT(event_id) `+conflict, now.UnixMilli(), cutoff, cutoff)
 	return err
+}
+
+// olderPlanOff runs at start. A plan chosen while an older version ran stays in the column it reads,
+// and would send the notes to Luma at once when that version runs again (migration 0073).
+func (s *Service) olderPlanOff(ctx context.Context) error {
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		return w.Exec(ctx, `UPDATE luma_settings SET plan = 'none' WHERE plan <> 'none'`)
+	})
 }
 
 // queueUnread runs at start. A Free plan nobody chose was never switched to, so on Free it

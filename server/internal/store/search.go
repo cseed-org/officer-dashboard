@@ -13,6 +13,7 @@ import (
 //	user:    Primary=name, A=title, C=email
 //	account: Primary=name, A=code, B=type
 //	contact: Primary=name, A=org, B=role, C=type
+//	meeting: Primary=title, A=status, Sort=when it started (ms)
 type SearchHit struct {
 	Kind    string
 	ID      string
@@ -38,6 +39,8 @@ type SearchScope struct {
 	People bool
 	// Accounts adds chart-of-accounts rows (Approve purchases, as GET /api/finance/accounts).
 	Accounts bool
+	// Meetings adds the meeting notes that the viewer may read. Agents get none (docs/mcp.md).
+	Meetings bool
 }
 
 // Search finds matches for a plain-text query across events, contacts and requests, plus
@@ -115,6 +118,14 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+
+	if scope.Meetings {
+		hits, err := q.searchMeetings(ctx, scope.ViewerID, contains, prefix, limit, score)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, hits...)
 	}
 
 	if scope.People {

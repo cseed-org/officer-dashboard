@@ -66,6 +66,7 @@ var discordMessages = []discordMessage{
 	{"luma.half-full", "Luma event half full", "A Luma event reaches half of its capacity. Sent once per event.", "channel", true, false, ""},
 	{"luma.sold-out", "Luma event sold out", "A Luma event fills up. Sent once per event.", "channel", true, false, ""},
 	{"luma.waitlist", "Luma waitlist opened", "A full Luma event starts a waitlist. Sent once per event.", "channel", true, false, ""},
+	{discordBotOffline, "Bot offline and back", "Dobby or the Discord bot hasn't reported to the dashboard for 15 minutes, and when it does again.", "channel", true, false, ""},
 	{"drive-revoked", "Drive connection expired", "Drive access was revoked or expired and uploads paused.", "channel", true, false, ""},
 	{"drive-quota", "Drive storage warning", "Drive storage crossed the dashboard's warning threshold.", "channel", true, false, ""},
 	{"drive-quota-full", "Drive upload out of storage", "A dashboard upload failed because Drive is full.", "channel", true, false, ""},

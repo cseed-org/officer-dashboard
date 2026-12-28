@@ -62,7 +62,7 @@ func memberWhere(f MemberFilter) (string, []any) {
 
 // memberTexts is members_mirror with what a search looks in as text. The LIMIT keeps SQLite from
 // working text out again at each place that uses it.
-const memberTexts = `(SELECT *, first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'') AS text FROM members_mirror LIMIT -1)`
+const memberTexts = `(SELECT *, first_name||' '||last_name||' '||coalesce(uw_email,'')||' '||coalesce(json_extract(record_json,'$.cs_email'),'')||' '||coalesce(json_extract(record_json,'$.personal_email'),'')||' '||coalesce(json_extract(record_json,'$.preferred_name'),'')||coalesce((SELECT ' '||group_concat(username,' ') FROM member_discord d WHERE d.person_id=members_mirror.person_id),'') AS text FROM members_mirror LIMIT -1)`
 
 // searchMembers finds the members a search is for and counts them in one reading of the directory.
 // The one row there always is has the count, also past the last page.

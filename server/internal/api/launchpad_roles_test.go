@@ -120,14 +120,23 @@ func TestLaunchpadRolesDatabaseError(t *testing.T) {
 	}
 }
 
-func TestLaunchpadRolesWritesNothing(t *testing.T) {
+// A read writes nothing but the token's last use, at most every five minutes.
+func TestLaunchpadRolesStampsItsToken(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	id, bot := rolesToken(e)
 	audits := e.scalar(`SELECT count(*) FROM audit_log`)
-	e.wantRoles("read", seededRoles, bot)
-	if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE id=?`, id); used != nil {
-		t.Errorf("the read stamped last_used_at: %v", used)
+	first := e.clock.UnixMilli()
+	for _, step := range []struct {
+		wait time.Duration
+		want int64
+	}{{0, first}, {tokenUsedEvery - time.Second, first}, {time.Second, first + tokenUsedEvery.Milliseconds()}} {
+		e.clock = e.clock.Add(step.wait)
+		e.wantRoles("read", seededRoles, bot)
+		e.srv.WaitBackground()
+		if used := e.scalar(`SELECT last_used_at FROM service_tokens WHERE id=?`, id); used != step.want {
+			t.Errorf("last_used_at is %v, want %d", used, step.want)
+		}
 	}
 	if n := e.scalar(`SELECT count(*) FROM audit_log`); n != audits {
 		t.Errorf("the read left an audit entry: %v, was %v", n, audits)
