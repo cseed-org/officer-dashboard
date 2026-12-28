@@ -99,6 +99,14 @@ export function StepDialog({ step, meeting, onStale, onDone, onClose, onEdit }: 
   );
 }
 
+export function MissingPart({ event }: { event?: MeetingPart['event'] }) {
+  return (
+    <Notice tone="attention">
+      Someone changed the notes of {event ? <a href={href.event(event.id)}>{event.name}</a> : 'an event'}, so this part can’t be found. Check them yourself.
+    </Notice>
+  );
+}
+
 function Parts({ step, parts }: { step: Step; parts: MeetingPart[] }) {
   if (step !== 'share') {
     const there = parts.filter((p) => p.state === 'added' || p.state === 'edited');
@@ -106,11 +114,7 @@ function Parts({ step, parts }: { step: Step; parts: MeetingPart[] }) {
     return (
       <>
         {there.length > 0 && <p>What these notes added is taken out of the notes of: {names(there)}.</p>}
-        {lost.map((p) => (
-          <Notice tone="attention" key={p.event.id}>
-            Someone changed the notes of <a href={href.event(p.event.id)}>{p.event.name}</a>, so this part can’t be found. Check them yourself.
-          </Notice>
-        ))}
+        {lost.map((p) => <MissingPart key={p.event.id} event={p.event} />)}
         {!there.length && !lost.length && <p>No event’s notes have a part of these notes to take out, so nothing changes there.</p>}
       </>
     );

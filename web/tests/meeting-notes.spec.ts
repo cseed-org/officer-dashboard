@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { MeetingNote } from '../src/lib/contracts';
 import { merge, type Draft, type DraftItem } from '../src/ui/views/meetings/draft';
-import { devLogin, makeEvent, moreMenu, officer, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, makeEvent, moreMenu, officer, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { shotsDir } from './shots';
 
 /** Meeting notes (docs/meeting-notes.md): who sees a draft, what Share adds to an event, and taking it back. */
@@ -20,6 +20,68 @@ async function draft(page: Page, data: Record<string, unknown> = {}) {
 }
 const eventNotes = async (page: Page, id: string) => ((await (await page.request.get(`/api/events/${id}`)).json()).event.description ?? '') as string;
 const step = (page: Page) => page.getByRole('dialog', { name: /these notes/ });
+
+const formerLabel = 'Notes of former officers';
+for (const role of ['officer', 'coordinator'] as const)
+  test(`a non-owner (${role}) never requests the former officers list`, async ({ page }) => {
+    await devLogin(page, role);
+    const requests: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/meeting-notes/former')) requests.push(r.url()); });
+    await page.goto('/meeting-notes');
+    await settle(page);
+    await expect(page.getByText(formerLabel)).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+
+for (const theme of THEMES)
+  test(`owners delete from the date, writer and status alone in ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'Needs owner sign-in.');
+    await useTheme(page, theme);
+    await devLogin(page, 'owner');
+    const items = [
+      { id: 'former-private', recorder: 'Former writer', date: '2026-12-20', status: 'private' },
+      { id: 'former-shared', recorder: 'Second writer', date: '2026-12-19', status: 'shared' },
+    ];
+    const requests: string[] = [];
+    await page.route('**/api/meeting-notes/former', (route) => route.fulfill({ json: { items } }));
+    await page.route('**/api/meeting-notes/former/*', (route) => {
+      const id = route.request().url().split('/').pop();
+      requests.push(`${route.request().method()} ${id}`);
+      const events = id === 'former-shared' ? [{ id: 'event-test', name: 'Club social' }] : [];
+      return route.fulfill({ json: { missing: true, events } });
+    });
+    await page.goto('/meeting-notes');
+    const summary = page.getByText(formerLabel);
+    await summary.click();
+    const list = page.locator('details').filter({ has: summary });
+    await expect(list).toContainText('Former writer · Dec 20, 2026 · Private');
+    expect(await overflow(page)).toEqual([]);
+    await shot(page, `former-${theme}`, info);
+    const remove = list.getByRole('button', { name: 'Delete notes' }).first();
+    await remove.click();
+    await expect(step(page)).toContainText('gone for everyone');
+    await expect(step(page)).toContainText('added to events will be taken out');
+    await step(page).getByRole('button', { name: 'Cancel' }).click();
+    expect(requests).toEqual([]);
+    await remove.click();
+    const confirm = step(page).getByRole('button', { name: 'Delete notes' });
+    await expect(confirm).toBeInViewport();
+    await confirm.click();
+    await expect(page.getByText(/Someone changed the notes of an event/)).toBeVisible();
+    await expect(list).not.toContainText('Former writer');
+    await remove.click();
+    await confirm.click();
+    await expect(page.getByRole('link', { name: 'Club social', exact: true })).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    expect(requests).toEqual(['DELETE former-private', 'DELETE former-shared']);
+    expect(await overflow(page)).toEqual([]);
+    items.length = 0;
+    const empty = page.waitForResponse('**/api/meeting-notes/former');
+    await page.reload();
+    await empty;
+    await settle(page);
+    await expect(summary).toHaveCount(0);
+  });
 
 test('an officer writes notes, sees what each event gets, shares them, and takes them back', async ({ browser }) => {
   const a = await officer(browser, 'officer');

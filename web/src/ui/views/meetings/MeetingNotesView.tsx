@@ -11,6 +11,7 @@ import { RowMenu } from '../../components/people';
 import { Notice } from '../../components/states';
 import { blankDraft, draftOf } from './draft';
 import { EventUpdates } from './EventUpdates';
+import { FormerMeetingNotes } from './FormerMeetingNotes';
 import { dobbyWorks } from './labels';
 import { MeetingForm } from './MeetingForm';
 import { MeetingList } from './MeetingList';
@@ -46,6 +47,7 @@ export default function MeetingNotesView() {
         <div id="meetings-panel" role="tabpanel" aria-labelledby={`meetings-tab-${tab}`} class={tab === 'meetings' ? 'tidy-card' : undefined}>
           {tab === 'events' ? <EventUpdates /> : <MeetingList list={list} onAdd={add} onOpen={(open) => setParams({ id: open, new: null })} />}
         </div>
+        {tab === 'meetings' && session.status === 'ready' && session.user.isOwner && <FormerMeetingNotes onChanged={list.reload} />}
       </div>
       <Drawer popup flush size="lg" id="meeting-new" title="Write notes" open={adding} onClose={() => adding && setParams({ new: null }, { replace: true })}>
         {adding && <MeetingForm meeting={null} start={blankDraft(me)} presence={null} onSaved={(m) => {
@@ -77,7 +79,7 @@ function OpenMeeting({ id, said, onSay, onChanged }: { id: string; said: string;
   }, [waiting, reload]);
   if (read.status === 'error') return <LoadFailed error={read.error} onRetry={read.reload} />;
   if (!m) return <Waiting label="Loading the notes" />;
-  if (editing)
+  if (editing && !m.readOnly)
     return <MeetingForm meeting={m} start={draftOf(m)} presence={presence} onCancel={() => setEditing(false)} onSaved={(saved) => {
       read.set({ meeting: saved });
       setEditing(false);
@@ -103,7 +105,7 @@ function OpenMeeting({ id, said, onSay, onChanged }: { id: string; said: string;
       </DrawerBody>
       <DrawerFoot>
         <p class="drawer-foot-note" role="status">{said}</p>
-        <button type="button" class="btn" onClick={edit}>Edit</button>
+        {m.readOnly ? <span class="muted">Read-only while the writer's account is off.</span> : <button type="button" class="btn" onClick={edit}>Edit</button>}
         {m.mine && m.status !== 'private' && <button type="button" class={privateFirst ? 'btn btn--primary' : 'btn'} onClick={() => ask('private')}>{m.status === 'draft' ? 'Mark private' : 'Make private'}</button>}
         {m.mine && <button type="button" class={m.status !== 'draft' || privateFirst ? 'btn' : 'btn btn--primary'} onClick={() => ask('share')}>{m.status === 'shared' ? 'Add to events' : 'Share'}</button>}
       </DrawerFoot>
