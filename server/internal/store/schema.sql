@@ -522,6 +522,14 @@ CREATE INDEX design_requests_stage_idx ON design_requests(stage, updated_at);
 
 CREATE INDEX design_stage_updated_idx ON design_requests(stage,updated_at DESC,id);
 
+CREATE TABLE discord_bot_settings (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ revision INTEGER NOT NULL CHECK(revision > 0),
+ settings TEXT NOT NULL CHECK(json_valid(settings)),
+ updated_at INTEGER NOT NULL,
+ updated_by TEXT REFERENCES users(id)
+);
+
 CREATE TABLE discord_message_settings (
     message_id TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
@@ -1161,7 +1169,7 @@ CREATE TABLE luma_links (
  push_pending INTEGER NOT NULL DEFAULT 0 CHECK(push_pending IN (0,1)),
  pushed_at INTEGER,
  sync_error TEXT
-);
+, edited_at INTEGER, notes_at INTEGER);
 
 CREATE UNIQUE INDEX luma_links_luma_event ON luma_links(luma_event_id) WHERE luma_event_id IS NOT NULL;
 
@@ -1180,7 +1188,7 @@ CREATE TABLE luma_settings (
  webhook_id TEXT,
  updated_at INTEGER,
  updated_by TEXT REFERENCES users(id)
-);
+, plan_in_use TEXT NOT NULL DEFAULT 'none' CHECK(plan_in_use IN ('none','free','plus')));
 
 CREATE TABLE luma_status (
  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,

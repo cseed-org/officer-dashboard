@@ -159,11 +159,15 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 	if err != nil {
 		return id, "", err
 	}
+	l, err := linkOf(ctx, w, id)
+	if err != nil {
+		return id, "", err
+	}
 	if typ == "event.canceled" {
 		if e.Status == "cancelled" {
 			return id, "unchanged", nil
 		}
-		if int64(e.UpdatedAt) > signed.UnixMilli() {
+		if editedAt(e, l) > signed.UnixMilli() {
 			// The dashboard's edit is newer: it keeps its status. There is nothing to send, an update
 			// does not bring back an event cancelled on Luma.
 			return id, "dashboard newer", history(ctx, w, "event.luma_conflict", id, map[string]any{"status": e.Status}, map[string]any{"status": "cancelled", "source": "luma", "kept": "dashboard"}, now)
@@ -195,11 +199,7 @@ func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, 
 	if len(after) == 0 {
 		return id, "unchanged", checkSoon(ctx, w, id, now)
 	}
-	l, err := linkOf(ctx, w, id)
-	if err != nil {
-		return id, "", err
-	}
-	if l.pending || l.syncError != nil || int64(e.UpdatedAt) > signed.UnixMilli() {
+	if l.pending || l.syncError != nil || editedAt(e, l) > signed.UnixMilli() {
 		// The dashboard's edit is newer, or Luma does not have it yet (it waits, or was refused) and
 		// this may be the echo of an earlier one: keep it and send it to Luma again.
 		if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_links SET push_pending = 1, pushed_at = NULL WHERE event_id = ? AND push_pending = 0`, id); err != nil {

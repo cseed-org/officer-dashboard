@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page, test } from '@playwright/test';
-import { devLoginSkipTour, makeEvent, officer, openDialog, settle, THEMES, useTheme } from './helpers';
+import { devLoginSkipTour, makeEvent, officer, openDialog, openFold, settle, THEMES, useTheme } from './helpers';
 import { shotsDir } from './shots';
 
 // An event's notes (officers only) and its Luma description (public), on the page and in the editor.
@@ -8,10 +8,10 @@ import { shotsDir } from './shots';
 const NOTES = '## Before the day\n\n- Speaker fee: 200 dollars, paid by the club\n- Pick up the badges at noon\n\nAsk Facilities for a second table.';
 const PUBLIC = 'Three founders on their **first year**.\n\nBring a laptop. Snacks at six.';
 const SHOTS = shotsDir('event-texts');
-type State = { plan: 'none' | 'free' | 'plus'; noLuma?: boolean };
+type State = { plan: 'none' | 'free' | 'plus'; noLuma?: boolean; lumaEventId?: string };
 
 /** Shows the pages as they are on this plan. */
-async function onPlan(page: Page, id: string, { plan, noLuma = false }: State) {
+async function onPlan(page: Page, id: string, { plan, noLuma = false, lumaEventId }: State) {
   await page.route('**/api/lookups', async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), lumaPlan: plan } });
@@ -21,7 +21,7 @@ async function onPlan(page: Page, id: string, { plan, noLuma = false }: State) {
     const res = await route.fetch();
     if (!res.ok()) return route.fulfill({ response: res });
     const body = await res.json();
-    body.event.luma = { ...body.event.luma, plan, noLuma };
+    body.event.luma = { ...body.event.luma, plan, noLuma, ...(lumaEventId ? { lumaEventId } : {}) };
     await route.fulfill({ response: res, json: body });
   });
 }
@@ -160,6 +160,59 @@ for (const keep of ['Keep yours', 'Take theirs']) {
     }
   });
 }
+
+test('beside Save the form says when the Luma description is empty', async ({ page }) => {
+  await devLoginSkipTour(page, 'coordinator');
+  const ev = await makeEvent(page, { description: NOTES });
+  const said = openDialog(page).locator('#ev-saved');
+  try {
+    await onPlan(page, ev.id, { plan: 'plus' });
+    await page.goto(`/events?edit=${ev.id}`);
+    await expect(lumaIn(page)).toHaveAttribute('contenteditable', 'true');
+    await expect(said).toContainText('The Luma description is empty.');
+    await lumaIn(page).fill('Doors at six');
+    await expect(said).not.toContainText('The Luma description is empty.');
+    // On Luma with a text nobody wrote here: Luma can have one of its own.
+    await onPlan(page, ev.id, { plan: 'plus', lumaEventId: 'evt-own' });
+    await page.goto('about:blank');
+    await page.goto(`/events?edit=${ev.id}`);
+    await expect(said).toContainText('Luma keeps its own description until you write one here.');
+    await expect(said).not.toContainText('is empty');
+    await page.goto(`/events?id=${ev.id}`);
+    await expect(page.locator('[data-event-luma-text]')).toContainText('Luma keeps its own description until you write one here.');
+    await onPlan(page, ev.id, { plan: 'none' });
+    await page.goto('about:blank');
+    await page.goto(`/events?edit=${ev.id}`);
+    await expect(notesIn(page)).toHaveAttribute('contenteditable', 'true');
+    await expect(said).not.toContainText('The Luma description');
+  } finally {
+    await page.request.delete(`/api/events/${ev.id}`);
+  }
+});
+
+test('a refused Luma description comes back into view when No Luma was chosen meanwhile', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Once.');
+  const { a, b, id, close } = await pair(browser);
+  try {
+    await a.goto(`/events?edit=${id}`);
+    await expect(lumaIn(a)).toHaveAttribute('contenteditable', 'true');
+    await lumaIn(a).fill('Mine');
+    await openFold(openDialog(a), /^Details/);
+    await openDialog(a).getByLabel('No Luma').check();
+    await expect(lumaIn(a)).toHaveCount(0);
+    expect((await b.request.patch(`/api/events/${id}`, { data: { lumaDescription: 'From elsewhere' } })).ok()).toBe(true);
+    await save(a);
+    await expect(lumaIn(a)).toContainText('Mine');
+    await expect(openDialog(a).getByText('This text changed while you were editing')).toBeVisible();
+    await expect(openDialog(a).getByText('saved a newer version while you were editing')).toBeVisible();
+    await save(a);
+    await openDialog(a).getByRole('button', { name: 'Keep yours' }).click();
+    await expect.poll(async () => (await stored(a, id)).lumaDescription).toBe('Mine');
+    await expect(lumaIn(a)).toHaveCount(0);
+  } finally {
+    await close();
+  }
+});
 
 for (const theme of THEMES) {
   test(`side by side on a wide screen, below each other on a phone (${theme})`, async ({ page }, info) => {

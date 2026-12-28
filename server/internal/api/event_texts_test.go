@@ -102,6 +102,18 @@ func TestEventNotesStayOffLuma(t *testing.T) {
 	if b := mock.Last("POST /v1/events/update"); b == nil || b["description_md"] != "Public text" {
 		t.Fatalf("update %v", b)
 	}
+	// The form sends every field with each save. Saving only the notes sends Luma nothing.
+	n := mock.Called("POST /v1/events/update")
+	d := e.mustOK(e.get("/api/events/"+id, officer))
+	form := map[string]any{"noLuma": false, "description": internalText + " and more"}
+	for _, key := range []string{"name", "startsAt", "endsAt", "location", "capacity", "status"} {
+		form[key] = d.at("event", key)
+	}
+	e.mustOK(e.do("PATCH", "/api/events/"+id, form, officer))
+	e.srv.luma.Pass(context.Background())
+	if got := mock.Called("POST /v1/events/update"); got != n {
+		t.Fatalf("a save of only the notes sent %d updates", got-n)
+	}
 	raw, _ := json.Marshal(mock.Bodies)
 	if strings.Contains(string(raw), "INTERNAL-NOTES") {
 		t.Fatalf("the notes went to Luma: %s", raw)
@@ -110,10 +122,15 @@ func TestEventNotesStayOffLuma(t *testing.T) {
 	defer srv.Close()
 	data := mock.EventJSON(e.mustOK(e.get("/api/events/"+id, officer)).str("event", "luma", "lumaEventId"))
 	data["description_md"] = "Edited on Luma"
-	if res, err := mock.Hook(srv.URL+lumasync.HookPath, "msg-n", "event.updated", data, e.clock.Add(time.Minute)); err != nil || res.StatusCode != 200 {
-		t.Fatalf("hook %v %v", res, err)
+	res, err := mock.Hook(srv.URL+lumasync.HookPath, "msg-n", "event.updated", data, e.clock.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if notes, luma := e.texts(id); notes != internalText+" again" || luma != "Edited on Luma" {
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("hook %d", res.StatusCode)
+	}
+	if notes, luma := e.texts(id); notes != internalText+" and more" || luma != "Edited on Luma" {
 		t.Fatalf("notes %v, Luma description %v", notes, luma)
 	}
 }

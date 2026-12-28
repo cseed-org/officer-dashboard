@@ -45,12 +45,12 @@ function savedView(): RecordView {
 }
 
 interface DrawerControl {
-  /** Close the panel, asking first when there are unsaved changes. */
+  /** Both ask first when there are unsaved changes: close the panel, or do something else that leaves the form. */
   close: () => void;
-  /** Do something that leaves the form (follow a link, open another panel), asking first. */
   leave: (go: () => void) => void;
-  setDirty: (dirty: boolean) => void;
-  setSaving: (saving: boolean) => void;
+  /** Each form speaks for itself: the panel is free once none has unsaved changes, and none is saving. */
+  setDirty: (form: object, dirty: boolean) => void;
+  setSaving: (form: object, saving: boolean) => void;
   /** The header's slot for the record's own actions. */
   tools: HTMLElement | null;
 }
@@ -58,21 +58,21 @@ const ControlContext = createContext<DrawerControl | null>(null);
 
 /**
  * For a form inside a Drawer: report unsaved changes, and get `close` and `leave`. While there
- * are some, Close, Escape, a click outside, the browser's Back and `leave` all ask first. While
- * `saving`, none of them does anything: use it for a save that cannot be taken back, such as the
- * one that creates the record.
+ * are some, Close, Escape, a click outside, Back and `leave` all ask first. While `saving`, none of
+ * them does anything: for a save that cannot be taken back, such as the one that creates the record.
  */
 export function useDrawerForm(dirty: boolean, saving = false): Pick<DrawerControl, 'close' | 'leave'> {
   const c = useContext(ControlContext);
+  const form = useRef({}).current;
   useUnsavedEdits(dirty);
   useLayoutEffect(() => {
-    c?.setDirty(dirty);
-    return () => c?.setDirty(false);
-  }, [c, dirty]);
+    c?.setDirty(form, dirty);
+    return () => c?.setDirty(form, false);
+  }, [c, form, dirty]);
   useLayoutEffect(() => {
-    c?.setSaving(saving);
-    return () => c?.setSaving(false);
-  }, [c, saving]);
+    c?.setSaving(form, saving);
+    return () => c?.setSaving(form, false);
+  }, [c, form, saving]);
   return c ?? { close: () => {}, leave: (go) => go() };
 }
 
@@ -350,23 +350,23 @@ export function Drawer({
   const centred = popup && !page && view === 'center';
 
   // Unsaved changes: leaving asks first (useDrawerForm).
-  const dirty = useRef(false);
+  const dirty = useRef(new Set<object>());
   const [guarded, setGuarded] = useState(false);
   const [asking, setAsking] = useState<{ go: () => void } | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
-  const saving = useRef(false);
+  const saving = useRef(new Set<object>());
   const [held, setHeld] = useState(false);
   // Not as a page: that dialog isn't modal, and opening it again would make it one.
   const lock = useHeldOpen(ref, open && !page && (!dismissible || held));
   const leave = (go: () => void) => {
-    if (saving.current) return;
-    if (dirty.current) setAsking({ go });
+    if (saving.current.size) return;
+    if (dirty.current.size) setAsking({ go });
     else go();
   };
   const close = () => leave(() => ref.current?.close());
   const discard = () => {
     const go = asking?.go;
-    dirty.current = false;
+    dirty.current.clear();
     setGuarded(false);
     setAsking(null);
     go?.();
@@ -375,13 +375,13 @@ export function Drawer({
     () => ({
       close,
       leave,
-      setDirty: (d) => {
-        dirty.current = d;
-        setGuarded(d);
+      setDirty: (form, d) => {
+        dirty.current[d ? 'add' : 'delete'](form);
+        setGuarded(dirty.current.size > 0);
       },
-      setSaving: (s) => {
-        saving.current = s;
-        setHeld(s);
+      setSaving: (form, s) => {
+        saving.current[s ? 'add' : 'delete'](form);
+        setHeld(saving.current.size > 0);
       },
       tools,
     }),
@@ -391,14 +391,14 @@ export function Drawer({
   useLayoutEffect(() => {
     if (!open || !(guarded || held)) return;
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (dirty.current) e.preventDefault();
+      if (dirty.current.size) e.preventDefault();
     };
     const here = location.href;
     // What a page keeps with the entry, such as how many of its own are under it (buildspace/history.ts).
     const entry = history.state;
     const release = holdHistory(() => {
       // Back from a panel opened over the form lands on the form's own address: nothing is left.
-      if (!(dirty.current || saving.current) || location.href === here) return false;
+      if (!(dirty.current.size || saving.current.size) || location.href === here) return false;
       history.pushState(entry, '', here);
       close();
       return true;
@@ -407,7 +407,7 @@ export function Drawer({
       // panel over it) leaves the form where it is.
       const kept = listUrl(to).searchParams;
       const leaves = ownPage && recordAt(to.pathname)?.route === route;
-      if (!(dirty.current || saving.current) || (!leaves && [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v))) return false;
+      if (!(dirty.current.size || saving.current.size) || (!leaves && [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v))) return false;
       leave(go);
       return true;
     });
@@ -593,7 +593,7 @@ export function Drawer({
           // A file picker's cancel bubbles up here: only the dialog's own closes it.
           if (e.target !== ref.current) return;
           if (!dismissible) e.preventDefault();
-          else if (dirty.current || saving.current) {
+          else if (dirty.current.size || saving.current.size) {
             e.preventDefault();
             close();
           }
@@ -603,7 +603,7 @@ export function Drawer({
         }}
         onKeyDown={(e) => {
           // Ahead of the dialog's own Escape: browsers let a second one through without asking.
-          if (e.key === 'Escape' && !e.defaultPrevented && (dirty.current || saving.current) && !page) {
+          if (e.key === 'Escape' && !e.defaultPrevented && (dirty.current.size || saving.current.size) && !page) {
             e.preventDefault();
             if (dismissible) close();
             return;

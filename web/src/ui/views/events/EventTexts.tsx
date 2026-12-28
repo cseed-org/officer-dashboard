@@ -3,7 +3,7 @@
  * description, which anyone can read there. The second shows only while Luma Plus is in force (the
  * plan the server reports is Free without a key) and the event uses Luma; hidden, its text is kept.
  */
-import type { EventDetailResponse, EventUpsertRequest, LumaPlan } from '../../../lib/contracts';
+import type { EventDetailResponse, EventStatus, EventUpsertRequest, LumaPlan } from '../../../lib/contracts';
 import { usePresence, type Presence } from '../../../lib/live';
 import { href } from '../../../lib/routes';
 import { Badge, describe, Field } from '../../components/kit';
@@ -20,6 +20,15 @@ export interface EventTextValues {
 }
 
 export const usesLumaText = (plan: LumaPlan, noLuma: boolean) => plan === 'plus' && !noLuma;
+
+type Texts = Pick<EventDetailResponse['event'], 'lumaDescription' | 'lumaUrl' | 'lumaId' | 'luma'>;
+const LUMA_KEEPS = 'Luma keeps its own description until you write one here.';
+/** On Luma, and nobody ever wrote a text here: Luma's own isn't known here. */
+const lumaHasItsOwn = (e: Texts | null) => !!e && e.lumaDescription === null && !!(e.luma.lumaEventId || e.lumaUrl || e.lumaId);
+
+/** Said beside Save while the Luma description is empty. */
+export const emptyLumaNote = (plan: LumaPlan, d: { noLuma: boolean; status: EventStatus; lumaDescription: string }, saved: Texts | null) =>
+  !usesLumaText(plan, d.noLuma) || d.status === 'cancelled' || d.lumaDescription.trim() ? '' : lumaHasItsOwn(saved) ? ` ${LUMA_KEEPS}` : ' The Luma description is empty.';
 
 const publicHint = (onLuma: boolean) => (onLuma ? 'Anyone can read this on the event’s Luma page.' : 'Anyone can read this once the event is on Luma.');
 
@@ -58,6 +67,7 @@ const LUMA_LABEL = (
 
 export function EventTextFields({
   value,
+  saved,
   errors,
   live,
   luma,
@@ -66,9 +76,11 @@ export function EventTextFields({
   onAdopt,
 }: {
   value: EventTextValues;
+  /** What the form counts as saved. */
+  saved: EventTextValues;
   errors: Record<string, string>;
   live: ReturnType<typeof useEventTexts>;
-  /** Show the Luma description. */
+  /** Show the Luma description: also hidden by No Luma when its save was refused, to answer there. */
   luma: boolean;
   onLuma: boolean;
   onChange: (next: Partial<EventTextValues>) => void;
@@ -93,6 +105,7 @@ export function EventTextFields({
             <RichText
               maxLength={LUMA_MAX}
               value={value.lumaDescription}
+              base={saved.lumaDescription}
               onChange={(lumaDescription) => onChange({ lumaDescription })}
               onAdopt={(lumaDescription) => onAdopt({ lumaDescription })}
               presence={live.lumaDescription}
@@ -123,7 +136,7 @@ export function EventTextsView({ event: e }: { event: EventDetailResponse['event
         <section class="event-luma-text" aria-labelledby={`luma-text-${e.id}-h`} data-event-luma-text>
           <h2 id={`luma-text-${e.id}-h`}>{LUMA_LABEL}</h2>
           <p class="field-hint">{publicHint(!!e.luma.lumaEventId)}</p>
-          <RichTextView value={e.lumaDescription} presence={live.lumaDescription} empty={none('No Luma description yet.', 'Add one')} />
+          <RichTextView value={e.lumaDescription} presence={live.lumaDescription} empty={none(lumaHasItsOwn(e) ? LUMA_KEEPS : 'No Luma description yet.', 'Add one')} />
         </section>
       )}
     </div>

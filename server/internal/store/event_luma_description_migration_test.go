@@ -8,7 +8,7 @@ import (
 )
 
 // Migration 0073 keeps every description as the notes and copies it into the Luma description of
-// the events that are on Luma. What belongs to an event, its order and its indexes stay.
+// the events that Luma Plus manages. What belongs to an event, its order and its indexes stay.
 func TestLumaDescriptionMigrationCopiesOnlyLinkedEvents(t *testing.T) {
 	t.Parallel()
 	db, must := upgradeFrom(t, "0073")
@@ -49,7 +49,7 @@ func TestLumaDescriptionMigrationCopiesOnlyLinkedEvents(t *testing.T) {
 		}
 		got = append(got, fmt.Sprintf("%s: %s / %s", e.ID, notes, luma))
 	}
-	want := "z-page: Page text / Page text\nm-import: Import text / Import text\na-plus: Plus text / Plus text\n" +
+	want := "z-page: Page text / none\nm-import: Import text / none\na-plus: Plus text / Plus text\n" +
 		"b-waits: Internal text / none\nc-plain: Plain text / none\nd-empty: none / none"
 	if strings.Join(got, "\n") != want {
 		t.Fatalf("notes / Luma description:\n%s\nwant\n%s", strings.Join(got, "\n"), want)
@@ -78,4 +78,25 @@ func TestLumaDescriptionMigrationCopiesOnlyLinkedEvents(t *testing.T) {
 	// What v1.4.2 runs on this database, should someone go back: its columns are all here.
 	must(`INSERT INTO events(id,luma_id,name,starts_at,ends_at,location,url,host_user_id,status,description,capacity,host_subteam_id,luma_url,notion_url,design_need,created_at,updated_at,tentative_from,tentative_to,starts_at_ms)
 		VALUES('old','evt-old','Old code','2026-12-07T19:00:00Z',NULL,NULL,NULL,NULL,'draft','Old',NULL,NULL,NULL,NULL,'unknown',1,1,NULL,NULL,1)`)
+}
+
+// v1.4.2 sends description to Luma on the plan it reads from luma_settings.plan. After 0073 that says
+// none, whatever was chosen; the plan itself is in plan_in_use, with who chose it and when.
+func TestLumaDescriptionMigrationTurnsLumaOffForOlderVersions(t *testing.T) {
+	t.Parallel()
+	for _, plan := range []string{"plus", "free", "none"} {
+		db, must := upgradeFrom(t, "0073")
+		must(`UPDATE luma_settings SET plan=?, webhook_id='hook-1', updated_at=5`, plan)
+		if err := migrate(context.Background(), db); err != nil {
+			t.Fatal(err)
+		}
+		var old, now, hook string
+		var at int
+		if err := db.QueryRow(`SELECT plan,plan_in_use,webhook_id,updated_at FROM luma_settings`).Scan(&old, &now, &hook, &at); err != nil {
+			t.Fatal(err)
+		}
+		if old != "none" || now != plan || hook != "hook-1" || at != 5 {
+			t.Fatalf("%s: older versions read %q, this one %q, webhook %q, chosen at %d", plan, old, now, hook, at)
+		}
+	}
 }

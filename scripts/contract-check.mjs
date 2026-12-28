@@ -667,10 +667,10 @@ await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.even
   db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
   db.prepare("INSERT OR REPLACE INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract')").run(id);
   db.prepare("INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES (?, 'gst-contract', 'guest@example.org', 'approved', 0)").run(id);
-  db.exec("UPDATE luma_settings SET plan = 'plus'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'plus'");
   const listed = await call('eventLumaGuests', { who: officer, params: { id } });
   must(listed.json.guests[0]?.id === 'gst-contract' && listed.json.counts.approved === 1, 'Luma guests listed', listed.json);
-  db.exec("UPDATE luma_settings SET plan = 'none'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'none'");
   await call('lumaKeyDelete', { who: leadership });
 }
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
@@ -755,6 +755,25 @@ const savedBackups = (await call('backupSettingsPut', {
 if (savedBackups.d1Schedule !== '6h' || savedBackups.driveSchedule !== 'weekly' || savedBackups.d1UtcHour !== 3) {
   fail('backup settings', 'expected saved schedules and preserved UTC hour', savedBackups);
 }
+// The Discord bot's settings: owners save them, and only a token for them reads them.
+const botRole = '100000000000000101';
+const botToken = await call('adminTokenCreate', { who: syncOwner, body: { name: 'Discord bot', scopes: ['bot:settings', 'bot:launchpad-roles'], expiresInDays: 30 } });
+const botWho = { bearer: botToken.json.plaintext };
+must(JSON.stringify((await call('botSettings', { who: botWho })).json) === '{"revision":0,"settings":{}}', 'nothing saved for the bot yet');
+await call('launchpadRoles', { who: botWho });
+await call('discordBotSettingsGet', { who: officer, expect: 403 });
+await call('discordBotSettingsPut', { who: officer, body: { revision: 0, settings: {} }, expect: 403 });
+must((await call('discordBotSettingsGet', { who: syncOwner })).json.updatedAt === null, 'nobody has saved the bot settings');
+const botSaved = { memberRoleId: botRole, officerChannelViewerIds: [], mentionChannelIds: ['100000000000000102'], practiceMode: false };
+must((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, settings: { ...botSaved, mentorRoleId: null } } })).json.revision === 1, 'the first save is revision 1');
+await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, settings: {} }, expect: 409 });
+await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: { memberRoleId: botRole, officerRoleId: botRole } }, expect: 400 });
+must(JSON.stringify((await call('botSettings', { who: botWho })).json) === JSON.stringify({ revision: 1, settings: botSaved }), 'the bot reads what was saved');
+must(JSON.stringify((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: {} } })).json.settings) === '{}', 'back to the bot setup');
+await call('botSettings', { expect: 401 });
+await call('botSettings', { who: syncOwner, expect: 401 });
+await call('adminTokenRevoke', { who: syncOwner, params: { id: botToken.json.token.id } });
+await call('botSettings', { who: botWho, expect: 401 });
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
 await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
 // Organization name, teams and organization setup. The seeded install is

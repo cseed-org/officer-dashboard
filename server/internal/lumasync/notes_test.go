@@ -1,6 +1,7 @@
 package lumasync
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -46,8 +47,13 @@ func TestNotesNeverGoToLuma(t *testing.T) {
 	if b := mock.Last("POST /v1/events/create"); b == nil || b["description_md"] != "Bring a **laptop**." {
 		t.Fatalf("create body %v", b)
 	}
-	// A longer note, past the old limit, changes nothing on Luma.
+	// Saving only the notes sends nothing; the next change of anything else goes without them.
 	e.edit("ev-n", store.EventPatch{Description: text(strings.Repeat(secretNotes+"\n", 300))})
+	e.s.Pass(e.ctx)
+	if n := mock.Called("POST /v1/events/update"); n != 0 {
+		t.Fatalf("a save of the notes sent %d updates", n)
+	}
+	e.edit("ev-n", store.EventPatch{Name: text("Renamed")})
 	e.s.Pass(e.ctx)
 	if b := mock.Last("POST /v1/events/update"); b == nil || b["description_md"] != "Bring a **laptop**." {
 		t.Fatalf("update body %v", b)
@@ -131,5 +137,156 @@ func TestLumaChangesNeverTouchTheNotes(t *testing.T) {
 	}
 	if ev := e.get("ev-w"); *ev.Description != secretNotes || *ev.LumaDescription != "" {
 		t.Fatalf("notes %q, Luma description %q", *ev.Description, *ev.LumaDescription)
+	}
+}
+
+// Every part Luma gets queues a send when it changes, and none when it is saved as it was.
+func TestOnlyAChangeForLumaIsSent(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plusEvent("ev-s")
+	ev := e.get("ev-s")
+	updates := func() int { e.s.Pass(e.ctx); return mock.Called("POST /v1/events/update") }
+	sent := updates()
+	unchanged := store.EventPatch{Name: text(ev.Name), StartsAt: text(ev.StartsAt), EndsAt: text(*ev.EndsAt), Location: text(*ev.Location), Status: text(ev.Status), LumaDescription: text(*ev.LumaDescription), Description: text("other notes")}
+	e.edit("ev-s", unchanged)
+	if n := updates(); n != sent {
+		t.Fatalf("saving the same values sent %d updates", n-sent)
+	}
+	for name, p := range map[string]store.EventPatch{
+		"name": {Name: text("New name")}, "end": {EndsAt: text(e.now.Add(99 * time.Hour).UTC().Format(time.RFC3339))}, "place": {Location: text("Room 9")},
+		"capacity": {Capacity: store.Opt[int64]{Set: true, V: 40}}, "Luma description": {LumaDescription: text("New text")}, "status": {Status: text("completed")},
+	} {
+		sent = updates()
+		e.edit("ev-s", p)
+		if n := updates(); n != sent+1 {
+			t.Errorf("%s: %d updates, want 1", name, n-sent)
+		}
+	}
+	noNotes(t, mock)
+}
+
+// A change made on Luma that arrives after an officer saved only the notes still counts: the notes'
+// save is no newer edit of what Luma has. A real edit in between is.
+func TestANotesSaveIsNoNewerEdit(t *testing.T) {
+	for _, typ := range []string{"event.updated", "event.canceled"} {
+		e, mock := plusEnv(t)
+		data := mock.EventJSON(e.plusEvent("ev-o"))
+		e.s.Pass(e.ctx)
+		data["description_md"] = "Changed on Luma"
+		e.now = e.now.Add(time.Minute)
+		signed := e.now
+		for _, notes := range []string{"first", "second"} {
+			e.now = e.now.Add(time.Second)
+			e.edit("ev-o", store.EventPatch{Description: text(notes)})
+		}
+		want := map[string]string{"event.updated": "updated", "event.canceled": "cancelled"}[typ]
+		if got := e.apply("o-1", typ, data, signed); got != want {
+			t.Fatalf("%s after a save of the notes: %q", typ, got)
+		}
+		if got := *e.get("ev-o").Description; got != "second" {
+			t.Fatalf("notes %q", got)
+		}
+	}
+	e, mock := plusEnv(t)
+	data := mock.EventJSON(e.plusEvent("ev-r"))
+	data["description_md"] = "Changed on Luma"
+	signed := e.now.Add(time.Minute)
+	e.now = signed.Add(time.Second)
+	e.edit("ev-r", store.EventPatch{Name: text("Renamed here")})
+	e.s.Pass(e.ctx)
+	e.now = e.now.Add(time.Second)
+	e.edit("ev-r", store.EventPatch{Description: text("later notes")})
+	if got := e.apply("r-1", "event.updated", data, signed); got != "dashboard newer" {
+		t.Fatalf("after a real edit: %q", got)
+	}
+}
+
+// Any save tries again what Luma refused for good or never got, one of only the notes too.
+func TestAnySaveRetriesWhatLumaDoesNotHave(t *testing.T) {
+	const create, update, upload = "POST /v1/events/create", "POST /v1/events/update", "POST /v1/images/create-upload-url"
+	notes := store.EventPatch{Description: text("INTERNAL-NOTES: longer")}
+	refuse := func(mock *lumamock.Server, op string) {
+		mock.After = func(o string) int {
+			if o == op {
+				return 400
+			}
+			return 0
+		}
+	}
+	for name, patch := range map[string]store.EventPatch{"unchanged": {}, "only the notes": notes} {
+		t.Run(name, func(t *testing.T) {
+			e, mock := plusEnv(t)
+			tries := func(op string, want int) {
+				t.Helper()
+				e.s.Pass(e.ctx)
+				if got := mock.Called(op); got != want {
+					t.Fatalf("%s: %d calls, want %d", op, got, want)
+				}
+			}
+			// A create Luma refused.
+			e.plan(PlanPlus)
+			e.event("ev-c", "published", "", e.now.Add(96*time.Hour))
+			refuse(mock, create)
+			e.saved("ev-c", nil)
+			tries(create, 1)
+			e.now = e.now.Add(time.Hour)
+			tries(create, 1)
+			mock.After = nil
+			e.edit("ev-c", patch)
+			tries(create, 2)
+			// An update Luma refused; once it has gone through, the same save sends nothing.
+			refuse(mock, update)
+			e.edit("ev-c", store.EventPatch{Name: text("Renamed")})
+			tries(update, 1)
+			mock.After = nil
+			e.edit("ev-c", patch)
+			tries(update, 2)
+			e.edit("ev-c", patch)
+			tries(update, 2)
+			// Published while Luma was off: never sent.
+			e.plan(PlanNone)
+			e.event("ev-off", "published", "", e.now.Add(96*time.Hour))
+			e.saved("ev-off", nil)
+			e.plan(PlanPlus)
+			tries(create, 2)
+			e.edit("ev-off", patch)
+			tries(create, 3)
+			// A refused cover goes again alone.
+			e.write(func(w *store.Queries) error {
+				return w.PutEventCover(e.ctx, store.Cover{EventID: "ev-c", MimeType: "image/png", Bytes: []byte("png"), Filename: "c.png", UpdatedAt: 1})
+			})
+			refuse(mock, upload)
+			e.saved("ev-c", nil)
+			tries(upload, 1)
+			tries(upload, 1)
+			mock.After = nil
+			e.edit("ev-c", patch)
+			tries(upload, 2)
+			if b := mock.Last(update); b["name"] != nil || b["description_md"] != nil {
+				t.Fatalf("more than the cover went again: %v", b)
+			}
+			noNotes(t, mock)
+		})
+	}
+}
+
+// A plan chosen while an older version ran is gone from its column once this one has started, and
+// this one keeps its own.
+func TestStartTurnsLumaOffForOlderVersions(t *testing.T) {
+	e, _ := plusEnv(t)
+	e.plan(PlanFree)
+	e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `UPDATE luma_settings SET plan = 'plus'`) })
+	ctx, stop := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	go func() { e.s.Run(ctx); close(done) }()
+	for end := time.Now().Add(10 * time.Second); e.scalar(`SELECT plan FROM luma_settings`) != "none"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the older column still holds a plan")
+		}
+	}
+	stop()
+	<-done
+	if got := e.scalar(`SELECT plan_in_use FROM luma_settings`); got != "free" {
+		t.Fatalf("plan %v", got)
 	}
 }

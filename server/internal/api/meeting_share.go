@@ -267,7 +267,15 @@ func (c *Ctx) setMeetingStatus(w *store.Queries, m *store.MeetingNote, status, a
 // The audit entry has sizes only.
 func (c *Ctx) writeEventNotes(w *store.Queries, p meetingPart, notes, action, meetingID string) error {
 	ctx := c.Context()
+	was, err := w.EventByID(ctx, p.Event.ID)
+	if err != nil {
+		return err
+	}
 	if err := w.UpdateEvent(ctx, p.Event.ID, store.EventPatch{Description: store.Opt[string]{Set: true, V: notes, Null: notes == ""}}, c.S.nowMs()); err != nil {
+		return err
+	}
+	// Luma gets nothing of the notes, and this is no newer edit than a change made there.
+	if err := c.S.luma.Edited(ctx, w, was, nil); err != nil {
 		return err
 	}
 	if err := c.audit(ctx, w, action, "event", p.Event.ID, map[string]any{"characters": len([]rune(p.notes))}, map[string]any{"characters": len([]rune(notes)), "meetingId": meetingID}); err != nil {

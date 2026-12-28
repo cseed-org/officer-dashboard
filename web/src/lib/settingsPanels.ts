@@ -13,7 +13,7 @@ import { TEAM_PERMISSIONS } from './teamPermissions';
 
 export type PanelId =
   | 'profile' | 'time-zone' | 'agents' | 'tour' | 'appearance' | 'calendar'
-  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'luma' | 'officer-calendars'
+  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'bot-settings' | 'luma' | 'officer-calendars'
   | 'accounts' | 'sign-in-list' | 'service-tokens' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
@@ -32,8 +32,8 @@ export interface SettingsPanel {
   /** One line under the title: why someone opens it. */
   about?: string;
   words: readonly Word[];
-  /** Any one of these opens it; none listed means everyone has it. */
-  needs?: readonly Permission[];
+  /** Any one of these opens it, and an owner has them all; none listed means everyone has it. */
+  needs?: readonly (Permission | 'owner')[];
 }
 
 export const GROUPS: readonly (readonly [GroupId, string])[] = [
@@ -69,6 +69,8 @@ export const PANELS: readonly SettingsPanel[] = [
     words: ['Add pictures', ['Hello screen', 'Add pictures'], ['Onboarding pictures', 'Add pictures']] },
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
+  { id: 'bot-settings', group: 'org', name: 'Discord bot', icon: 'message', about: 'Roles, channels and practice mode of the bot in the club’s Discord server.', needs: ['owner'],
+    words: ['Member role', 'Builder role', 'Mentor role', 'Officer role', ['Officer channel', 'Officer channel ID'], '@mention channels', 'Practice mode'] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
     words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', ['API key', 'Luma Plus'], ['Webhook', 'Luma Plus']] },
   { id: 'officer-calendars', group: 'org', name: 'Officer calendars', icon: 'calendarDays', needs: ['manage_connections'],
@@ -99,14 +101,26 @@ export const panelById = (id: PanelId) => PANELS.find((p) => p.id === id)!;
 /** While organization setup is unfinished its owner may reach these, and nothing else in Settings (lib/session.ts). */
 const DURING_SETUP: ReadonlySet<PanelId> = new Set(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
 
+const meets = (me: CurrentUser, need: Permission | 'owner') => (need === 'owner' ? me.isOwner : can(me, need));
+
 /** The panels a person has. `officerCalendars`: the club calendar is set up, so officers can have calendars of their own. */
 export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCalendars: boolean }): SettingsPanel[] {
   return PANELS.filter(
     (p) =>
-      (!p.needs || p.needs.some((need) => can(me, need))) &&
+      (!p.needs || p.needs.some((need) => meets(me, need))) &&
       (p.id !== 'officer-calendars' || officerCalendars) &&
       (!(me.isOwner && me.orgSetupRequired) || DURING_SETUP.has(p.id)),
-  ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || (w[2] === 'owner' ? me.isOwner : can(me, w[2]))) }));
+  ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || meets(me, w[2])) }));
+}
+
+/** Why someone who asked for a panel doesn’t see it. */
+export function missingText(id: PanelId, me: CurrentUser): string {
+  const panel = panelById(id);
+  if (!panel.needs || panel.needs.some((p) => meets(me, p))) return `${panel.name} isn’t available right now.`;
+  const permissions = panel.needs.filter((p) => p !== 'owner');
+  if (!permissions.length) return `Only an owner can open ${panel.name}.`;
+  const names = permissions.map((p) => TEAM_PERMISSIONS[p][0]);
+  return `${panel.name} needs the ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]} permission.`;
 }
 
 /** `word`: what matched, shown under the panel's name. `label`: the text in the panel to go to; none when the name itself matched, or the words name an action. */

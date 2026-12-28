@@ -377,7 +377,7 @@ func (c *Ctx) eventUpdate() error {
 				return err
 			}
 		}
-		if err := c.S.luma.Saved(ctx, w, id, boolIf(in.NoLuma)); err != nil {
+		if err := c.S.luma.Edited(ctx, w, e, boolIf(in.NoLuma)); err != nil {
 			return err
 		}
 		updated, err := w.EventByID(ctx, id)

@@ -141,7 +141,8 @@ type Service struct {
 	refreshMu sync.Mutex
 	refreshed map[string]time.Time // event id → last forced refresh
 
-	// covers has the cover of each event id last sent to Luma. Only the worker changes it. A restart
+	// covers has the cover of each event id last sent to Luma. Only the worker changes it, but for
+	// retryCover. A restart
 	// forgets it: the next push of an event uploads its cover once more.
 	covers sync.Map
 }
@@ -159,6 +160,15 @@ func (s *Service) cover(eventID string) cover {
 	v, _ := s.covers.Load(eventID)
 	c, _ := v.(cover)
 	return c
+}
+
+// retryCover lets the next pass send a cover again that failed, also one refused for good, and only the cover.
+func (s *Service) retryCover(e *store.Event) {
+	if c := s.cover(e.ID); c.problem != "" && e.CoverUpdatedAt != nil && c.at == *e.CoverUpdatedAt {
+		again := c
+		again.retry = s.ms()
+		s.covers.CompareAndSwap(e.ID, c, again)
+	}
 }
 
 // New builds the Service. Nothing runs until Run.
@@ -202,12 +212,13 @@ func (s *Service) planOf(ctx context.Context, q *store.Queries) (string, error) 
 	return plan, err
 }
 
-// effectivePlan is the one place the plan in force is decided. chosen is the owner's
+// effectivePlan is the one place the plan in force is decided. It reads plan_in_use; the column plan
+// says none, for versions before the notes, which would send them to Luma (migration 0073). chosen is the owner's
 // choice (Free when none was ever saved). Plus with no usable API key runs as Free and
 // stays chosen, so saving a key brings Plus back.
 func (s *Service) effectivePlan(ctx context.Context, q *store.Queries) (chosen, plan, reason string, err error) {
 	var at *int64
-	if err := q.Conn().QueryRowContext(ctx, `SELECT plan, updated_at FROM luma_settings WHERE id = 1`).Scan(&chosen, &at); err != nil {
+	if err := q.Conn().QueryRowContext(ctx, `SELECT plan_in_use, updated_at FROM luma_settings WHERE id = 1`).Scan(&chosen, &at); err != nil {
 		return PlanNone, PlanNone, ReasonChosen, err
 	}
 	switch {
@@ -264,6 +275,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 // Run is the worker (status checks, Plus pushes, milestone alerts). It returns when ctx ends
 // and the call it is on has finished.
 func (s *Service) Run(ctx context.Context) {
+	if err := s.olderPlanOff(ctx); err != nil {
+		s.d.Log.Warn("luma: turning Luma off for older versions failed", "error", err)
+	}
 	if err := s.queueUnread(ctx); err != nil {
 		s.d.Log.Warn("luma: queueing status reads failed", "error", err)
 	}
