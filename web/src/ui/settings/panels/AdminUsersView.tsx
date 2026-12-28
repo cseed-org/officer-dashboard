@@ -155,7 +155,7 @@ function UserList({
   isOwner,
   ownership,
   ask,
-  busyId,
+  busyId: savingId,
   patch,
   sayFormer,
   copyId,
@@ -181,6 +181,15 @@ function UserList({
   showInactive: boolean;
   setShowInactive: (b: boolean) => void;
 }) {
+  const [checking, setChecking] = useState<string | null>(null);
+  const busyId = savingId ?? checking;
+  const checkBots = async (id: string) => {
+    setChecking(id);
+    try {
+      return await api('officerActivity', { params: { id }, signal: AbortSignal.timeout(10_000) });
+    } catch { return undefined; }
+    finally { setChecking(null); }
+  };
   const inactive = users.filter((u) => !u.active).length;
   const term = q.trim().toLowerCase();
   const rows = useMemo(
@@ -233,6 +242,7 @@ function UserList({
                     {!u.active && <em>{u.former ? 'Former officer' : 'Deactivated'}</em>}
                   </b>
                   {u.title && <span class="people-title">{u.title}</span>}
+                  {checking === u.id && <span role="status">Checking for bots using their keys…</span>}
                 </span>
                 <span class="sl-t" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
                   {u.lastLoginAt ? relative(u.lastLoginAt) : 'Never signed in'}
@@ -254,7 +264,7 @@ function UserList({
                                 label: 'Deactivate',
                                 danger: true,
                                 onSelect: async () => {
-                                  const activity = canSeeBots ? await api('officerActivity', { params: { id: u.id } }).catch(() => undefined) : undefined;
+                                  const activity = canSeeBots ? await checkBots(u.id) : undefined;
                                   const body = [
                                     "They are signed out everywhere and can't sign in until you reactivate them. Their service tokens stop working.",
                                     stopsBotsText(activity?.stopsBots, u.name, canSeeBots),

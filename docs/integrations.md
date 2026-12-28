@@ -279,7 +279,8 @@ Turn off [**Bot offline and back**](configuration.md#discord-messages) on a rest
 
 **When the person who made a bot's token leaves,** the token stops at once, like all their tokens, and the bot goes silent. So
 make the new token before the handover, by someone who stays. Settings → Bots says whose account each token depends on and
-why one stopped, and the question before **Make former officer** names the bots that would stop.
+why one stopped. **Make former officer**, **Deactivate officer** and **Deactivate** in Settings → Accounts
+name the affected bots before you confirm if you have both **Edit officers** and **Deactivate accounts**.
 
 **Replace a bot's token** without a break: create a new one with the same scopes, put it on the bot's computer, then restart
 the bot (both bots read it only when they start), wait until Settings → Bots shows the new one **In use**, then revoke the

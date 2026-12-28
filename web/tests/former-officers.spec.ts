@@ -116,3 +116,25 @@ test('a failed activity check is visible before turning an account off', async (
   await page.locator('[data-make-former]').click();
   await expect(question(page)).toContainText("Couldn't check whether a bot uses a key of theirs.");
 });
+
+test('Accounts shows the pending bot check and explains a failed lookup', async ({ page }) => {
+  await page.goto('/settings#accounts');
+  await settle(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**${MARCUS}/activity`, async (route) => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  });
+  await page.getByRole('button', { name: 'Actions for Marcus Chen' }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
+  const checking = page.getByText('Checking for bots using their keys');
+  try {
+    await expect(checking).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(question(page)).toContainText("Couldn't check whether a bot uses a key of theirs.");
+  await expect(checking).toHaveCount(0);
+});
