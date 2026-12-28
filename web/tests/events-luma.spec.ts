@@ -124,7 +124,7 @@ test('a cover removed from an event on Luma Plus says that Luma keeps it', async
   await page.getByRole('button', { name: /^Details/ }).click();
   await page.getByRole('button', { name: 'Remove cover' }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.locator('#ev-saved')).toHaveText('Changes saved. Luma keeps the old cover: change it there.');
+  await expect(page.locator('#ev-saved')).toHaveText('Changes saved. Luma keeps the old cover: change it there. Luma keeps its own description until you write one here.');
   expect(coverUrl).toBeNull();
 });
 
