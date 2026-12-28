@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
@@ -24,11 +25,11 @@ export function snapshot(db, migrations) {
     // SQLite rewrites query planner statistics on PRAGMA optimize at close.
     if (name === 'sqlite_schema' || /^sqlite_stat\d+$/.test(name)) continue;
     const info = db.prepare('SELECT * FROM pragma_table_xinfo(?)').all(name);
-    const keys = info.filter(c => c.pk).sort((a, b) => a.pk - b.pk).map(c => quote(c.name));
-    const order = wr ? keys.join(',') : 'rowid';
+    const keys = info.filter(c => c.pk).sort((a, b) => a.pk - b.pk).map(c => c.name);
+    const order = wr ? keys.map(quote).join(',') : 'rowid';
     const query = db.prepare(`SELECT ${wr ? '' : 'rowid AS __rowid, '}* FROM ${quote(name)} ORDER BY ${order}`);
     query.setReadBigInts(true);
-    tables[name] = { columns: query.columns().map(c => c.name), rows: query.all() };
+    tables[name] = { columns: query.columns().map(c => c.name), keys: wr ? keys : ['__rowid'], rows: query.all() };
   }
   const applied = tables.schema_migrations?.rows ?? [];
   const names = new Set(applied.map(row => row.name));
@@ -79,23 +80,50 @@ export function afterUpgrade(before, actual) {
       }
     }
   }
-  for (const [table, { columns }] of Object.entries(actual)) {
-    expected[table] ??= { columns, rows: [] };
+  for (const [table, { columns, keys }] of Object.entries(actual)) {
+    expected[table] ??= { columns, keys, rows: [] };
   }
   return expected;
+}
+
+function mismatch(reason) {
+  throw Error(reason + '. If this change is intended, add it with its reason to afterUpgrade in scripts/tests/release-rehearsal/compare.mjs');
+}
+
+// A WITHOUT ROWID key can include an email or token. Match on the full typed
+// key in memory and identify it in logs by column names and a fingerprint.
+function indexRows({ rows, keys }) {
+  const index = new Map();
+  for (const [i, row] of rows.entries()) {
+    const key = JSON.stringify(keys.map(k => [typeof row[k], String(row[k])]));
+    const label = row.__rowid !== undefined ? `rowid=${row.__rowid}`
+      : `(${keys.join(',')})#${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+    index.set(key, { row, label: `row ${i + 1} (${label})` });
+  }
+  return index;
 }
 
 export function compare(expected, actual) {
   for (const name of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
     const a = expected[name], b = actual[name];
-    if (!a || !b) throw Error(`${name} table ${a ? 'missing' : 'unexpected'}`);
-    if (!isDeepStrictEqual(a.columns, b.columns)) throw Error(`${name} columns changed`);
-    for (let i = 0; i < Math.max(a.rows.length, b.rows.length); i++) {
-      const label = `${name} row ${i + 1}`;
-      if (!a.rows[i] || !b.rows[i]) throw Error(`${label} ${a.rows[i] ? 'missing' : 'unexpected'}`);
+    if (!a || !b) mismatch(`${name} table ${a ? 'missing' : 'unexpected'}`);
+    if (!isDeepStrictEqual(a.columns, b.columns)) {
+      const added = b.columns.filter(c => !a.columns.includes(c));
+      const removed = a.columns.filter(c => !b.columns.includes(c));
+      const changes = [added.length && 'added ' + added.join(', '), removed.length && 'removed ' + removed.join(', ')];
+      mismatch(`${name} columns changed: ${changes.filter(Boolean).join(', ') || 'order changed'}`);
+    }
+    if (!isDeepStrictEqual(a.keys, b.keys)) mismatch(`${name} row key changed`);
+    const left = indexRows(a), right = indexRows(b);
+    for (const [key, { row, label }] of left) {
+      const match = right.get(key);
+      if (!match) mismatch(`${name} ${label} missing`);
       for (const column of a.columns) {
-        if (!isDeepStrictEqual(a.rows[i][column], b.rows[i][column])) throw Error(`${label} changed column ${column}`);
+        if (!isDeepStrictEqual(row[column], match.row[column])) mismatch(`${name} ${label} changed column ${column}`);
       }
+    }
+    for (const [key, { label }] of right) {
+      if (!left.has(key)) mismatch(`${name} ${label} unexpected`);
     }
   }
 }

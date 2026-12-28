@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { afterUpgrade, compare, snapshot } from './tests/release-rehearsal/compare.mjs';
+import { afterUpgrade, compare, coverage, snapshot } from './tests/release-rehearsal/compare.mjs';
+import { run, serve } from './tests/release-rehearsal/program.mjs';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
@@ -16,14 +17,15 @@ function fixture(t) {
 }
 
 for (const [name, sql, error] of [
-  ['dropped row', 'DELETE FROM tokens WHERE id > 2', /tokens row 2 missing/],
-  ['changed value', "UPDATE tokens SET value='sensitive' WHERE id=2", /tokens row 1 changed column value/],
+  ['dropped row', 'DELETE FROM tokens WHERE id > 2', /tokens row 2 .*owner,id.* missing/],
+  ['changed value', "UPDATE tokens SET value='sensitive' WHERE id=2", /tokens row 1 .* changed column value/],
   ['missing migration with unchanged count', "UPDATE schema_migrations SET name='wrong.sql'", /missing row for old.sql/],
   ['wrong count', "INSERT INTO schema_migrations VALUES('extra.sql',2)", /expected 1 unique rows, got 2/],
   ['duplicate migration', "INSERT INTO schema_migrations VALUES('old.sql',2)", /2 rows \(1 unique\)/],
-  ['rewritten migration time', 'UPDATE schema_migrations SET applied_at=2', /schema_migrations row 1 changed column applied_at/],
-  ['new column', 'ALTER TABLE tokens ADD COLUMN extra TEXT', /tokens columns changed/],
-  ['lost precision', 'UPDATE tokens SET id=id-1 WHERE id>2', /tokens row 2 changed column id/],
+  ['rewritten migration time', 'UPDATE schema_migrations SET applied_at=2', /schema_migrations row 1 .* changed column applied_at/],
+  ['new column', 'ALTER TABLE tokens ADD COLUMN extra TEXT', /tokens columns changed: added extra.*afterUpgrade.*compare.mjs/],
+  ['removed column', 'ALTER TABLE tokens DROP COLUMN value', /tokens columns changed: removed value.*afterUpgrade.*compare.mjs/],
+  ['lost precision', 'UPDATE tokens SET id=id-1 WHERE id>2', /tokens row 2 .* missing/],
 ]) {
   test(`rejects ${name} without disclosing values`, t => {
     const db = fixture(t);
@@ -35,6 +37,33 @@ for (const [name, sql, error] of [
     }, err => error.test(err.message) && !/private|sensitive/.test(err.message));
   });
 }
+
+test('reports a missing middle row by its original rowid', t => {
+  const db = fixture(t);
+  db.exec("CREATE TABLE guests(id TEXT); INSERT INTO guests VALUES('a'),('b'),('c'); UPDATE guests SET rowid=rowid+100");
+  const before = snapshot(db, ['old.sql']);
+  db.exec('DELETE FROM guests WHERE rowid=102');
+  assert.throws(() => compare(before, snapshot(db, ['old.sql'])), /guests row 2 \(rowid=102\) missing.*afterUpgrade/);
+});
+
+test('counts populated application tables and refuses a new empty table', t => {
+  const db = fixture(t);
+  db.exec('CREATE TABLE mutation_guards(id INTEGER PRIMARY KEY AUTOINCREMENT)');
+  assert.match(coverage(snapshot(db, ['old.sql'])), /2 of 3 .*Empty tables: mutation_guards/);
+  db.exec('DELETE FROM tokens');
+  assert.throws(() => coverage(snapshot(db, ['old.sql'])), /1 of 3 .*mutation_guards, tokens.*seed.sql/);
+});
+
+test('command and server failures keep the final migration error and bound log output', async () => {
+  const args = ['-e', `console.error('discard this'); console.error('x'.repeat(10000));
+    for (let i=0; i<8; i++) console.error(i);
+    console.error('migration example.sql: no such table'); process.exitCode=1;`];
+  const options = { cwd: process.cwd() };
+  const tail = err => err.message.endsWith('migration example.sql: no such table') &&
+    !err.message.includes('discard this') && err.message.length < 600;
+  assert.throws(() => run(process.execPath, args, options), tail);
+  await assert.rejects(serve(process.execPath, options, args), err => err.message.includes('failed to become healthy') && tail(err));
+});
 
 test('only the managed event inherits public text, only on upgrade', t => {
   const db = fixture(t);
@@ -61,6 +90,6 @@ test('only the managed event inherits public text, only on upgrade', t => {
   compare(afterUpgrade(before, updated), updated);
   db.exec('UPDATE events SET luma_description=description');
   const bad = snapshot(db, names);
-  assert.throws(() => compare(afterUpgrade(before, bad), bad), /events row 2 changed column luma_description/);
+  assert.throws(() => compare(afterUpgrade(before, bad), bad), /events row 2 .* changed column luma_description/);
   assert.throws(() => compare(updated, bad), /events row 2/);
 });

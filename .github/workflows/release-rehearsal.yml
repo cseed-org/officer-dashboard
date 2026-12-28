@@ -53,6 +53,8 @@ jobs:
           tar -xzf "$package" --strip-components=1 -C published
           echo "Rehearsing $tag to $GITHUB_SHA"
       - name: Build the released programs and candidate
+        env:
+          GOFLAGS: -trimpath
         run: |
           cd "$RUNNER_TEMP/published/server"
           # The release tag deliberately excludes seed. Build that command separately.

@@ -49,6 +49,9 @@ try {
   compare(before, read(published));
   compare(before, await start('old', published));
   console.log('Restored release healthy and unchanged.');
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

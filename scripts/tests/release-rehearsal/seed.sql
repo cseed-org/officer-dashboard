@@ -6,7 +6,7 @@ INSERT INTO luma_status(event_id,registered,capacity,registration) VALUES('event
 INSERT INTO luma_guests(event_id,guest_id,email,status,updated_at)
  VALUES('event-kickoff','guest','guest@example.invalid','approved',1);
 INSERT INTO luma_milestones VALUES('event-kickoff','half_full',1);
-INSERT INTO luma_webhook_events VALUES('notice','event.updated','event-kickoff',1,'ignored');
+INSERT INTO luma_webhook_events VALUES('notice','event.updated','event-kickoff',unixepoch()*1000,'ignored');
 INSERT INTO event_luma_hosts(event_id,host_id,email) VALUES('event-kickoff','host','host@example.invalid');
 INSERT INTO erased_hosts VALUES('event-kickoff','former-host');
 INSERT INTO erased_guests VALUES('former-guest');
@@ -37,7 +37,7 @@ INSERT INTO member_emails VALUES('member@example.invalid','member','user-leaders
 INSERT INTO member_flags(person_id,note) VALUES('member','follow up');
 INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('gone','expired',1,2,'{}');
 INSERT INTO member_merges(id,kept_id,extra_id,state,started_at,undo_until,plan_json,local_json)
- VALUES('merge','member','extra','merged',1,2,'{}','{}');
+ VALUES('merge','member','extra','merged',unixepoch()*1000,(unixepoch()+86400)*1000,'{}','{}');
 INSERT INTO merged_members VALUES('extra','2026-01-02','member','2026-01-01','merge',2,'{}');
 INSERT INTO officer_links(user_id,person_id,join_date,linked_by,linked_at,revision)
  VALUES('retired','member','2026-01-01','user-leadership',1,'v1');
@@ -78,8 +78,12 @@ INSERT INTO oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,
  VALUES('unused','client','user-leadership','https://example.invalid','unused',4102444800000);
 INSERT INTO oauth_refresh_history VALUES('prior','grant',1);
 INSERT INTO token_sealing_key_check VALUES(1,'unused',1);
-INSERT INTO google_calendar_tokens(user_id,sealed_refresh_token,connected_at,oauth_client_id)
- VALUES('retired','unused',1,'client');
+-- Personal grants with no subject retire immediately. Keep one distinct
+-- account in the normal retry window while the Google client is disabled.
+INSERT INTO google_calendar_tokens(user_id,account_sub,sealed_refresh_token,connected_at,oauth_client_id)
+ VALUES('retired','personal','unused',1,'client');
+INSERT INTO audit_log(id,action,entity_type,entity_id)
+ VALUES('retirement','calendar.google_retire_failed','user','retired');
 INSERT INTO org_google_account VALUES(1,'sample','org@example.invalid','unused','unused',1,'user-leadership','client');
 INSERT INTO drive_google_account(id,connected_by,revoked_at,oauth_client_id) VALUES(1,'user-leadership',2,'client');
 INSERT INTO drive_export_state VALUES('sample.csv','file','unused',1);
