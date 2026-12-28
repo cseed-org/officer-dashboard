@@ -281,6 +281,8 @@ Any of its scopes will do. A token with other scopes is a 403.
   route, and `apiVersion` goes up only if something breaks.
 - A PR that adds something for bots adds its word to `botFeatures` (`server/internal/api/bot_status.go`) and to the list above.
 - Update the dashboard first, then the bots. To go back, the other way round.
+- A new kind in the Launchpad role list comes only in addition to `builder` and `mentor`, never instead of them:
+  the bot would take those people for gone.
 
 **When a bot is silent.** Settings says **Offline** after 5 minutes. After 15 the Discord channel gets one message, and
 one when the bot is back. After a restart the dashboard waits 5 minutes before showing a bot as offline and
