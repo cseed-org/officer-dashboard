@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { AdminUserCreateRequest, type AdminUser } from '../../../lib/contracts';
 import { api, fieldErrors } from '../../../lib/api/client';
+import { stopsBotsText } from '../../../lib/bots';
 import { can, type CurrentUser } from '../../../lib/session';
 import { teamAssignmentReason } from '../../../lib/teamPermissions';
 import { useApi } from '../../../lib/api/useApi';
@@ -39,7 +40,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
   const [showInactive, setShowInactive] = useState(false);
   const ask = useAsk((of) => {
     const u = state.data?.users.find((x) => x.id === of);
-    return [me.isOwner, canDeactivate, u?.name, u?.active, u?.isOwner];
+    return [me.isOwner, canDeactivate, can(me, 'edit_officers'), u?.name, u?.active, u?.isOwner];
   });
 
   const patch = async (u: AdminUser, body: { active?: boolean }, msg: string) => {
@@ -104,6 +105,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
             users={d.users}
             meId={me.id}
             canDeactivate={canDeactivate}
+            canSeeBots={canDeactivate && can(me, 'edit_officers')}
             isOwner={me.isOwner}
             ownership={ownership}
             ask={ask}
@@ -149,6 +151,7 @@ function UserList({
   users,
   meId,
   canDeactivate,
+  canSeeBots,
   isOwner,
   ownership,
   ask,
@@ -165,6 +168,7 @@ function UserList({
   users: AdminUser[];
   meId: string;
   canDeactivate: boolean;
+  canSeeBots: boolean;
   isOwner: boolean;
   ownership: (u: AdminUser, action: 'add' | 'remove' | 'transfer') => void;
   ask: Ask;
@@ -250,7 +254,12 @@ function UserList({
                                 label: 'Deactivate',
                                 danger: true,
                                 onSelect: async () => {
-                                  if (!(await ask({ of: u.id, title: `Deactivate ${u.name}?`, body: "They are signed out everywhere and can't sign in until you reactivate them.", confirm: 'Deactivate', danger: true }))) return;
+                                  const activity = canSeeBots ? await api('officerActivity', { params: { id: u.id } }).catch(() => undefined) : undefined;
+                                  const body = [
+                                    "They are signed out everywhere and can't sign in until you reactivate them. Their service tokens stop working.",
+                                    stopsBotsText(activity?.stopsBots, u.name, canSeeBots),
+                                  ].filter(Boolean).join('\n\n');
+                                  if (!(await ask({ of: u.id, title: `Deactivate ${u.name}?`, body, confirm: 'Deactivate', danger: true }))) return;
                                   void patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
                                 },
                               }

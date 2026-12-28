@@ -40,11 +40,13 @@ export function checkLines({ bot, checks }: Pick<BotView, 'bot' | 'checks'>): Ch
 }
 
 /** For the question before someone's account is turned off; empty when no bot uses a key of theirs. */
-export function stopsBotsText(bots: readonly Bot[] | undefined, name: string): string {
-  if (!bots?.length) return '';
+export function stopsBotsText(bots: readonly Bot[] | undefined, name: string, canSeeBots: boolean): string {
+  if (!canSeeBots) return 'Any bot that uses one of their service tokens stops working too.';
+  if (!bots) return "Couldn't check whether a bot uses a key of theirs.";
+  if (!bots.length) return '';
   const names = bots.map((b) => (b === 'public' ? `the ${BOTS[b].name}` : BOTS[b].name)).join(' and ');
   const [stop, use] = bots.length === 1 ? ['stops', 'uses'] : ['stop', 'use'];
-  return `${names[0]!.toUpperCase()}${names.slice(1)} ${stop} working at once, because ${bots.length === 1 ? 'it' : 'they'} ${use} a key that ${name} made. To avoid that, first have someone who stays make a new key: see Settings › Bots, Replace a key.`;
+  return `${names[0]!.toUpperCase()}${names.slice(1)} ${stop} working at once, because ${bots.length === 1 ? 'it' : 'they'} ${use} a key that ${name} made. First ask someone who is staying and has Audit log and tokens to replace the key in Settings › Bots › Replace a key.`;
 }
 
 const DAY = 86_400_000;

@@ -99,4 +99,20 @@ test('the question names the bots that stop, when they made a key a bot uses', a
   await page.locator('[data-make-former]').click();
   await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once, because they use a key that Marcus Chen made.');
   expect(await overflow(page)).toEqual([]);
+  await question(page).locator('[data-confirm-no]').click();
+  await profile(page).getByRole('button', { name: 'Deactivate officer' }).click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once');
+  await question(page).locator('[data-confirm-no]').click();
+  await page.goto('/settings#accounts');
+  await settle(page);
+  await page.getByRole('button', { name: 'Actions for Marcus Chen' }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
+  await expect(question(page)).toContainText('Dobby and the Discord bot stop working at once');
+});
+
+test('a failed activity check is visible before turning an account off', async ({ page }) => {
+  await page.route(`**${MARCUS}/activity`, (route) => route.fulfill({ status: 503 }));
+  await manage(page);
+  await page.locator('[data-make-former]').click();
+  await expect(question(page)).toContainText("Couldn't check whether a bot uses a key of theirs.");
 });

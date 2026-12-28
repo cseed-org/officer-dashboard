@@ -39,7 +39,7 @@ export function MakeFormerButton({ officer: o, ask, onChanged, activity, edit }:
       body: [
         `${o.subteams.length ? `They leave ${teamNames(o.subteams)}. ` : ''}${o.active ? 'Their account is turned off: they are signed out everywhere, and their connected agents and service tokens stop working.' : 'Their account stays off.'}`,
         ...(o.isOwner ? ['They stop being an owner. Making them an officer again doesn’t bring that back.'] : []),
-        ...[stopsBotsText(activity.data?.stopsBots, o.name)].filter(Boolean),
+        ...[stopsBotsText(activity.data?.stopsBots, o.name, true)].filter(Boolean),
         openWork(activity.data?.stats),
         'An officer with the right permissions can bring them back with at least one team.',
         ...(edit.typedElse ? ['What you typed in the other fields isn’t saved with this. It stays there until you save it.'] : []),

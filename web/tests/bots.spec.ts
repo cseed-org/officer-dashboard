@@ -47,10 +47,11 @@ test.describe('without a browser', () => {
   });
 
   test('the question before an account is turned off names the bots that stop', () => {
-    expect(stopsBotsText(undefined, 'Sam')).toBe('');
-    expect(stopsBotsText([], 'Sam')).toBe('');
-    expect(stopsBotsText(['public'], 'Sam')).toMatch(/^The Discord bot stops working at once, because it uses a key that Sam made\./);
-    expect(stopsBotsText(['dobby', 'public'], 'Sam')).toMatch(/^Dobby and the Discord bot stop working at once, because they use a key/);
+    expect(stopsBotsText(['dobby'], 'Sam', false)).toBe('Any bot that uses one of their service tokens stops working too.');
+    expect(stopsBotsText(undefined, 'Sam', true)).toBe("Couldn't check whether a bot uses a key of theirs.");
+    expect(stopsBotsText([], 'Sam', true)).toBe('');
+    expect(stopsBotsText(['public'], 'Sam', true)).toMatch(/^The Discord bot stops working at once, because it uses a key that Sam made\./);
+    expect(stopsBotsText(['dobby', 'public'], 'Sam', true)).toMatch(/^Dobby and the Discord bot stop working at once, because they use a key/);
   });
 
   test('the old key is to be revoked only once the bot uses a newer one that can do as much', () => {
