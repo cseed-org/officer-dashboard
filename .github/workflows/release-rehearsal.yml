@@ -50,8 +50,15 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/published/server"
           # The release tag deliberately excludes seed. Build that command separately.
-          go build -o "$RUNNER_TEMP/seed" ./cmd/dashboard
+          cp "$GITHUB_WORKSPACE/scripts/release-rehearsal-seed.go" .
+          go build -o "$RUNNER_TEMP/seed" release-rehearsal-seed.go
           go build -tags release -o "$RUNNER_TEMP/old" ./cmd/dashboard
           go build -tags release -o "$RUNNER_TEMP/dashboard-backup" ./cmd/dashboard-backup
           cd "$GITHUB_WORKSPACE/server"
           go build -tags release -o "$RUNNER_TEMP/new" ./cmd/dashboard
+      - name: Exercise upgrade, restart and checkpoint rollback with only loopback
+        run: |
+          sudo unshare --net bash -ec '
+            ip link set lo up
+            exec sudo -u "$SUDO_USER" -- "$1" scripts/release-rehearsal.mjs "$2"
+          ' bash "$(command -v node)" "$RUNNER_TEMP"

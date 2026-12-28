@@ -35,6 +35,7 @@ scripts/fake-docker.mjs export-ignore
 scripts/file-sizes.json export-ignore
 scripts/mcp-sdk-e2e.mjs export-ignore
 scripts/release-smoke.mjs export-ignore
+scripts/release-rehearsal* export-ignore
 scripts/setup_e2e.py export-ignore
 scripts/update-rehearsal.mjs export-ignore
 # Only the release workflow installs from this one.
