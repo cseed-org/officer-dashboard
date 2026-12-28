@@ -176,7 +176,7 @@ rest is in **Settings**, under Admin:
 | Panel | Needs |
 | --- | --- |
 | Accounts | **Edit officers** or **Deactivate accounts** (or **Invite and add officers**, for **Add officer**) |
-| Service tokens, Audit log | **Audit log and tokens** |
+| Service tokens, Bots, Audit log | **Audit log and tokens** |
 | Sign-in list | **Approve sign-in changes**; taking over and releasing emails stays with owners |
 
 A person's drawer has a **What this person can do** section: each permission they hold with the teams that

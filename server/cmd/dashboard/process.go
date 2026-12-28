@@ -131,6 +131,7 @@ func startJobs(ctx context.Context, p *process, s settings, db *store.DB, srv *a
 	p.start("meeting draft cleanup", func() { srv.MeetingDraftsHourly(ctx) })
 	srv.StartInviteGroups(ctx)
 	srv.StartAccessSync(ctx)
+	srv.StartBotWatch(ctx)
 	// Upload the sidecar's encrypted snapshots to Drive according to its outbox schedule.
 	// The service resolves the current Drive each pass and idles while the outbox is
 	// empty or Drive is not connected.

@@ -1484,7 +1484,11 @@ export type ServiceTokensResponse = z.infer<typeof ServiceTokensResponse>;
 /** POST /api/admin/tokens */
 export const ServiceTokenCreateRequest = z.object({
   name: z.string().trim().min(1).max(100),
-  scopes: z.array(ServiceTokenScope).min(1),
+  /** Dobby's (`dobby:`) and the Discord bot's (`bot:`) each stay on a token of their own: it tells which bot is calling. */
+  scopes: z.array(ServiceTokenScope).min(1).refine((all) => {
+    const bots = all.map((s) => /^(dobby|bot):/.exec(s)?.[1]);
+    return bots.every((b) => b === bots[0]);
+  }, 'A bot’s token can’t hold other permissions as well. Create one token for each.'),
   /** Days until expiry; null = never. */
   expiresInDays: z.number().int().min(1).max(365).nullable().default(90),
 });
@@ -1717,6 +1721,8 @@ export type PersonActivityItem = z.infer<typeof PersonActivityItem>;
 export const OfficerActivityResponse = z.object({
   stats: z.object({ eventsHosted: z.number().int().min(0), openDesign: z.number().int().min(0), openPurchases: z.number().int().min(0) }),
   items: z.array(PersonActivityItem),
+  /** The bots that stop when this person's account is turned off: they use a key this person made. In the browser only, for people who may do that. */
+  stopsBots: z.array(z.enum(['dobby', 'public'])).optional(),
 });
 export type OfficerActivityResponse = z.infer<typeof OfficerActivityResponse>;
 export const CalendarWidgetUpdate = z.union([CalendarWidgetOptions, CalendarWidgetOptions.omit({ sources: true }).extend({ events: z.boolean(), design: z.boolean() })]);
@@ -2153,7 +2159,7 @@ export const ConnectionTestBody = z.object({values: ConnectionValues.optional()}
 export const ConnectionSaved = z.object({connection: Connection, test: ConnectionTest, reconnectRequired: z.number().int().min(0)});
 export const ConnectionCleared = z.object({connection: Connection, reconnectRequired: z.number().int().min(0)});
 
-type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
+type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | 'token:bot' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
 export interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
@@ -2620,6 +2626,61 @@ export const LaunchpadRolesResponse = z.object({
  roles: z.array(z.object({discordId: z.string().min(1), kind: z.enum(['builder', 'mentor'])})),
 });
 
+/** `name`: discord, database, feed, model, …; an unknown one is fine. A name left out means "not known yet", not "fine". */
+export const BotCheck = z.object({ name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/), ok: z.boolean() });
+/** POST /api/bot/status, once a minute from each Discord bot. Unknown fields are ignored and never stored; no free text. */
+export const BotStatusRequest = z.object({
+  version: z.string().min(1).max(50),
+  startedAt: IsoDateTime,
+  practiceMode: z.boolean().nullable().optional(),
+  checks: z.array(BotCheck).max(10),
+});
+/** Only ever grows: bots ignore what they don't know. */
+export const BotStatusResponse = z.object({
+  apiVersion: z.literal(1),
+  /** One word for each thing this dashboard has for bots (docs/integrations.md#bots). */
+  features: z.array(z.string()),
+  clubTimezone: IanaTimezone,
+  now: IsoDateTime,
+  key: z.object({ expiresAt: IsoDateTime.nullable() }),
+});
+/** A service token of a bot: every one that isn't revoked, and the one the bot last called with even if it is. */
+export const BotKey = z.object({
+  id: Id,
+  name: z.string(),
+  prefix: z.string(),
+  scopes: z.array(ServiceTokenScope),
+  createdBy: z.string(),
+  /** Their account is on. */
+  creatorActive: z.boolean(),
+  /** They still hold what the key needs; without that the dashboard refuses it. */
+  creatorAllowed: z.boolean(),
+  createdAt: IsoDateTime,
+  lastUsedAt: IsoDateTime.nullable(),
+  expiresAt: IsoDateTime.nullable(),
+  revokedAt: IsoDateTime.nullable(),
+});
+export type BotKey = z.infer<typeof BotKey>;
+/** `waiting`: the dashboard itself started less than five minutes ago and hasn't heard from the bot since. */
+export const BotState = z.enum(['never', 'waiting', 'ok', 'degraded', 'offline']);
+export type BotState = z.infer<typeof BotState>;
+export const BotView = z.object({
+  /** `public`: the bot in the club's Discord server. */
+  bot: z.enum(['dobby', 'public']),
+  state: BotState,
+  lastSeenAt: IsoDateTime.nullable(),
+  version: z.string().nullable(),
+  startedAt: IsoDateTime.nullable(),
+  practiceMode: z.boolean().nullable(),
+  checks: z.array(BotCheck),
+  /** The key it last called with, which may be revoked since. */
+  keyId: Id.nullable(),
+  keys: z.array(BotKey),
+});
+export type BotView = z.infer<typeof BotView>;
+/** GET /api/settings/bots */
+export const SettingsBotsResponse = z.object({ bots: z.array(BotView) });
+
 // Org-wide Google-backed calendar. Date ranges are inclusive for tentative items.
 export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'events']);
 export type OrgCalendarKey = z.infer<typeof OrgCalendarKey>;
@@ -2985,6 +3046,8 @@ export const ENDPOINTS = {
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
  launchpadRoles: {method: 'GET', path: '/api/bot/launchpad-roles', auth: 'token:bot:launchpad-roles', response: LaunchpadRolesResponse},
+ /** `token:bot`: any service token with only one bot's scopes. The token says which bot is calling. */
+ botStatus: {method: 'POST', path: '/api/bot/status', auth: 'token:bot', body: BotStatusRequest, response: BotStatusResponse},
  botSettings: {method: 'GET', path: '/api/bot/settings', auth: 'token:bot:settings', response: BotSettingsResponse},
  botSettingsCurrent: {method: 'POST', path: '/api/bot/settings/current', auth: 'token:bot:settings', body: BotReportBody, response: OkResponse},
  buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
@@ -3058,6 +3121,7 @@ export const ENDPOINTS = {
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer', auth: 'owner', body: OwnerTransferRequest, response: AdminUsersResponse },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
+  settingsBots: { method: 'GET', path: '/api/settings/bots', auth: 'audit_log_and_tokens', response: SettingsBotsResponse },
   backupSettingsGet: { method: 'GET', path: '/api/settings/backups', auth: 'manage_connections', response: BackupSettings },
   backupSettingsPut: { method: 'PUT', path: '/api/settings/backups', auth: 'manage_connections', body: BackupSettingsPut, response: BackupSettings },
   discordBotSettingsGet: { method: 'GET', path: '/api/settings/discord-bot', auth: 'owner', response: DiscordBotSettings },

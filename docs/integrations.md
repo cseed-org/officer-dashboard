@@ -226,14 +226,79 @@ stored.
 - `agent:jobs` lists, claims and completes purchase jobs. Only the token that claimed a job may complete it. A
   failed job is queued again until its third attempt, then waits for an approver.
 - `bot:launchpad-roles` only reads who is a Launchpad builder or mentor
-  ([Discord roles](launchpad-cohorts.md#discord-roles)). Reads don't change a token's **last used** time.
-
+  ([Discord roles](launchpad-cohorts.md#discord-roles)).
+- Dobby's reads, the role list and [the sign of life](#bots) update **Used** on their token in Settings, at most every five
+  minutes. Other reads don't.
+- A bot's token holds only that bot's scopes, because the token tells which bot is calling: creating one that mixes
+  `dobby:*` with `bot:*`, or either with anything else, is refused. Older mixed tokens keep working where they did.
 - `bot:settings` reads [the Discord bot's settings](#discord-bot-settings) and reports which ones it uses. One token may hold it together with
   `bot:launchpad-roles`; its creator then needs both permissions.
 
 **Behind Cloudflare Access**, `/api/ingest/*`, `/api/bot/*` and `/api/agent/*` need an Access service token
 as well as the dashboard token. [Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots) has
 the headers and what each bot's maintainer sets. A 401 or redirect without a JSON `error` came from Access.
+
+### Bots
+
+The club runs two Discord bots of its own that use the dashboard: [Dobby](#dobby) for the officers (scopes `dobby:*`), and the
+bot in the club's Discord server (scopes `bot:*`). They always call the dashboard; the dashboard never calls them.
+
+**Settings → Bots**, for people with **Audit log and tokens**, shows for each whether it is running, when it was last seen,
+its version, practice mode, what it says works, and its tokens with what to do about them.
+
+**Sign of life.** Each bot sends `POST /api/bot/status` after it starts and then every 60 seconds, with its own service token.
+Any of its scopes will do. A token with other scopes is a 403.
+
+```json
+{"version": "1.0.0", "startedAt": "2026-12-27T18:00:00Z", "practiceMode": false,
+ "checks": [{"name": "discord", "ok": true}, {"name": "model", "ok": false}]}
+```
+
+- `version` has 1 to 50 characters, `startedAt` is an ISO time with an offset or `Z`, `practiceMode` may be `null` or left
+  out, and `checks` has at most 10 entries. A name matches `^[a-z][a-z0-9_-]{0,31}$`.
+- Names with a label in Settings: `discord`, `database`, `feed` (the bot's reading of the dashboard), `model`, `speech`,
+  `website`, `email`, `officer-channel` and `roles`. Another name is shown as it is. A name left out means "not known yet",
+  never "fine".
+- Unknown fields are ignored and never stored, so a newer bot works with an older dashboard. There is no field for free text.
+- 10 calls a minute for each token, then 429 with `Retry-After`. The body may have 16 KiB. https only.
+
+```json
+{"apiVersion": 1, "features": ["launchpad-roles", "dobby", "settings", "officers-check", "meeting-guests", "meeting-notes"],
+ "clubTimezone": "America/Los_Angeles",
+ "now": "2026-12-27T18:01:00.000Z", "key": {"expiresAt": null}}
+```
+
+- `features` has a word for each thing this dashboard has for bots: `launchpad-roles` is `GET /api/bot/launchpad-roles`,
+  `dobby` covers [Dobby's basic routes](#dobby), and `settings` is [`GET /api/bot/settings`](#discord-bot-settings).
+  Dobby checks for `officers-check` before checking officer addresses, `meeting-guests` before adding or removing
+  meeting guests, and `meeting-notes` before using the [meeting notes routes](#meeting-notes).
+- `key.expiresAt` is the end of the token it called with, `null` for never.
+- **A 404 means that the dashboard is older than this route.** The bot goes on without it. Versions before 1.5.0 answer
+  every `/api/bot/*` call with 401 instead, as they do for a wrong key.
+
+**Bot routes only grow.** This holds for `/api/bot/*` and `/api/agent/dobby/*`:
+
+- The dashboard only adds fields, and bots ignore what they don't know. Removing a field or changing its meaning takes a new
+  route, and `apiVersion` goes up only if something breaks.
+- A PR that adds something for bots adds its word to `botFeatures` (`server/internal/api/bot_status.go`) and to the list above.
+  The one exception is `POST /api/bot/settings/current`: it has no word, and a 404 tells the bot that it isn't there.
+- Update the dashboard first, then the bots. To go back, the other way round.
+- A new kind in the Launchpad role list comes only in addition to `builder` and `mentor`, never instead of them:
+  the bot would take those people for gone.
+
+**When a bot is silent.** Settings says **Offline** after 5 minutes. After 15 the Discord channel gets one message, and
+one when the bot is back. After a restart the dashboard waits 5 minutes before showing a bot as offline and
+15 minutes before sending a new offline message. A bot that never called is never reported.
+Turn off [**Bot offline and back**](configuration.md#discord-messages) on a restored copy that the bots won't call.
+
+**When the person who made a bot's token leaves,** the token stops at once, like all their tokens, and the bot goes silent. So
+make the new token before the handover, by someone who stays. Settings → Bots says whose account each token depends on and
+why one stopped. **Make former officer**, **Deactivate officer** and **Deactivate** in Settings → Accounts
+name the affected bots before you confirm if you have both **Edit officers** and **Deactivate accounts**.
+
+**Replace a bot's token** without a break: create a new one with the same scopes, put it on the bot's computer, then restart
+the bot (both bots read it only when they start), wait until Settings → Bots shows the new one **In use**, then revoke the
+old one. If the old one may have leaked, revoke it first. Never run two copies of a bot.
 
 ### Discord bot settings
 
@@ -277,7 +342,7 @@ If a saved change is still not picked up after more than 20 minutes, the page sa
 
 ### Dobby
 
-[Dobby](https://github.com/cseed-org/dobby) is the club's Discord bot. It uses `/api/agent/dobby/*` and nothing
+[Dobby](https://github.com/cseed-org/dobby) is the officers' Discord bot. It uses `/api/agent/dobby/*` and the [sign of life](#bots), and nothing
 else, with one service token that holds three scopes:
 
 | Scope | Dobby can |
@@ -358,8 +423,8 @@ IDs of events, projects or officers that no longer exist are left out without an
 A 409 has `details.reason`: `edited` (the officer changed the text after a result), `not_draft` (shared or made
 private) or `done` (a state after the result). After the first two, Dobby stops and keeps nothing.
 
-**What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
-minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
+**What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Dobby sends it back every
+5 minutes to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
 event is listed when its requests change too. `more: true`
 means ask again at once, and `reset: true` means the cursor is unknown, so read everything again.
 

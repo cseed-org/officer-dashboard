@@ -166,6 +166,17 @@ CREATE TABLE backup_settings (
     drive_schedule TEXT NOT NULL CHECK (drive_schedule IN ('off', 'weekly', 'monthly'))
 );
 
+CREATE TABLE bot_status (
+ bot TEXT PRIMARY KEY NOT NULL CHECK (bot IN ('dobby', 'public')),
+ token_id TEXT NOT NULL REFERENCES service_tokens(id),
+ version TEXT NOT NULL,
+ started_at INTEGER NOT NULL,
+ practice_mode INTEGER CHECK (practice_mode IN (0, 1)),
+ checks_json TEXT NOT NULL CHECK (json_valid(checks_json)),
+ last_seen_at INTEGER NOT NULL,
+ alerted_at INTEGER
+);
+
 CREATE TABLE `budgets` (
 	`id` text PRIMARY KEY NOT NULL,
 	`fiscal_year` integer NOT NULL,

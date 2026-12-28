@@ -142,6 +142,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
 | GET | `/api/bot/settings` | token:bot:settings |  | `BotSettingsResponse` |  |
 | POST | `/api/bot/settings/current` | token:bot:settings | `BotReportBody` | `OkResponse` |  |
+| POST | `/api/bot/status` | token:bot | `BotStatusRequest` | `BotStatusResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
@@ -341,6 +342,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/search` | officer | query `SearchQuery` | `SearchResponse` |  |
 | GET | `/api/settings/backups` | `manage_connections` |  | `BackupSettings` |  |
 | PUT | `/api/settings/backups` | `manage_connections` | `BackupSettingsPut` | `BackupSettings` |  |
+| GET | `/api/settings/bots` | `audit_log_and_tokens` |  | `SettingsBotsResponse` |  |
 | GET | `/api/settings/connections` | owner |  | `ConnectionsResponse` |  |
 | PUT | `/api/settings/connections/:name` | owner | `ConnectionPutBody` | `ConnectionSaved` |  |
 | DELETE | `/api/settings/connections/:name` | owner | query `ConnectionDeleteQuery` | `ConnectionCleared` |  |

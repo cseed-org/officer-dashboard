@@ -14,7 +14,7 @@ import { TEAM_PERMISSIONS } from './teamPermissions';
 export type PanelId =
   | 'profile' | 'time-zone' | 'agents' | 'tour' | 'appearance' | 'calendar'
   | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'bot-settings' | 'luma' | 'officer-calendars'
-  | 'accounts' | 'sign-in-list' | 'service-tokens' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
+  | 'accounts' | 'sign-in-list' | 'service-tokens' | 'bots' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
 /**
@@ -83,6 +83,8 @@ export const PANELS: readonly SettingsPanel[] = [
     words: ['Cloudflare access', ['Cloudflare Access sync', 'Cloudflare access'], ['Pause sync', 'Cloudflare access'], ['Resume sync', 'Cloudflare access'], ['Held for review', 'Held for review'], ['Approve changes', 'Held for review'], ['Restore access', null], ['Take over', 'In the group, not managed here', 'owner']] },
   { id: 'service-tokens', group: 'admin', name: 'Service tokens', icon: 'key', about: 'Let a script or bot use the dashboard.', needs: ['audit_log_and_tokens'],
     words: ['Create token', ['Revoke token', null], ['Token permissions', null], ['Token expiry', null]] },
+  { id: 'bots', group: 'admin', name: 'Bots', icon: 'server', about: 'Whether the club’s two Discord bots are running, and the keys they use the dashboard with.', needs: ['audit_log_and_tokens'],
+    words: ['Dobby', 'Discord bot', ['Bot offline', null], ['Bot keys', null], ['Replace a bot’s key', 'Replace a key'], ['Rotate key', 'Replace a key']] },
   { id: 'audit-log', group: 'admin', name: 'Audit log', icon: 'textLines', about: 'Every change, who made it and when.', needs: ['audit_log_and_tokens'],
     words: [['History', null], ['Who', '#audit-actor'], ['Action', '#audit-action'], ['Since', '#audit-since']] },
   { id: 'connections', group: 'admin', name: 'Connections', icon: 'blocks', about: 'What the dashboard is connected to, and where each one is changed.', needs: ['manage_connections'],
