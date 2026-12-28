@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import type { MeetingNote, MeetingPart } from '../../../lib/contracts';
@@ -17,8 +17,14 @@ const GO: Record<Step, string> = { share: 'Share', private: 'Make private', dele
 const CALL = { share: 'meetingNoteShare', private: 'meetingNotePrivate', delete: 'meetingNoteDelete' } as const;
 const names = (parts: MeetingPart[]) => parts.map((p) => p.event.name).join(', ');
 
+/** Who can still read private notes: by name, since any officer could change who was there while they were shared. */
+function readersAfter(m: MeetingNote) {
+  const others = m.attendees.filter((a) => a.id !== m.recorder.id).map((a) => a.name);
+  return others.length ? `Only you and these people will be able to read them: ${others.join(', ')}.` : 'Only you will be able to read them.';
+}
+
 /** What will happen, before it does: each event's part exactly as it will land, or what is taken out again. */
-export function StepDialog({ step, meeting, onDone, onClose, onEdit }: { step: Step; meeting: MeetingNote; onDone: () => void; onClose: () => void; onEdit: () => void }) {
+export function StepDialog({ step, meeting, onStale, onDone, onClose, onEdit }: { step: Step; meeting: MeetingNote; onStale: () => void; onDone: () => void; onClose: () => void; onEdit: () => void }) {
   const read = useApi('meetingNoteParts', { params: { id: meeting.id } });
   const [edited, setEdited] = useState<'remove' | 'keep' | null>(null);
   const [withoutDobby, setWithoutDobby] = useState(false);
@@ -26,11 +32,20 @@ export function StepDialog({ step, meeting, onDone, onClose, onEdit }: { step: S
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const parts = read.data?.parts ?? [];
+  // The names and states here are `meeting`'s, so it has to be the version that the step is sent for.
+  const seen = read.data?.version;
+  const stale = seen !== undefined && seen !== meeting.version;
+  const reloadParts = read.reload;
+  useEffect(() => {
+    if (!stale) return;
+    onStale();
+    reloadParts();
+  }, [stale, seen, meeting.version, onStale, reloadParts]);
   const waits = step !== 'delete' && dobbyWorks(meeting);
   const restricted = step === 'share' && meeting.restricted && meeting.status !== 'shared';
   const asksEdited = step !== 'share' && parts.some((p) => p.state === 'edited');
   const full = step === 'share' ? parts.filter((p) => p.state === 'new' && p.full) : [];
-  const ready = read.status === 'ready' && !full.length && !(waits && !withoutDobby) && !(restricted && !confirmed) && !(asksEdited && !edited);
+  const ready = read.status === 'ready' && !stale && !full.length && !(waits && !withoutDobby) && !(restricted && !confirmed) && !(asksEdited && !edited);
   const go = async () => {
     if (busy || !read.data) return;
     setBusy(true);
@@ -52,7 +67,7 @@ export function StepDialog({ step, meeting, onDone, onClose, onEdit }: { step: S
       <DrawerBody inert={busy}>
         <div class="stack meeting-step">
           <p>{step === 'share' ? 'Every officer will be able to read and change these notes.'
-            : step === 'private' ? 'Only the people marked as there, and you, will be able to read them.'
+            : step === 'private' ? readersAfter(meeting)
             : 'They are gone for everyone, and can’t be brought back.'}</p>
           {restricted && (
             <Notice tone="attention">Some officers may not be able to read the Discord channel this comes from.</Notice>
@@ -87,7 +102,18 @@ export function StepDialog({ step, meeting, onDone, onClose, onEdit }: { step: S
 function Parts({ step, parts }: { step: Step; parts: MeetingPart[] }) {
   if (step !== 'share') {
     const there = parts.filter((p) => p.state === 'added' || p.state === 'edited');
-    return <p>{there.length ? `What these notes added is taken out of the notes of: ${names(there)}.` : 'They added nothing to any event’s notes, so nothing changes there.'}</p>;
+    const lost = parts.filter((p) => p.state === 'gone');
+    return (
+      <>
+        {there.length > 0 && <p>What these notes added is taken out of the notes of: {names(there)}.</p>}
+        {lost.map((p) => (
+          <Notice tone="attention" key={p.event.id}>
+            Someone changed the notes of <a href={href.event(p.event.id)}>{p.event.name}</a>, so this part can’t be found. Check them yourself.
+          </Notice>
+        ))}
+        {!there.length && !lost.length && <p>No event’s notes have a part of these notes to take out, so nothing changes there.</p>}
+      </>
+    );
   }
   const next = parts.filter((p) => p.state === 'new');
   const before = parts.filter((p) => p.state !== 'new');

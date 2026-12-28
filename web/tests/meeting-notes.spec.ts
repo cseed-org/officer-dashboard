@@ -72,6 +72,7 @@ test('an officer writes notes, sees what each event gets, shares them, and takes
 
     await notes.getByRole('button', { name: 'Make private' }).click();
     await expect(step(a.page)).toContainText(event.name);
+    await expect(step(a.page)).toContainText('Only you will be able to read them.');
     await step(a.page).getByRole('button', { name: 'Make private' }).click();
     await expect(notes.getByText('Notes are private now.')).toBeVisible();
     expect(await eventNotes(a.page, event.id)).toBe('Bring a charger.');
@@ -108,6 +109,59 @@ test('notes saved by someone else while a form is open are put together, and not
   await expect(openDialog(page).getByText('Saved.')).toBeVisible();
   const now = (await (await page.request.get(`/api/meeting-notes/${m.id}`)).json()).meeting as MeetingNote;
   expect([now.title, now.summary, now.items.length]).toEqual(['My title', 'Their summary', 2]);
+});
+
+test('before notes turn private or go, the question names who still reads them and the events to check by hand', async ({ browser }) => {
+  const a = await officer(browser, 'officer');
+  const b = await officer(browser, 'coordinator');
+  try {
+    const { user } = (await (await b.page.request.get('/api/me')).json()) as { user: { id: string; name: string } };
+    const event = await makeEvent(b.page, { name: `Hackathon ${tag()}`, description: 'Bring a charger.' });
+    const m = await draft(a.page, { items: [{ kind: 'decision', certainty: 'decided', text: 'Moved to Friday 6 pm', eventIds: [event.id] }] });
+    const seen = await (await a.page.request.get(`/api/meeting-notes/${m.id}/parts`)).json();
+    expect((await a.page.request.post(`/api/meeting-notes/${m.id}/share`, { data: { version: seen.version, preview: seen.preview } })).ok()).toBe(true);
+
+    await a.page.goto(`/meeting-notes?id=${m.id}`);
+    const notes = a.page.locator('dialog#meeting-note');
+    await notes.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(notes.getByText('Events keep the text they already got')).toBeVisible();
+    await notes.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    // Somebody else adds themselves and takes the link out of the part's heading, while the notes are open here.
+    const now = (await (await b.page.request.get(`/api/meeting-notes/${m.id}`)).json()).meeting as MeetingNote;
+    const { title, startsAt, kind, version, items } = now;
+    expect((await b.page.request.put(`/api/meeting-notes/${m.id}`, { data: { title, startsAt, kind, version, attendeeIds: [user.id], items: items.map((i) => ({ id: i.id, kind: i.kind, certainty: i.certainty, text: i.text, eventIds: i.events.map((e) => e.id) })) } })).ok()).toBe(true);
+    const unlinked = (await eventNotes(b.page, event.id)).replace(/\[(.*?)\]\([^)]*\)/, '$1');
+    expect((await b.page.request.patch(`/api/events/${event.id}`, { data: { description: unlinked } })).ok()).toBe(true);
+
+    await notes.getByRole('button', { name: 'Make private' }).click();
+    await expect(step(a.page)).toContainText(`Only you and these people will be able to read them: ${user.name}.`);
+    await expect(step(a.page)).toContainText(`Someone changed the notes of ${event.name}, so this part can’t be found. Check them yourself.`);
+    await expect(step(a.page).getByRole('link', { name: event.name })).toHaveAttribute('href', new RegExp(event.id));
+    await step(a.page).getByRole('button', { name: 'Make private' }).click();
+    await expect(notes.getByText('Notes are private now.')).toBeVisible();
+    expect(await eventNotes(a.page, event.id)).toBe(unlinked);
+  } finally {
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('the list says that a draft goes soon or that Dobby failed, also when it has events', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const event = await makeEvent(page, { name: `Hackathon ${tag()}` });
+  const m = await draft(page, { items: [{ kind: 'update', certainty: 'decided', text: 'A room is free', eventIds: [event.id] }] });
+  await page.route(/\/api\/meeting-notes(\?.*)?$/, async (route) => {
+    const r = await route.fetch();
+    const body = await r.json();
+    const deletesAt = new Date(Date.now() + 3.5 * 86_400_000).toISOString();
+    await route.fulfill({ response: r, json: { ...body, items: body.items.map((x: { id: string }) => (x.id === m.id ? { ...x, recording: 'failed', deletesAt } : x)) } });
+  });
+  await page.goto('/meeting-notes');
+  await settle(page);
+  const said = page.locator(`[data-meeting-row="${m.id}"]`).getByText(/Dobby couldn’t write the notes\. Deleted in 3 days/).filter({ visible: true });
+  await expect(said).toHaveCount(1);
+  await expect(said).toBeInViewport();
 });
 
 test('notes from Dobby say how far they are, and private comes first when the channel is not open to all', async ({ page }) => {

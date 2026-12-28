@@ -148,6 +148,7 @@ function Fields({ meeting, draft, setDraft, wrong, presence, base }: {
       <fieldset class="fieldset meeting-items-form">
         <legend class="field-label">Decisions, updates and tasks</legend>
         <p class="field-hint">When you share the notes, each one is added to the notes of its events.</p>
+        {meeting?.status === 'shared' && <p class="field-hint">Events keep the text they already got: a change here doesn’t change it there.</p>}
         <ul>
           {draft.items.map((item) => (
             <ItemFields key={item.key} item={item} error={wrong[item.key]} events={events}

@@ -24,7 +24,8 @@ const eventNotesMax = 5000
 type meetingPart struct {
 	Event meetingRefDTO `json:"event"`
 	// State: "new" will be added by Share, "added" stands in the notes as written, "edited" was
-	// changed there since, and "gone" was taken out there by hand.
+	// changed there since, and "gone" can't be found there: somebody took it out, or only the link in its
+	// heading, and then its text may still stand there.
 	State string `json:"state"`
 	// Text is the part: as it will land, or as it reads now.
 	Text string `json:"text"`
@@ -89,7 +90,7 @@ func (c *Ctx) meetingParts(q *store.Queries, m *store.MeetingNote) (parts []meet
 			switch {
 			case !found:
 				p.State = "gone"
-			case meetingnotes.Sum(text) == added[at].SHA:
+			case meetingnotes.Intact(p.notes, m.ID, added[at].SHA):
 				p.State, p.Text = "added", text
 			default:
 				p.State, p.Text = "edited", text

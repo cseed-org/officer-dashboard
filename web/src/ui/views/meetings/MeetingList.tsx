@@ -8,8 +8,10 @@ import { Async, Empty, errorMessage, Notice } from '../../components/states';
 import { deletesSoon, dobbyWorks, KIND_LABEL, STATUS } from './labels';
 
 const events = (m: MeetingNoteListItem) => m.events.map((e) => e.name).join(', ');
+/** What the officer has to know before anything else about the notes. */
+const urgent = (m: MeetingNoteListItem) => [m.recording === 'failed' && 'Dobby couldn’t write the notes', deletesSoon(m)].filter(Boolean).join('. ');
 const note = (m: MeetingNoteListItem) =>
-  deletesSoon(m) ?? (dobbyWorks(m) ? 'Dobby is working on it' : m.recording === 'failed' ? 'Dobby couldn’t write the notes' : m.status === 'draft' ? 'Only you see this' : m.status === 'private' ? 'Only the people who were there' : '');
+  urgent(m) || (dobbyWorks(m) ? 'Dobby is working on it' : m.status === 'draft' ? 'Only you see this' : m.status === 'private' ? 'Only the people who were there' : '');
 
 export function MeetingList({ list, onOpen, onAdd }: { list: ReturnType<typeof useApi<'meetingNotes'>>; onOpen: (id: string) => void; onAdd: () => void }) {
   return (
@@ -60,7 +62,7 @@ function Pages({ first, onOpen, onAdd }: { first: ResponseOf<'meetingNotes'>; on
   return (
     <>
       <DataTable compact caption="Meetings, latest first" rows={rows} columns={columns} rowKey={(m) => m.id} onOpen={(m) => onOpen(m.id)} rowData={(m) => ({ 'data-meeting-row': m.id })}
-        phoneLine={(m) => [fmtDate(m.startsAt), events(m) || note(m)].filter(Boolean).join(' · ')} />
+        phoneLine={(m) => [urgent(m), fmtDate(m.startsAt), events(m) || (urgent(m) ? '' : note(m))].filter(Boolean).join(' · ')} />
       {!!error && <Notice tone="negative">{errorMessage(error)}</Notice>}
       <p class="list-foot">
         {cursor ? `The latest ${rows.length}` : plural(rows.length, 'meeting')}

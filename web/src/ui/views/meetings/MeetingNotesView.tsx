@@ -108,7 +108,7 @@ function OpenMeeting({ id, said, onSay, onChanged }: { id: string; said: string;
         {m.mine && <button type="button" class={m.status !== 'draft' || privateFirst ? 'btn' : 'btn btn--primary'} onClick={() => ask('share')}>{m.status === 'shared' ? 'Add to events' : 'Share'}</button>}
       </DrawerFoot>
       {m.mine && <DrawerTools><RowMenu label="More actions" items={[{ label: 'Delete notes', danger: true, onSelect: () => ask('delete') }]} /></DrawerTools>}
-      {step && <StepDialog step={step} meeting={m} onClose={() => setStep(null)} onEdit={edit} onDone={() => {
+      {step && <StepDialog step={step} meeting={m} onClose={() => setStep(null)} onEdit={edit} onStale={read.reload} onDone={() => {
         setStep(null);
         onSay(DONE[step]);
         onChanged();
