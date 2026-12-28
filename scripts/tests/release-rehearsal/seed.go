@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"os"
 	"strings"
 	"time"
@@ -11,6 +12,9 @@ import (
 	"officerdashboard/internal/seed"
 	"officerdashboard/internal/store"
 )
+
+//go:embed seed.sql
+var samples string
 
 func main() {
 	ctx := context.Background()
@@ -27,7 +31,7 @@ func main() {
 		for _, id := range []string{"alpha", "beta"} {
 			email := id + "@example.invalid"
 			if err := q.InsertInvite(ctx, store.Invite{ID: id, Name: id, DiscordID: id, InvitedBy: "user-leadership",
-				Method: "link", TokenHash: "unused-invite-" + id, SchoolEmail: &email}, now); err != nil {
+				Method: "link", TokenHash: "unused-invite-" + id, SchoolEmail: &email, SubteamIDs: []string{"team-events"}}, now); err != nil {
 				return err
 			}
 			if err := q.InsertToken(ctx, store.ServiceToken{ID: id, Name: id, TokenHash: "unused-service-" + id,
@@ -44,14 +48,7 @@ func main() {
 			strings.Repeat("long text ", 500)); err != nil {
 			return err
 		}
-		return q.Exec(ctx, `
-   UPDATE events SET luma_id=NULL,luma_url=NULL WHERE id='event-hack-night';
-   INSERT INTO luma_links(event_id,luma_event_id) VALUES('event-kickoff','evt-kickoff26');
-   INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,source_kind,source_id,created_at,updated_at)
-    SELECT 'guest-event','events',name,starts_at,ends_at,'event',id,created_at,updated_at FROM events WHERE id='event-kickoff';
-   INSERT INTO org_cal_invitees(event_id,kind,ref) VALUES('guest-event','email','guest@example.invalid');
-   INSERT INTO access_sync_members(email,state,changed_at) VALUES('alpha@example.invalid','added',1);
-   INSERT INTO access_sync_revocations(email,queued_at) VALUES('former@example.invalid',1);`)
+		return q.Exec(ctx, samples)
 	}); err != nil {
 		panic(err)
 	}

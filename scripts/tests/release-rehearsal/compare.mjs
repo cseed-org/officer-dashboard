@@ -2,6 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 
+export function coverage(tables) {
+  const names = Object.keys(tables).filter(name => !name.startsWith('sqlite_'));
+  const empty = names.filter(name => !tables[name].rows.length).sort();
+  const summary = `${names.length - empty.length} of ${names.length} release tables had rows. Empty tables: ${empty.join(', ') || 'none'}.`;
+  // 0002 uses mutation_guards only within a batch, never as persistent data.
+  if (empty.some(name => name !== 'mutation_guards')) {
+    throw Error(summary + ' Unexpected gap in scripts/tests/release-rehearsal/seed.sql');
+  }
+  return summary;
+}
+
 // Read only stopped databases. Keep integers as bigint, blobs as bytes, and
 // stable row numbers even for composite primary keys and tables without a key.
 export function snapshot(db, migrations) {

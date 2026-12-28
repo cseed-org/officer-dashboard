@@ -42,6 +42,15 @@ Three things tie the tools together:
 | Rehearse an update | [scripts/update-rehearsal.mjs](../../scripts/update-rehearsal.mjs), in its [workflow](../../.github/workflows/update-rehearsal.yml) | JavaScript | `scripts/update-rehearsal.test.mjs` | Docker Compose, a local Worker and registry |
 | Rehearse the latest published database upgrade and rollback | [Release rehearsal](../../scripts/release-rehearsal.mjs), [sample data](../../scripts/tests/release-rehearsal/seed.go), [row comparison and allowed changes](../../scripts/tests/release-rehearsal/compare.mjs), [workflow](../../.github/workflows/release-rehearsal.yml) | JavaScript and Go | `node --test scripts/release-rehearsal.test.mjs` | Verified release package, loopback only during the rehearsal |
 
+The [fixture rows](../../scripts/tests/release-rehearsal/seed.sql) cover stored data from the published release.
+The [program runner](../../scripts/tests/release-rehearsal/program.mjs) starts the old server only on its original or restored database.
+The rehearsal does not test v1.4.2 directly on the upgraded database.
+
+For an intended change, add its reason and exact expected values to `afterUpgrade` in
+[compare.mjs](../../scripts/tests/release-rehearsal/compare.mjs) under the migration filename.
+For example, 0071 uses `add('access_sync_members', 'group_approved', () => 0n)` because existing members have no group approval.
+Rebuilds must also preserve rowids unless an exception explicitly accounts for them.
+
 The Go tests named here and below without a folder are in
 [server/cmd/dashboard-backup](../../server/cmd/dashboard-backup).
 

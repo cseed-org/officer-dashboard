@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - server/internal/store/**
+      - server/go.mod
+      - server/go.sum
+      - server/cmd/dashboard/**
       - server/cmd/dashboard-backup/**
       - scripts/update*
       - scripts/hostlib.py
@@ -35,9 +38,11 @@ jobs:
           node-version-file: .node-version
       - name: Verify the latest published package
         working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           repo=cseed-org/officer-dashboard
-          tag=$(curl -fsSL --retry 3 "https://api.github.com/repos/$repo/releases/latest" | jq -er .tag_name)
+          tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           package="officer-dashboard-${tag#v}.tar.gz"
           for file in "$package" SHA256SUMS; do
@@ -51,7 +56,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/published/server"
           # The release tag deliberately excludes seed. Build that command separately.
-          cp "$GITHUB_WORKSPACE/scripts/tests/release-rehearsal/seed.go" .
+          cp "$GITHUB_WORKSPACE/scripts/tests/release-rehearsal/"seed.{go,sql} .
           go build -o "$RUNNER_TEMP/seed" seed.go
           go build -tags release -o "$RUNNER_TEMP/old" ./cmd/dashboard
           go build -tags release -o "$RUNNER_TEMP/dashboard-backup" ./cmd/dashboard-backup
