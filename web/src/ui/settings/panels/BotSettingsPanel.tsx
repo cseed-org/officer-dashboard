@@ -85,15 +85,15 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload, onFresh }: FormPr
   const { props } = useSettingsForm(dirty, busy);
   // No refresh from a question until its save is done, or while a refused save waits for its button.
   const saving = useRef(false);
-  const live = useRef({ dirty, outdated: false });
-  live.current = { dirty, outdated: !!failure?.outdated };
+  const live = useRef({ dirty, outdated: false, onFresh });
+  live.current = { dirty, outdated: !!failure?.outdated, onFresh };
   useEffect(() => {
     const ctrl = new AbortController();
     const hold = () => saving.current || live.current.outdated;
     const refresh = async () => {
       if (document.hidden || hold()) return;
       const next = await api('discordBotSettingsGet', { signal: ctrl.signal }).catch(() => null); // the next one may work
-      if (next && !ctrl.signal.aborted && !hold()) onFresh(next, live.current.dirty);
+      if (next && !ctrl.signal.aborted && !hold()) live.current.onFresh(next, live.current.dirty);
     };
     const timer = setInterval(() => void refresh(), REFRESH_MS);
     const seen = () => void refresh();
