@@ -41,7 +41,7 @@ RUN ./node_modules/.bin/esbuild src/index.ts --bundle --format=esm --platform=no
  && mkdir -p /out/src /out/migrations \
  && cp -r src/. /out/src/ && cp migrations/*.sql /out/migrations/ && cp wrangler.toml /out/
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS toolchain
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS toolchain
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-x86-64-linux-gnu libc6-dev-arm64-cross libc6-dev-amd64-cross \
  && rm -rf /var/lib/apt/lists/*
@@ -82,7 +82,7 @@ RUN CGO_ENABLED=1 go test -c -tags osusergo,netgo,sqlite_omit_load_extension \
 
 # The runtime's system files: CA certificates and the dashboard user (uid 10001, home /data).
 # Both are the same on every architecture, so they are prepared on the build machine.
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS rootfs
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS rootfs
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
