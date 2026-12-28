@@ -97,6 +97,11 @@ says so in the journal.
 **After an update,** run `dashboard mcp-check https://<your-hostname>`
 ([the command in Docker](cloudflare.md#10-check-it-from-outside)).
 
+**If it says "https only", don't go back to the older version.** The dashboard works for people in the
+browser. Since 1.5.0 it refuses agents, bots and scripts whose requests arrive as plain `http://`. Give them
+the `https://` address. If they have it already, a proxy in front of the dashboard reports the wrong scheme:
+[set its `X-Forwarded-Proto`](other-setups.md#whats-in-the-image).
+
 *If the unit is not found,* the updater was never installed:
 
 ```sh
@@ -223,19 +228,48 @@ Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the 
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
 
-Migration 0073 made an event's description the officers' internal notes, which v1.4.2 and older take for the public
-text on Luma. So the migration sets Luma to **No Luma** for them: they send nothing to Luma, also not what waits, and
-take nothing from it, while the newer version keeps the club's plan and key.
+### Back from 1.5.0 to 1.4.2 or older
 
-- **Before you start an older version on such a database, tell the officers not to choose a plan in Settings > Luma
-  there.** With Luma Plus chosen, it would publish the notes of events that wait to be sent at once, those of others
-  with their next edit, and replace notes with the text on Luma. With Luma Free, which also runs where nobody ever
-  chose a plan, its handoff kit offers the notes for copying.
-- Changes made on Luma meanwhile are missed. After going forward again, compare the events edited in between with their
-  Luma pages; what waited is sent then. The newer version forgets a plan chosen in the older one and uses its own:
-  check it in Settings > Luma, which says No Luma when it never had one and somebody chose there.
+**Don't start 1.4.2 or older on a database that 1.5.0 has changed,** so don't approve such a version while
+that database is in use. Go back only with the backup from before the update: follow [Across a database
+change](#across-a-database-change). You lose everything that was entered or changed in the dashboard since
+that backup. What it already sent to Google, Luma or Discord stays there.
 
-**Across a database change,** do not use the updater. Go back with a backup from before the update
+The reason is the events' descriptions. In 1.5.0 they are the officers' internal notes. Older versions take
+them for public text.
+
+If you can't avoid starting the older version on the changed database, do this **first, while 1.5.0 still
+runs**:
+
+- **Keep the notes from outside guests.** Either take everyone who isn't an active officer off the guest
+  lists of all coming events, or disconnect the club calendar in Settings > Google accounts. Google may
+  email the guests you take off. Soon after its start, the older version writes the notes into the calendar
+  entries of coming events by itself, and invited guests can read them there. While it runs, don't add
+  outside guests to events or connect the calendar again.
+- **Tell the officers not to choose a plan in Settings > Luma there.** The next part says why.
+
+The older version also does this on such a database:
+
+- Scripts with a `calendar:read` or `calendar:write` token can read the notes of events. Revoke those tokens
+  first if they shouldn't.
+- The event files in Google Drive also get the text that shared meeting notes added to events.
+- People who wait in a group invite can't join. If the sign-in sync is on, it can take their emails out of
+  the Cloudflare Access group. After you go forward again, they can join if their link is still open.
+
+**Luma.** Migration 0073 sets Luma to **No Luma** for older versions: they send nothing to Luma, also not
+what waits, and take nothing from it, while the newer version keeps the club's plan and key.
+
+- With Luma Plus chosen there, an older version would publish the notes of events that wait to be sent at
+  once, those of others with their next edit, and replace notes with the text on Luma. With Luma Free, which
+  also runs where nobody ever chose a plan, its handoff kit offers the notes for copying.
+- Changes made on Luma meanwhile are missed. After going forward again, compare the events edited in between
+  with their Luma pages; what waited is sent then. The newer version forgets a plan chosen in the older one
+  and uses its own: check it in Settings > Luma, which says No Luma when it never had one and somebody chose
+  there.
+
+### Across a database change
+
+Do not use the updater. Go back with a backup from before the update
 changed the database, which loses what was entered since. In a full store on `hourly` or `6h`, the updater's
 own copy lasts [about a day, or less for a large database](backups.md#retention-in-the-backup-worker). One made in
 the first five minutes of an hour counts as a scheduled copy and can be gone after a few hours. From `server/deploy`:
