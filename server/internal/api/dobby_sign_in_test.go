@@ -341,3 +341,28 @@ func TestDobbyAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestDobbySameSite(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		dobby, app string
+		want       bool
+	}{
+		{testDobby, "https://officers.example.org", true}, {testDobby, "https://example.org", true}, {testDobby, "https://OFFICERS.Example.ORG:8443", true},
+		{"https://dobby.bots.example.org", "https://officers.example.org", true},
+		{testDobby, "https://officers.example.com", false}, {testDobby, "https://officers.badexample.org", false},
+		// Two clubs under one public suffix are two sites.
+		{"https://dobby.co.uk", "https://officers.co.uk", false}, {"https://dobby.club.co.uk", "https://officers.club.co.uk", true},
+		{"https://dobby.github.io", "https://officers.github.io", false},
+		{"http://localhost:3100", "http://localhost:8090", true}, {"http://127.0.0.1:3100", "http://127.0.0.1:8090", true}, {"http://127.0.0.1:3100", "http://localhost:8090", false},
+		{"https://10.0.0.1", "https://10.1.0.1", false},
+	} {
+		d, err := NewDobbyPage(c.dobby, c.app, []byte("a key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.SameSite(c.app); got != c.want {
+			t.Errorf("%s in %s: %v", c.dobby, c.app, got)
+		}
+	}
+}

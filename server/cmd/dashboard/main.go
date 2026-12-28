@@ -365,6 +365,9 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		OrgCalendarPushOff: s.OrgCalendarPushOff, OrgCalendarPersonalMode: s.OrgCalendarPersonalMode,
 		LiveTypingOff: s.LiveTypingOff, MemberMergingOff: s.MemberMergingOff, Dobby: s.Dobby,
 	}
+	if s.Dobby != nil && !s.Dobby.SameSite(s.AppURL) {
+		log.Warn("DOBBY_URL and APP_URL are on different domains: browsers then keep Dobby's page signed out inside the dashboard. Give Dobby an address on the dashboard's domain", "dobby", s.Dobby.Origin, "app", s.AppURL)
+	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")
 		cfg.DevAuth = false

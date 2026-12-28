@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,30 @@ func TestServeRefusesAWrongDobbyURL(t *testing.T) {
 		}
 		if _, err := os.Stat(env["DB_PATH"]); err == nil {
 			t.Errorf("%s: the database was opened", name)
+		}
+	}
+}
+
+// Another domain still starts, because only the sign-in inside the frame suffers.
+func TestDobbyOnAnotherDomainIsLogged(t *testing.T) {
+	for address, warned := range map[string]bool{"": false, "https://dobby.example.org": false, "https://dobby.example.com": true} {
+		env := map[string]string{"DB_PATH": filepath.Join(t.TempDir(), "d.db"), "APP_URL": "https://officers.example.org", "DOBBY_URL": address, "TOKEN_SEALING_KEY": strings.Repeat("ab", 32)}
+		s, err := loadSettings(flag.NewFlagSet("t", flag.ContinueOnError), nil, envOf(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := openDB(s.DBPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		_, err = buildServer(s, db, slog.New(slog.NewTextHandler(&logs, nil)))
+		db.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(logs.String(), "DOBBY_URL and APP_URL are on different domains"); got != warned {
+			t.Errorf("%q: warned %v:\n%s", address, got, logs.String())
 		}
 	}
 }
