@@ -90,6 +90,8 @@ type OrgAttendee struct {
 	// RealEmail is the officer's calendar or account email. It differs from Email only for
 	// an officer in CSEED calendar mode, whose Email is a dashboard-only key; never shown.
 	RealEmail string `json:"-"`
+	// Outside: invited by an address that is no active officer's.
+	Outside bool `json:"-"`
 }
 
 func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {

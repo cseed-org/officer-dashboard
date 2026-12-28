@@ -233,6 +233,9 @@ func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[stri
 	}
 	base := push.Body
 	desc := stripOrgBlock(base.Description)
+	if e.SourceKind == "event" {
+		desc = push.Notes // a copy is the officer's own, whoever else is invited
+	}
 	block := orgRSVPBlock(push.People, e.AttendeeStatus, s.orgEventDashboardLink(e))
 	if desc == "" {
 		base.Description = strings.TrimPrefix(orgBlockMark, "\n\n") + block

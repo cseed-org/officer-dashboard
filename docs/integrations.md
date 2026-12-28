@@ -170,24 +170,32 @@ Changing the link clears the old figures. Attendance comes from CSV import.
 
 **Luma Plus** needs an API key, saved by an owner and not included in backups; without one it runs as Luma Free.
 
-- Publishing an event creates it on Luma (name, time, place, description, cover), and later edits update it. A
-  draft, cancelled or undated event is never published.
+- Publishing an event creates it on Luma (name, time, place, Luma description, cover), and later changes of these, of
+  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing,
+  unless Luma refused the event, or never got it and it isn't over. A draft, cancelled or undated event is never published.
+- **The Luma description** (`lumaDescription`, Markdown, 5,000 characters) is the public text. Its field shows beside the
+  event's notes only while Luma Plus is in force and the event isn't No Luma; otherwise the text is kept, unseen. An event
+  nobody ever wrote one for sends none, so a text on Luma stays; clearing one here clears it on Luma too. The update
+  that brought this field filled it only for events Luma Plus already managed.
+- **The notes** (`description`) are for officers: they never go to Luma, Luma never changes them, and the handoff kit
+  doesn't offer them.
 - Cancelling here does not cancel on Luma: the event stays up there, and its page here says to cancel it there
   too.
 - Clearing the capacity here removes the limit on Luma, unless this event never had that limit here since its
   link last changed. A place can't be removed through Luma's API, so it
   stays there. A name or description from Luma beyond 200 or 5,000 characters is saved cut, and a cut
   description isn't sent back.
-- **Changes of name, time or place and cancellations made on Luma arrive only through the registered webhook.** The
+- **Changes of name, time, place or Luma description and cancellations made on Luma arrive only through the registered webhook.** The
   scheduled check reads the status and the guests. An update applies unless an edit here is newer or still waits to be
   sent; a cancellation, unless an edit here is newer.
 - The event page lists the guests, with approve and decline. They are copied into the event's attendance. A
   check-in taken back on Luma is taken back here, unless a CSV gave it another time since.
-- Changing from Free to Plus adopts upcoming published events by their link, without changing them. A link
+- Changing from Free to Plus adopts upcoming published events by their link, without changing them. Their text on
+  Luma arrives here with the next change made there. A link
   Luma can't resolve shows an error until an officer fixes it. A new Luma event is made only for an event with
   no link.
-- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next save,
-  a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
+- A failed send is repeated every 10 minutes, unless Luma refused it for good; then it waits for the next save of
+  the event, a new key or a change on Luma. **If Luma's answer to a new event never arrives, the next try makes a second
   one: check the Luma calendar.**
 - **Register webhook** makes Luma post changes to `/api/hooks/luma`, which must bypass Cloudflare Access
   ([Cloudflare setup](deploy/cloudflare.md)). Deliveries are signed, checked for repeats for 7 days, refused
@@ -274,12 +282,12 @@ else, with one service token that holds three scopes:
 
 | Scope | Dobby can |
 | --- | --- |
-| `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar, and officers' names, teams and Discord IDs |
-| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings |
+| `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar with who is invited, and officers' names, teams and Discord IDs; ask whether an email address signs an active officer in |
+| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings with their guests; read and set the officer's own address for calendar invitations |
 | `dobby:requests` | Create, submit and follow the officer's own purchase and design requests, and attach receipts |
 
 No scope reaches the ledger, budgets, members, contacts, accounts, tokens or settings, and none can approve, deny
-or settle. The answers have no email addresses. The [endpoint table](api.md#endpoints) has every route.
+or settle. The only email addresses in the answers are the officer's own, from `calendar-email`. The [endpoint table](api.md#endpoints) has every route.
 
 **Set it up.** Someone with **Audit log and tokens** and **Admin** creates the token in **Settings** → **Service
 tokens**, with **Expires: Never**, and saves it in Dobby's setup. Choose someone who doesn't usually approve
@@ -293,7 +301,7 @@ Behind Cloudflare Access, Dobby also sends the two headers of the `officer-dashb
 officer and does what both the scope and the officer's own permissions allow, so Dobby must take the ID from
 Discord's own event, never from what a message says. An unknown or inactive officer is a 403, and one who
 hasn't finished setup is a 403 `onboarding_required`. Only `dobby:read` routes work without the header, for
-digests and countdowns: they show what every officer sees. Requests belong to the officer. The audit log names
+digests and countdowns: they show what every officer sees. `officers/check` always needs it. Requests belong to the officer. The audit log names
 the officer and the token. Reads aren't in it: they update **Used** on the token in Settings, at most every five
 minutes.
 
@@ -306,9 +314,25 @@ minutes.
   changed since, the answer is 409: read it again and ask again.
 - A meeting's `updatedAt` also changes when a guest answers in Google Calendar, so a 409 is common just after
   invites go out. Nothing was saved: show the officer the meeting as it is now, and ask again with a new key.
-- Meetings email their guests only with `sendInvites: true`. Repeating meetings, deadlines and invitations from
-  outside have `editable: false` and are changed in the dashboard.
+- Meetings email their guests only with `sendInvites: true`. **Adding or removing one officer with `true` emails
+  all guests of the meeting**, addresses outside the club included. If the meeting was silent so far, this is
+  their first invitation. With `false` the meeting stops emailing altogether, also about later changes and a
+  cancellation. Tell the officer which of the two happens before they confirm.
+- Repeating meetings, deadlines and invitations from outside have `editable: false` and are changed in the
+  dashboard.
+- `addInvitees` and `removeInvitees` on a meeting are lists of `{kind, id}`, with `kind` `user` or `subteam`. Only
+  someone invited by name can be removed: an officer who is invited through a team is a 400. Guests invited by
+  email, and an invitation to everyone, can't be changed. A meeting's `guests` names officers and teams and has
+  only the number of guests by email.
 - Publishing or cancelling an event stays in the dashboard.
+- `PUT /api/agent/dobby/calendar-email` takes `calendarEmail`, or `null` for the account email, by [the same
+  rules](api.md#calendar-invitations) as in Settings. Reading it takes `dobby:write` too.
+
+**Is this an officer's address?** `POST /api/agent/dobby/officers/check` takes `emails`, 1 to 10 of them, and answers
+`{"active": [true, false]}` in the same order. Only the address an active officer signs in with is a yes. Their
+account, calendar or other email is a no, because officers set some of those themselves. Upper and lower case are
+the same; dots and `+` parts are not left out, and an address with letters outside ASCII is a no. It needs
+`dobby:read` and no `Idempotency-Key`, and it isn't in the audit log.
 
 **What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
 minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An
@@ -327,7 +351,7 @@ The feed doesn't have these changes, so also read on a timer:
 
 A calendar item with a `sourceKind` of `event` or `program` is listed as that event or program, not as a meeting.
 
-**Limits.** Each token has 120 reads and 20 writes a minute, and each officer 10 writes a minute. Over one, the
+**Limits.** Each token has 120 reads, 20 writes and 30 checked addresses a minute, and each officer 10 writes a minute. Over one, the
 answer is 429 `rate_limited` with the seconds to wait in `Retry-After`; nothing was saved, so retry with the same
 `Idempotency-Key`. A repeat of a write that was made, and a write refused before it is tried, count as reads. One
 that is tried and fails counts as a write. Receipts also count toward the [upload limit](api.md#rate-limits).

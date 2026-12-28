@@ -227,7 +227,7 @@ var otherwise = map[string]map[string]int{
 // Dobby's token acts as any officer it names, so its creator needs Admin where that matters.
 func init() {
 	for scope, patterns := range map[string][]string{
-		"dobby:write": {"PATCH events/{id}", "PATCH projects/{id}", "POST meetings", "PATCH meetings/{id}", "DELETE meetings/{id}"},
+		"dobby:write": {"PATCH events/{id}", "PATCH projects/{id}", "POST meetings", "PATCH meetings/{id}", "DELETE meetings/{id}", "GET calendar-email", "PUT calendar-email"},
 		"dobby:requests": {"GET request-options", "GET purchase-requests", "POST purchase-requests", "GET purchase-requests/{id}", "POST purchase-requests/{id}/submit",
 			"POST purchase-requests/{id}/attachments", "GET design-requests", "POST design-requests", "GET design-requests/{id}"},
 	} {
@@ -272,7 +272,7 @@ func newProber(t *testing.T) *prober {
 		c.AuthRateLimit, c.UploadRateLimit = -1, -1
 		c.Connections = &Connections{Host: map[string]string{managed.LumaWebhookSecret: probeSecret}}
 	})
-	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, e.cfg.Now)
+	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, -1, e.cfg.Now)
 	t.Cleanup(e.srv.WaitBackground)
 	p := &prober{testEnv: e}
 	_, challenge := pkcePair()

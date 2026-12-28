@@ -95,6 +95,10 @@ test('a line of an opened group says what that entry changed', () => {
   expect(change('subteam.permissions_updated', { name: 'Design', permissions: ['manage_teams'] }, { name: 'Design', permissions: ['admin', 'edit_officers'] }))
     .toBe('added Admin, Edit officers; removed Manage teams');
   expect(change('event.updated', { name: 'Pitch night', location: null, startsAt: 'a', updatedAt: '1' }, { name: 'Pitch night', location: 'HUB 250', startsAt: 'b', updatedAt: '2' })).toBe('place, start');
+  // An event has two texts; anything else has a description.
+  const texts = (entityType: string) => auditChange(entry('x.updated', { entityType, before: { description: 'a', lumaDescription: 'a' }, after: { description: 'b', lumaDescription: 'b' } }));
+  expect(texts('event')).toBe('notes, Luma description');
+  expect(texts('buildspace_project')).toBe('description, Luma description');
   // A field without a plain name is left out, and nothing is made up.
   expect(change('event.updated', { updatedAt: '1', notionUrl: 'a' }, { updatedAt: '2', notionUrl: 'b' })).toBeNull();
   expect(change('prefs.updated', null, null)).toBeNull();

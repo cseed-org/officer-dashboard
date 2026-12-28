@@ -39,12 +39,12 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 	if got := e.apply("d-2", "event.updated", data, e.now); got != "unchanged" {
 		t.Fatalf("the same text was saved again: %q", got)
 	}
-	if ev := e.get("ev-d"); utf8.RuneCountInString(*ev.Description) != 5000 || utf8.RuneCountInString(ev.Name) != 200 {
-		t.Fatalf("cut to %d and %d characters", utf8.RuneCountInString(*ev.Description), utf8.RuneCountInString(ev.Name))
+	if ev := e.get("ev-d"); utf8.RuneCountInString(*ev.LumaDescription) != 5000 || utf8.RuneCountInString(ev.Name) != 200 {
+		t.Fatalf("cut to %d and %d characters", utf8.RuneCountInString(*ev.LumaDescription), utf8.RuneCountInString(ev.Name))
 	}
 	e.now = e.now.Add(time.Minute)
 	// The editor trims what it saves.
-	e.edit("ev-d", store.EventPatch{Location: text("Room 202"), Description: text(strings.TrimSpace(*e.get("ev-d").Description))})
+	e.edit("ev-d", store.EventPatch{Location: text("Room 202"), LumaDescription: text(strings.TrimSpace(*e.get("ev-d").LumaDescription))})
 	e.s.Pass(e.ctx)
 	if body := mock.Last("POST /v1/events/update"); body == nil || body["description_md"] != nil {
 		t.Fatalf("the cut description went back to Luma: %v", body != nil)
@@ -52,13 +52,13 @@ func TestALongDescriptionFromLumaIsCutOnceAndNotSentBack(t *testing.T) {
 	// A row an older version cut at 5,000 bytes.
 	long = strings.Repeat("é", 4000)
 	mock.Events[data["id"].(string)].DescriptionMD = long
-	e.edit("ev-d", store.EventPatch{Description: text(luma.Clip(long, 5000))})
+	e.edit("ev-d", store.EventPatch{LumaDescription: text(luma.Clip(long, 5000))})
 	e.s.Pass(e.ctx)
 	if body := mock.Last("POST /v1/events/update"); body["description_md"] != nil {
 		t.Fatal("the description cut by bytes went back to Luma")
 	}
 	own := strings.Repeat("o", 5000)
-	e.edit("ev-d", store.EventPatch{Description: text(own)})
+	e.edit("ev-d", store.EventPatch{LumaDescription: text(own)})
 	e.s.Pass(e.ctx)
 	if body := mock.Last("POST /v1/events/update"); body["description_md"] != own {
 		t.Fatal("an officer's own long description was not sent")

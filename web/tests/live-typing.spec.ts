@@ -5,7 +5,7 @@ import { devLogin, devSignIn, editEvent, isPhone, makeEvent, officer, openDialog
 
 /**
  * The Notion-style editor in a real browser, and live typing between two officers in two
- * browser contexts: an event description and a contact's notes. The line handle, in the event form, comes last.
+ * browser contexts: an event's notes and a contact's. The line handle, in the event form, comes last.
  * See docs/live-typing.md.
  */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !info.tags.includes(`@${info.project.name}`), 'Once, at desktop size, unless tagged.'));
@@ -117,10 +117,10 @@ test('a draft typed while the record join is pending reaches the other officer',
     const joining = a.page.waitForRequest(isJoin);
     await a.page.goto(`/events?edit=${ev.id}`);
     await joining;
-    const desc = editorIn(openDialog(a.page), /^Description/);
+    const desc = editorIn(openDialog(a.page), /^Notes/);
     await desc.fill('Draft during join');
     release();
-    await expect(b.page.locator('[data-event-description]')).toContainText('Draft during join');
+    await expect(b.page.locator('[data-event-notes]')).toContainText('Draft during join');
     expect(errors).toEqual([]);
   } finally {
     release();
@@ -130,7 +130,7 @@ test('a draft typed while the record join is pending reaches the other officer',
   }
 });
 
-test('two officers see each other type in an event description and in contact notes, and the later save asks first', async ({ browser }) => {
+test('two officers see each other type in an event’s notes and in contact notes, and the later save asks first', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
   const ev = await makeEvent(a.page);
@@ -138,10 +138,10 @@ test('two officers see each other type in an event description and in contact no
   try {
     // 1. Event description: A edits, B reads the event page.
     await b.page.goto(`/events?id=${ev.id}`);
-    const shown = b.page.locator('[data-event-description]');
-    await expect(shown).toContainText('No description yet');
+    const shown = b.page.locator('[data-event-notes]');
+    await expect(shown).toContainText('No notes yet');
     await a.page.goto(`/events?edit=${ev.id}`);
-    const desc = editorIn(openDialog(a.page), /^Description/);
+    const desc = editorIn(openDialog(a.page), /^Notes/);
     await expect(desc).toHaveAttribute('contenteditable', 'true');
     await desc.click();
     await a.page.keyboard.type('# Agenda');
@@ -154,7 +154,7 @@ test('two officers see each other type in an event description and in contact no
     await openDialog(a.page).getByRole('button', { name: 'Save changes' }).click();
     await expect(a.page.locator('#ev-saved')).toHaveClass(/notice--positive/);
     await b.page.reload();
-    await expect(b.page.locator('[data-event-description]').getByRole('heading', { name: 'Agenda' })).toBeVisible();
+    await expect(b.page.locator('[data-event-notes]').getByRole('heading', { name: 'Agenda' })).toBeVisible();
 
     // 2. Contact notes: B writes the first notes; A sees them arrive on the read-only page.
     await a.page.goto(`/contacts?person=${c.id}`);
@@ -580,7 +580,7 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
   const ev = await makeEvent(a.page);
   try {
     await a.page.goto(`/events?edit=${ev.id}`);
-    const desc = editorIn(openDialog(a.page), /^Description/);
+    const desc = editorIn(openDialog(a.page), /^Notes/);
     await expect(desc).toHaveAttribute('contenteditable', 'true');
     await desc.click();
     // Enough lines for the pop-up to reach its full height and scroll.
@@ -615,19 +615,19 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
   }
 });
 
-test('a colleague’s saved description leaves an untouched form with nothing to ask about', async ({ browser }) => {
+test('a colleague’s saved notes leave an untouched form with nothing to ask about', async ({ browser }) => {
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
   const ev = await makeEvent(a.page);
   try {
     for (const p of [a.page, b.page]) {
       await p.goto(`/events?edit=${ev.id}`);
-      await expect(editorIn(openDialog(p), /^Description/)).toHaveAttribute('contenteditable', 'true');
+      await expect(editorIn(openDialog(p), /^Notes/)).toHaveAttribute('contenteditable', 'true');
     }
-    await editorIn(openDialog(b.page), /^Description/).click();
+    await editorIn(openDialog(b.page), /^Notes/).click();
     await b.page.keyboard.type('Doors at six');
     await openDialog(b.page).getByRole('button', { name: 'Save changes' }).click();
-    await expect(editorIn(openDialog(a.page), /^Description/)).toContainText('Doors at six');
+    await expect(editorIn(openDialog(a.page), /^Notes/)).toContainText('Doors at six');
     await a.page.locator('dialog#editor').getByRole('button', { name: 'Close', exact: true }).click();
     await expect(a.page.getByRole('alertdialog')).toHaveCount(0);
     await expect(a.page.locator('dialog#editor')).toBeHidden();
