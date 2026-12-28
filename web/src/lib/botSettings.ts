@@ -94,21 +94,26 @@ export const say = (v: Value, setup?: Value): string => {
 export const changes = (before: BotSettings, after: BotSettings, now?: BotCurrent | null): string[] =>
   FIELDS.filter((k) => say(before[k]) !== say(after[k])).map((k) => `${LABELS[k]}: from ${say(before[k], now?.setupSettings[k])} to ${say(after[k], now?.setupSettings[k])}`);
 
-/** Whether practice mode goes off by a save, as far as this page knows. */
+/**
+ * Whether a save ends practice mode, as far as this page knows. What the bot uses counts too: after a refused
+ * save it can still be in practice mode while "off" or nothing is saved, and the next save ends that.
+ */
 export function practiceGoesOff(before: BotSettings, after: BotSettings, now?: BotCurrent | null): boolean {
-  if (after.practiceMode !== undefined) return !after.practiceMode && before.practiceMode !== false;
-  return before.practiceMode !== undefined && !!now && !now.setupSettings.practiceMode && (before.practiceMode || now.settings.practiceMode);
+  const on = before.practiceMode || (now ? now.settings.practiceMode : before.practiceMode === undefined && after.practiceMode === false);
+  return on && (after.practiceMode ?? now?.setupSettings.practiceMode) === false;
 }
 
 /** What a change means for the server's members, said before it is saved. */
 export function warnings(before: BotSettings, after: BotSettings, now?: BotCurrent | null): string[] {
   const out: string[] = [];
   const goesOff = practiceGoesOff(before, after, now);
-  if (after.practiceMode !== undefined) {
-    if (goesOff) out.push('With practice mode off, the bot sends messages and changes roles in the Discord server.');
-  } else if (before.practiceMode || goesOff) {
+  if (after.practiceMode === undefined) {
     // Also when the last report said that it is on in the setup: that can be out of date.
-    out.push('This can turn practice mode off, if the bot’s setup says so. The bot then sends messages and changes roles.');
+    if (before.practiceMode || goesOff) out.push('This can turn practice mode off, if the bot’s setup says so. The bot then sends messages and changes roles.');
+  } else if (goesOff) {
+    out.push(before.practiceMode === false
+      ? 'Practice mode is saved as off, but the bot still used it at its last report. This save can end it: the bot then sends messages and changes roles in the Discord server.'
+      : 'With practice mode off, the bot sends messages and changes roles in the Discord server.');
   }
   for (const role of ['memberRoleId', 'builderRoleId', 'mentorRoleId'] as const) {
     if (after[role] && after[role] !== before[role]) out.push(`${LABELS[role]}: ${GIVEN_OUT[role]}`);
@@ -132,4 +137,12 @@ export function fateOf(key: Field, saved: DiscordBotSettings): '' | 'waiting' | 
   const text = (v: Value) => say(Array.isArray(v) ? [...v].sort() : v);
   if (text(saved.settings[key] ?? now.setupSettings[key]) === text(now.settings[key])) return '';
   return refused ? 'held' : 'waiting';
+}
+
+const OVERDUE_MS = 20 * 60_000;
+/** What to say when the bot reported before, but doesn't use a saved change long after it should; '' otherwise. */
+export function overdue(saved: DiscordBotSettings, at: number): string {
+  if (!saved.updatedAt || at - Date.parse(saved.updatedAt) <= OVERDUE_MS || !FIELDS.some((k) => fateOf(k, saved) === 'waiting')) return '';
+  const unsafe = fateOf('practiceMode', saved) === 'waiting' && !saved.current?.settings.practiceMode;
+  return `The bot has not picked up the last change for more than 20 minutes. It may be off, or unable to reach the dashboard.${unsafe ? ' To be sure that it sends nothing, stop the bot on its computer.' : ''}`;
 }

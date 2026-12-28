@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { changes, fateOf, GIVEN_OUT, ID_FIELDS, LABELS, LIST_FIELDS, practiceGoesOff, readForm, refusal, say, toForm, warnings, type BotErrors, type BotForm, type Field as Setting, type IdField, type ListChoice, type ListField } from '../../../lib/botSettings';
+import { changes, fateOf, GIVEN_OUT, ID_FIELDS, LABELS, LIST_FIELDS, overdue, practiceGoesOff, readForm, refusal, say, toForm, warnings, type BotErrors, type BotForm, type Field as Setting, type IdField, type ListChoice, type ListField } from '../../../lib/botSettings';
 import type { BotSettings, DiscordBotSettings } from '../../../lib/contracts';
 import { fmtDateTime } from '../../../lib/format';
 import { useAsk } from '../../components/ask';
@@ -23,6 +23,7 @@ const HINTS: Record<IdField | ListField, string> = {
   mentionChannelIds: 'Channel IDs, one per line. The bot answers publicly there.',
 };
 
+const REFRESH_MS = 60_000;
 const USE = { waiting: ['attention', 'Not picked up yet'], refused: ['negative', 'Refused'], held: ['neutral', 'Not in use'] } as const;
 
 /** Settings > Discord bot: what an owner changes for the club's server bot, and what the bot says it uses. */
@@ -33,6 +34,10 @@ export function BotSettingsPanel() {
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={state.reload} />;
   const { current: now } = state.data;
   const refused = refusal(state.data);
+  const late = overdue(state.data, Date.now());
+  // What someone typed belongs to the revision it was typed over: a newer one then waits, and a save is refused.
+  const fresh = (next: DiscordBotSettings, typed: boolean) =>
+    state.set((old) => (next.revision === old.revision || (!typed && next.revision > old.revision) ? next : old));
   const saved = (next: DiscordBotSettings, text: string) => {
     state.set(next);
     setNote(text);
@@ -43,18 +48,27 @@ export function BotSettingsPanel() {
         An empty setting uses the value from the bot’s setup{!now && ', which this page can’t show'}. The server and the bot’s keys are part of the setup and can’t be changed here.
       </p>
       <p class="snote">
-        The bot uses a change within about 5 minutes, and checks it in Discord first. If something isn’t safe there, it refuses the change, keeps the settings it had and tells the officers in their Discord channel.{!now && ' This page doesn’t show whether the bot refused a change or uses it yet.'}
+        The bot uses a change within about 5 minutes, and checks it in Discord first. If something isn’t safe there, it refuses the change and keeps the settings it had.{!now && ' This page doesn’t show whether the bot refused a change or uses it yet.'}
       </p>
-      {now && <p class="snote">“In use now” is what the bot reported {fmtDateTime(now.reportedAt)}. It reports after a start and after each change, so while it is off, this can be out of date.</p>}
+      {now && <p class="snote">The bot’s last report came {fmtDateTime(now.reportedAt)}. It reports after a start and after each change, so while it is off, this can be out of date.</p>}
       <p class="snote">To copy IDs, turn on Developer Mode in Discord: User Settings → Advanced.</p>
-      {refused && <Notice tone="negative">The bot refused the last change because of {refused.setting ? `“${LABELS[refused.setting]}”` : 'a setting'}. “In use now” shows what it uses instead.</Notice>}
+      {refused && <Notice tone="negative">The bot refused the last change because of {refused.setting ? `“${LABELS[refused.setting]}”` : 'a setting'}. Each setting shows what it used at its last report.</Notice>}
+      {late && <Notice tone="attention">{late}</Notice>}
       {note && <Notice tone="positive">{note}</Notice>}
-      <BotSettingsForm key={state.data.revision} saved={state.data} onSaved={saved} onTyping={() => setNote('')} onReload={state.reload} />
+      <BotSettingsForm key={state.data.revision} saved={state.data} onSaved={saved} onTyping={() => setNote('')} onReload={state.reload} onFresh={fresh} />
     </div>
   );
 }
 
-function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: DiscordBotSettings; onSaved: (next: DiscordBotSettings, text: string) => void; onTyping: () => void; onReload: () => void }) {
+interface FormProps {
+  saved: DiscordBotSettings;
+  onSaved: (next: DiscordBotSettings, text: string) => void;
+  onTyping: () => void;
+  onReload: () => void;
+  onFresh: (next: DiscordBotSettings, typed: boolean) => void;
+}
+
+function BotSettingsForm({ saved, onSaved, onTyping, onReload, onFresh }: FormProps) {
   const [form, setForm] = useState(() => toForm(saved.settings));
   const [errors, setErrors] = useState<BotErrors>({});
   const [failure, setFailure] = useState<{ text: string; outdated: boolean } | null>(null);
@@ -69,6 +83,27 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
   const ask = useAsk();
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(saved.settings));
   const { props } = useSettingsForm(dirty, busy);
+  // No refresh from a question until its save is done, or while a refused save waits for its button.
+  const saving = useRef(false);
+  const live = useRef({ dirty, outdated: false });
+  live.current = { dirty, outdated: !!failure?.outdated };
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const hold = () => saving.current || live.current.outdated;
+    const refresh = async () => {
+      if (document.hidden || hold()) return;
+      const next = await api('discordBotSettingsGet', { signal: ctrl.signal }).catch(() => null); // the next one may work
+      if (next && !ctrl.signal.aborted && !hold()) onFresh(next, live.current.dirty);
+    };
+    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    const seen = () => void refresh();
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      ctrl.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', seen);
+    };
+  }, []);
   const set = (part: Partial<BotForm>) => {
     setForm((f) => ({ ...f, ...part }));
     setErrors({});
@@ -87,13 +122,22 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
     }
   };
 
+  const askThenSend = async (question: Parameters<typeof ask>[0], settings: BotSettings, text: string) => {
+    saving.current = true;
+    try {
+      if (await ask(question)) await send(settings, text);
+    } finally {
+      saving.current = false;
+    }
+  };
+
   const now = saved.current;
   /** Under a setting: what the bot uses, what its setup says if the field is empty, and what became of the saved value. */
   const inUse = (key: Setting, empty: boolean) => {
     const use = fateOf(key, saved);
     return now && (
       <p class="snote" id={`bot-${key}-now`} data-in-use={key}>
-        In use now: {say(now.settings[key])}.{empty && ` From setup: ${say(now.setupSettings[key])}.`} {use && <Badge tone={USE[use][0]}>{USE[use][1]}</Badge>}
+        In use at the last report: {say(now.settings[key])}.{empty && ` From setup: ${say(now.setupSettings[key])}.`} {use && <Badge tone={USE[use][0]}>{USE[use][1]}</Badge>}
       </p>
     );
   };
@@ -114,26 +158,26 @@ function BotSettingsForm({ saved, onSaved, onTyping, onReload }: { saved: Discor
     // Only spaces or the like were typed: there is nothing to save.
     if (!list.length) return setForm(toForm(saved.settings));
     const practiceOff = practiceGoesOff(saved.settings, settings, now);
-    const yes = await ask({
+    await askThenSend({
       title: practiceOff ? 'Turn off practice mode and save?' : 'Save these changes for the bot?',
       body: [...list, ...warnings(saved.settings, settings, now)].join('\n\n'),
       confirm: practiceOff ? 'Turn off and save' : 'Save changes',
       danger: practiceOff,
       audited: true,
-    });
-    if (yes) await send(settings, 'Saved. The bot uses this within about 5 minutes.');
+    }, settings, 'Saved. The bot uses this within about 5 minutes.');
   };
 
-  const back = async () => {
-    const yes = await ask({
+  const back = () => askThenSend(
+    {
       title: 'Go back to the values from setup?',
       body: [...changes(saved.settings, {}, now), ...warnings(saved.settings, {}, now), ...(dirty ? ['What you typed and didn’t save is dropped too.'] : [])].join('\n\n'),
       confirm: 'Use the values from setup',
       danger: true,
       audited: true,
-    });
-    if (yes) await send({}, 'Saved. The bot goes back to the values from its setup within about 5 minutes.');
-  };
+    },
+    {},
+    'Saved. The bot goes back to the values from its setup within about 5 minutes.',
+  );
 
   const idField = (key: IdField) => (
     <Field key={key} id={`bot-${key}`} label={`${LABELS[key]} ID`} hint={HINTS[key]} error={errors[key]}>
