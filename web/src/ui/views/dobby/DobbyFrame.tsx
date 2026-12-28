@@ -8,9 +8,10 @@ const PATIENCE_MS = 10_000;
  * One page of Dobby's own site in a frame. Dobby signs people in through GET /api/dobby/sign-in, without a click.
  * The browser doesn't tell this page whether a site of another origin loaded or failed: a refused
  * connection fires `load` too. So a line under the frame always says what to do when it stays empty.
- * The sandbox keeps the frame from moving the whole window. What it allows, Dobby needs: its cookie
- * (same-origin), its forms, the recorder in a tab without a sandbox, and scripts, without which the browser
- * ignores the Refresh header that brings an admin back after Dobby has confirmed them again.
+ * The sandbox keeps the frame from moving the whole window. It allows what Dobby uses: its cookie
+ * (same-origin), its forms, and the recorder in a tab without a sandbox. Chromium and Firefox follow Dobby's
+ * Refresh header, which brings an admin back after they are confirmed again, without allow-scripts too: it
+ * is kept in case Safari needs it.
  */
 const SANDBOX = 'allow-forms allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox';
 
