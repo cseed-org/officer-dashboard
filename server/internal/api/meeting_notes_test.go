@@ -706,6 +706,40 @@ func TestDobbyFirstResultNeverLosesAMeeting(t *testing.T) {
 	expectStatus(t, "deleted", d.send("PUT", "/"+id+"/result", dobbyResultBody("Late")), 404)
 }
 
+// An empty in-person draft is made to be recorded, maybe days later. Its start is a guess until then.
+func TestDobbyRecordingSetsTheStartOfAnEmptyDraft(t *testing.T) {
+	t.Parallel()
+	d := newDobbyMeetings(t)
+	const made, began, ended = "2026-10-28T09:00:00-07:00", "2026-10-31T10:00:00-07:00", "2026-10-31T11:00:00-07:00"
+	for name, c := range map[string]struct {
+		over  map[string]any
+		saved []any
+		start string
+	}{
+		"empty":            {map[string]any{}, nil, began},
+		"with text":        {map[string]any{"summary": "Mine"}, nil, made},
+		"written":          {map[string]any{"kind": "written"}, nil, made},
+		"with an end":      {map[string]any{"endsAt": "2026-10-28T10:00:00-07:00"}, nil, made},
+		"start set later":  {map[string]any{}, []any{"startsAt", "2026-10-31T09:30:00-07:00"}, "2026-10-31T09:30:00-07:00"},
+		"title only later": {map[string]any{}, []any{"title", "Better"}, began},
+	} {
+		body := map[string]any{"title": "Meeting", "startsAt": made, "kind": "in_person", "attendeeIds": []string{}, "items": []any{}}
+		for k, v := range c.over {
+			body[k] = v
+		}
+		id := d.mustOK(d.post("/api/meeting-notes", body, d.officer())).str("meeting", "id")
+		if c.saved != nil {
+			d.mustOK(d.resave(id, d.officer(), c.saved...))
+		}
+		d.mustOK(d.send("PUT", "/"+id+"/result", dobbyResultBody("Heard", "startsAt", began, "endsAt", ended)))
+		m := d.mustOK(d.get("/api/meeting-notes/"+id, d.officer()))
+		want, _ := time.Parse(time.RFC3339, c.start)
+		if got, err := time.Parse(time.RFC3339, m.str("meeting", "startsAt")); err != nil || !got.Equal(want) {
+			t.Errorf("%s: starts %v, want %v", name, m.at("meeting", "startsAt"), want)
+		}
+	}
+}
+
 func TestDobbyMeetingRequests(t *testing.T) {
 	t.Parallel()
 	d := newDobbyMeetings(t)

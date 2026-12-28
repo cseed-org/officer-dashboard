@@ -244,6 +244,53 @@ test('Record without a new tab leaves the link, and a failed request opens nothi
   }
 });
 
+test('a draft that waits for its recording stays open through a lost connection, and a slow Record closes no form', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Once.');
+  const { page, ctx } = await officer(browser, 'officer');
+  try {
+    await withDobby(page);
+    const m = await draft(page, { kind: 'in_person' });
+    await page.clock.install();
+    await page.goto(`/meeting-notes?id=${m.id}`);
+    const title = page.locator('dialog#meeting-note').getByRole('heading', { name: m.title });
+    await expect(recorderLink(page)).toBeVisible();
+    let mode: 'lost' | 'gone' = 'lost';
+    let asked = 0;
+    await page.route((url) => url.pathname === `/api/meeting-notes/${m.id}`, (route) => {
+      asked++;
+      return mode === 'lost' ? route.abort() : route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
+    });
+    await page.clock.runFor(21_000);
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await page.clock.runFor(1_000);
+    await expect(title).toBeVisible();
+    // It goes on asking, and a refusal closes the notes.
+    mode = 'gone';
+    await page.clock.runFor(21_000);
+    await expect(title).toHaveCount(0);
+
+    await page.goto('/meeting-notes');
+    await settle(page);
+    let answerNow = () => {};
+    const held = new Promise<void>((resolve) => { answerNow = resolve; });
+    await page.route((url) => url.pathname === '/api/meeting-notes', async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.fallback();
+    });
+    const created = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/meeting-notes');
+    await recordButton(page).click();
+    await page.getByRole('button', { name: 'Write notes' }).first().click();
+    const field = page.locator('dialog#meeting-new').getByLabel('Title');
+    await field.fill('Typed meanwhile');
+    answerNow();
+    await created;
+    await expect(recordButton(page)).toBeEnabled();
+    await expect(field).toHaveValue('Typed meanwhile');
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('sharing while somebody writes in the event’s notes loses neither text', async ({ browser }, info) => {
   test.skip(info.project.name !== 'desktop', 'Once.');
   const a = await officer(browser, 'officer');

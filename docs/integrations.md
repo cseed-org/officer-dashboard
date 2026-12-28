@@ -414,7 +414,8 @@ notes, or gives back a summary or items.
    a word, the dashboard shows it as failed.
 3. `PUT …/{id}/result` gives the summary, items and gaps. The first result is always accepted while the notes are a
    draft: what the officer wrote stays, Dobby's items go below, and its summary is used if theirs is empty. A later
-   result replaces the one before. Times and attendees that the officer set are kept. Web addresses are taken out of
+   result replaces the one before. Times and attendees that the officer set are kept; the start of
+   an in-person draft made without an end or text doesn't count as set. Web addresses are taken out of
    an item's text, owner and due.
 
 `GET …/{id}` answers with the title, times, event and attendees of a draft, and only its status once it isn't one.

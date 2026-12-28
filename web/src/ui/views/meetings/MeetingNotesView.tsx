@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks';
-import { api } from '../../../lib/api/client';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { api, ApiCallError } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { fmtDate } from '../../../lib/format';
 import { usePresence } from '../../../lib/live';
@@ -55,7 +55,9 @@ export default function MeetingNotesView() {
       if (recorder) recorder.location.replace(recorderUrl(dobbyUrl, meeting.id));
       setSaid(recorder ? 'Dobby’s recorder is open in a new tab.' : 'Draft saved. Open Dobby’s recorder to start.');
       list.reload();
-      setParams({ new: null, id: meeting.id });
+      // Whatever was opened meanwhile stays: it may hold something typed. The draft is in the list.
+      const now = new URLSearchParams(location.search);
+      if (!now.has('new') && !now.has('id')) setParams({ id: meeting.id });
     } catch (e) {
       recorder?.close();
       setFailed(errorMessage(e));
@@ -96,17 +98,20 @@ function OpenMeeting({ id, dobbyUrl, said, onSay, onChanged }: { id: string; dob
   const { reload } = read;
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
-  const m = read.data?.meeting;
+  // A reload that got no answer keeps what is open; the next one tries again. A refusal closes it.
+  const last = useRef(read.data?.meeting);
+  if (read.data || (read.error instanceof ApiCallError && read.error.status >= 400 && read.error.status < 500)) last.current = read.data?.meeting;
+  const m = last.current;
   const presence = usePresence(m ? `note:${m.id}` : null, 'summary');
   const recorder = dobbyUrl && m && canRecord(m) ? recorderUrl(dobbyUrl, m.id) : null;
   // A recording and Dobby's notes come in by themselves; a form that is open keeps what it has.
   const waiting = !!m && (dobbyWorks(m) || !!recorder) && !editing;
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(reload, 20_000);
+    const timer = setInterval(() => document.visibilityState === 'visible' && reload(), 20_000);
     return () => clearInterval(timer);
   }, [waiting, reload]);
-  if (read.status === 'error') return <LoadFailed error={read.error} onRetry={read.reload} />;
+  if (read.status === 'error' && !m) return <LoadFailed error={read.error} onRetry={read.reload} />;
   if (!m) return <Waiting label="Loading the notes" />;
   if (editing && !m.readOnly)
     return <MeetingForm meeting={m} start={draftOf(m)} presence={presence} onCancel={() => setEditing(false)} onSaved={(saved) => {
