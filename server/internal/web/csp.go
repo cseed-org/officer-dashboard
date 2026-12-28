@@ -67,7 +67,17 @@ type policyKey struct {
 
 // policies caches each HTML file's CSP per file version (size and mtime), so a page is
 // hashed once, and again only when a development rebuild changes it.
-type policies struct{ cache sync.Map } // policyKey → string
+type policies struct {
+	cache sync.Map // policyKey → string
+	dobby string   // Options.Dobby
+}
+
+// dobbyPage and settingsPage (its Dobby panel) show Dobby's site in a frame, and are the only pages
+// with a frame-src. The site signs people in through this origin, so the policy names both.
+const (
+	dobbyPage    = "dobby/index.html"
+	settingsPage = "settings/index.html"
+)
 
 // pagePolicy computes the CSP of an HTML file in root.
 func (pc *policies) pagePolicy(root fs.FS, name string, info fs.FileInfo) (string, error) {
@@ -85,6 +95,9 @@ func (pc *policies) pagePolicy(root fs.FS, name string, info fs.FileInfo) (strin
 		return "", err
 	}
 	p := pagePolicyFor(inlineScriptHashes(page))
+	if pc.dobby != "" && (name == dobbyPage || name == settingsPage) {
+		p += "; frame-src " + pc.dobby + " 'self'"
+	}
 	pc.cache.Store(key, p)
 	return p, nil
 }

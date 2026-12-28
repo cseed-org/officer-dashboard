@@ -96,6 +96,7 @@ func openEnv(t testing.TB, prepare func(*store.DB) error, mutate ...func(*Config
 	e.cfg = Config{
 		DB: db, Files: files.Local{Root: t.TempDir() + "/receipts"}, Notifier: notify.NewDiscord(discord.URL),
 		Now: func() time.Time { return e.clock }, Tolerance: purchases.DefaultTolerance, AppURL: "http://localhost:8090", Version: "test",
+		Dobby: testDobbyPage(t, testDobby, "http://localhost:8090"),
 	}
 	for _, m := range mutate {
 		m(&e.cfg)

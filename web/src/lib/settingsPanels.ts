@@ -13,7 +13,7 @@ import { TEAM_PERMISSIONS } from './teamPermissions';
 
 export type PanelId =
   | 'profile' | 'time-zone' | 'agents' | 'tour' | 'appearance' | 'calendar'
-  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'bot-settings' | 'luma' | 'officer-calendars'
+  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'bot-settings' | 'dobby' | 'luma' | 'officer-calendars'
   | 'accounts' | 'sign-in-list' | 'service-tokens' | 'bots' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
@@ -71,6 +71,10 @@ export const PANELS: readonly SettingsPanel[] = [
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
   { id: 'bot-settings', group: 'org', name: 'Discord bot', icon: 'message', about: 'Roles, channels and practice mode of the bot in the club’s Discord server.', needs: ['owner'],
     words: ['Member role', 'Builder role', 'Mentor role', 'Officer role', ['Officer channel', 'Officer channel ID'], '@mention channels', 'Practice mode'] },
+  // Dobby's own page in a frame: the settings are Dobby's, and only their names are here.
+  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Changes apply at once in Dobby; keys and addresses are set on Dobby’s machine. Save in Dobby before you leave this page.', needs: ['admin'],
+    words: [['Who may use Dobby', null], ['Approvals', null], ['Channels Dobby remembers', null], ['Weekly digest', null], ['Late events', null],
+      ['Instagram messages', null], ['Welcome for new officers', null], ['Notes in Notion', null], ['Time zone', null]] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
     words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', ['API key', 'Luma Plus'], ['Webhook', 'Luma Plus']] },
   { id: 'officer-calendars', group: 'org', name: 'Officer calendars', icon: 'calendarDays', needs: ['manage_connections'],
@@ -111,6 +115,7 @@ export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCa
     (p) =>
       (!p.needs || p.needs.some((need) => meets(me, need))) &&
       (p.id !== 'officer-calendars' || officerCalendars) &&
+      (p.id !== 'dobby' || !!me.dobbyUrl) &&
       (!(me.isOwner && me.orgSetupRequired) || DURING_SETUP.has(p.id)),
   ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || meets(me, w[2])) }));
 }

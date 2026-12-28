@@ -1,0 +1,21 @@
+# Dobby's page against the real server, with a stand-in for Dobby:
+# `docker compose -f compose.dev.yaml -f compose.e2e-dobby.yaml up -d --no-deps --wait app`,
+# then `... run --rm --no-deps e2e npx playwright test tests/dobby.spec.ts`.
+# The test serves the stand-in itself (web/tests/fake-dobby.ts) on the loopback that the app and the
+# e2e runner share. Dev sign-in is unkeyed, as in compose.e2e-personal.yaml. The key that signs people
+# in to Dobby comes from the token sealing key, which is made up here.
+services:
+  app:
+    command: ["sh", "-c", "umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /tmp/sealing-key && ./dashboard seed -reset && exec ./dashboard serve"]
+    environment:
+      ADDR: 127.0.0.1:8090
+      DEV_AUTH_KEY: ""
+      DOBBY_URL: http://localhost:8792
+      TOKEN_SEALING_KEY_FILE: /tmp/sealing-key
+    ports: !reset []
+  e2e:
+    network_mode: service:app
+    environment:
+      WEB_ORIGIN: http://localhost:8090
+      E2E_DEV_AUTH_KEY: ""
+      E2E_FAKE_DOBBY: "8792"

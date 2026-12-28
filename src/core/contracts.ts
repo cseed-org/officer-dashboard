@@ -231,8 +231,11 @@ export const OnboardingState = z.object({
   startTerm: z.string(),
 });
 export type OnboardingState = z.infer<typeof OnboardingState>;
-/** `orgSetupRequired`: the install has not finished organization setup; an owner is sent to /org-setup. */
-export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean(), permissions: z.array(Permission) });
+/**
+ * `orgSetupRequired`: the install has not finished organization setup; an owner is sent to /org-setup.
+ * `dobbyUrl`: the origin of Dobby's own site, which /dobby shows (docs/integrations.md#dobbys-page). Null: no such page.
+ */
+export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean(), permissions: z.array(Permission), dobbyUrl: z.string().nullable() });
 export type MeResponse = z.infer<typeof MeResponse>;
 
 /** GET /api/lookups — dropdown options for forms. */
@@ -2863,6 +2866,11 @@ export const EventMeetingsResponse = z.object({ events: z.array(EventMeetings) }
 // X-Dobby-Officer names the officer a request is for, by Discord ID; every write also takes an
 // Idempotency-Key. The only email addresses in an answer are the named officer's own (DobbyCalendarEmail).
 
+/** The way from Dobby's page to the dashboard and back. `state` is Dobby's, a SHA-256 in base64url, and goes back unchanged. */
+export const DobbySignInQuery = z.object({ state: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+/** The Ed25519 key that checks sign-in codes for Dobby's page: its 32 raw bytes in base64url. */
+export const DobbySignInKeyResponse = z.object({ publicKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+
 const DobbyRef = z.object({ id: Id, name: z.string() });
 /** What an event still needs. Purchases: `waiting` for a decision, `approved` but not bought or paid yet, `done`. */
 export const DobbyEvent = z.object({
@@ -3283,6 +3291,8 @@ export const ENDPOINTS = {
   agentJobComplete: { method: 'POST', path: '/api/agent/jobs/:id/complete', auth: 'token:agent:jobs', body: AgentJobCompleteRequest, response: AgentJobResponse },
 
   dobbyChanges: { method: 'GET', path: '/api/agent/dobby/changes', auth: 'token:dobby:read', query: DobbyChangesQuery, response: DobbyChangesResponse },
+  dobbySignInKey: { method: 'GET', path: '/api/agent/dobby/sign-in-key', auth: 'token:dobby:read', response: DobbySignInKeyResponse },
+  dobbySignIn: { method: 'GET', path: '/api/dobby/sign-in', auth: 'officer', query: DobbySignInQuery, response: 'redirect' },
   dobbyOfficers: { method: 'GET', path: '/api/agent/dobby/officers', auth: 'token:dobby:read', response: DobbyOfficersResponse },
   dobbyEvents: { method: 'GET', path: '/api/agent/dobby/events', auth: 'token:dobby:read', query: EventsListQuery, response: DobbyEventsResponse },
   dobbyEvent: { method: 'GET', path: '/api/agent/dobby/events/:id', auth: 'token:dobby:read', response: DobbyEventResponse },

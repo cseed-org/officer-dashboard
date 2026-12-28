@@ -58,6 +58,29 @@ for (const as of ['officer', 'coordinator', 'owner'] as const) {
   });
 }
 
+test('there is no page for Dobby, and no link to one, until its address is set', async ({ page }) => {
+  test.skip(!!process.env.E2E_FAKE_DOBBY, 'this server has the address');
+  await devSignIn(page, { as: 'officer' }, '/events');
+  await settle(page);
+  await expect(page.locator('html')).toHaveAttribute('data-dobby', 'false');
+  await expect(page.locator('#sidebar [data-nav="dobby"]')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('dialog', { name: 'Search' });
+  await expect(search.locator('[data-href="/events"]')).toHaveCount(1);
+  await expect(search.locator('[data-href="/dobby"]')).toHaveCount(0);
+  // An admin has no tab for it in Settings either.
+  await page.goto('about:blank');
+  await devSignIn(page, { as: 'owner' });
+  const settings = await page.goto('/settings#dobby');
+  expect(settings?.headers()['content-security-policy']).not.toContain('frame-src');
+  await expect(page.locator('.st [data-panel="discord"]')).toHaveCount(1);
+  await expect(page.locator('.st [data-panel="dobby"]')).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  const missing = await page.request.get('/dobby');
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['content-security-policy']).not.toContain('frame-src');
+});
+
 // L-17: the hello intro (fonts, data: fruit sprites, the inline early-input script, the logo images)
 // runs under the page policy too. The seeded officers are sent past /onboarding, so this uses a fresh invitee.
 test('an invitee on /onboarding plays the hello intro to the end without violations', async ({ page }) => {

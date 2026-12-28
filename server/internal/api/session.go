@@ -265,10 +265,14 @@ func cleanPath(p string) string {
 
 // onboardingOpenPath lists the API an invitee may use before finishing setup: their own
 // account (/api/me and everything under it: profile, prefs, calendar, onboarding), the club
-// time zone the app shell reads, the pictures on the hello screen, and health. Everything else answers 403 onboarding_required.
+// time zone the app shell reads, the pictures on the hello screen, health, and the way back to
+// Dobby's page, which refuses them itself. Everything else answers 403 onboarding_required.
 func onboardingOpenPath(method, p string) bool {
 	switch {
 	case p == "/api/me", strings.HasPrefix(p, "/api/me/"), p == "/api/health":
+		return true
+	case p == dobbySignInPath:
+		// It sends them back to Dobby, unnamed.
 		return true
 	case p == "/api/join": // a group invite's link, opened by someone who joined through it
 		return true

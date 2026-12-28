@@ -2,8 +2,8 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { plainClick } from '../../lib/nav';
 import { useMe } from '../../lib/session';
-import { OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
-import { onSettingsPage, phone, useSettingsHistory, type BackHold } from '../settings/history';
+import { leaveSettings, OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
+import { needsPage, onSettingsPage, phone, useSettingsHistory, type BackHold } from '../settings/history';
 import type { HelloMedia } from '../onboarding/WelcomeIntro';
 import './settings-host.css';
 
@@ -51,6 +51,7 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
     const open = (r: SettingsRequest) => {
       // Asked for again with nothing new (the shortcut, while it is open): it stays where it is.
       if (opened.current && !r.target) return;
+      if (needsPage(r.target)) return leaveSettings(() => location.assign(`/settings#${r.target}`));
       // The query says how a Google sign-in went: the panel takes it out once it has said so.
       if (onSettingsPage() && r.target && location.hash.slice(1) !== r.target) history.replaceState(history.state, '', `/settings${r.create ? '' : location.search}#${r.target}`);
       if (!opened.current) moves.opened(r.target || !phone() ? 'panel' : 'list');

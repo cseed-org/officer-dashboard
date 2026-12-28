@@ -16,7 +16,7 @@ const keyOf = (item: Item) => `${item.kind}-${item.id}`;
 const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts', meeting: 'meeting notes' };
 const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact', 'meeting'];
 
-const pages = (accessTab: AdminTab | null): Item[] => [
+const pages = (accessTab: AdminTab | null, dobby: boolean): Item[] => [
   { kind: 'page', id: 'design', title: 'Design', subtitle: 'creative requests', href: '/design' },
   { kind: 'page', id: 'officers', title: 'Officers', subtitle: 'board, officers, directory', href: '/officers' },
   { kind: 'page', id: 'members', title: 'Members', subtitle: 'member directory', href: '/members' },
@@ -33,6 +33,7 @@ const pages = (accessTab: AdminTab | null): Item[] => [
   ...(accessTab ? [{ kind: 'page' as const, id: 'access', title: 'Officer access', subtitle: 'permissions, ownership, tokens, audit log', href: href.admin(accessTab) }] : []),
   { kind: 'page', id: 'analytics', title: 'Analytics', subtitle: 'attendance, growth and events', href: '/analytics' },
   { kind: 'page', id: 'contacts', title: 'External Contacts', subtitle: 'speakers, mentors and outreach', href: '/contacts' },
+  ...(dobby ? [{ kind: 'page' as const, id: 'dobby', title: 'Dobby', subtitle: 'the Discord bot', href: '/dobby' }] : []),
   { kind: 'page', id: 'settings', title: 'Settings', subtitle: 'theme, density, sign out', href: href.settings },
 ];
 
@@ -124,7 +125,7 @@ export default function CommandPalette() {
 
   const items = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const pageHits = pages(accessTab(me)).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.toLowerCase().includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
+    const pageHits = pages(accessTab(me), !!me?.dobbyUrl).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.toLowerCase().includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
     const all = [...results, ...pageHits];
     return GROUP_ORDER.flatMap((k) => all.filter((i) => i.kind === k));
   }, [results, q, me]);

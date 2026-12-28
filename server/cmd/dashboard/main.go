@@ -165,11 +165,13 @@ type settings struct {
 	ServiceAccountJSON, DriveRoot    string
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
-	OrgCalendarPushOff               bool  // ORG_CALENDAR_PUSH=off
-	OrgCalendarPersonalMode          bool  // ORG_CALENDAR_PERSONAL_MODE=1
-	LiveTypingOff                    bool  // LIVE_TYPING=off
-	MemberMergingOff                 bool  // MEMBER_MERGING=off
-	MemberMergingErr                 error // another value than on and off, which only serve refuses
+	OrgCalendarPushOff               bool           // ORG_CALENDAR_PUSH=off
+	OrgCalendarPersonalMode          bool           // ORG_CALENDAR_PERSONAL_MODE=1
+	LiveTypingOff                    bool           // LIVE_TYPING=off
+	MemberMergingOff                 bool           // MEMBER_MERGING=off
+	MemberMergingErr                 error          // another value than on and off, which only serve refuses
+	Dobby                            *api.DobbyPage // DOBBY_URL
+	DobbyErr                         error          // what is wrong with it, which only serve refuses
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -266,6 +268,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 		s.AppURL = "http://localhost:" + port
 	}
 	s.AppURL = strings.TrimRight(s.AppURL, "/")
+	s.Dobby, s.DobbyErr = api.NewDobbyPage(env("DOBBY_URL", ""), s.AppURL, s.SealingKey)
 	return s, nil
 }
 
@@ -360,7 +363,10 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
 		OrgCalendarPushOff: s.OrgCalendarPushOff, OrgCalendarPersonalMode: s.OrgCalendarPersonalMode,
-		LiveTypingOff: s.LiveTypingOff, MemberMergingOff: s.MemberMergingOff,
+		LiveTypingOff: s.LiveTypingOff, MemberMergingOff: s.MemberMergingOff, Dobby: s.Dobby,
+	}
+	if s.Dobby != nil && !s.Dobby.SameSite(s.AppURL) {
+		log.Warn("DOBBY_URL and APP_URL are on different domains: browsers then keep Dobby's page signed out inside the dashboard. Give Dobby an address on the dashboard's domain", "dobby", s.Dobby.Origin, "app", s.AppURL)
 	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")
@@ -444,7 +450,11 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		}
 	}
 	if root != nil {
-		cfg.Static = web.Handler(root, web.Options{Fallback: s.StaticFallback, FallbackStatus: s.StaticFallbackStatus})
+		opt := web.Options{Fallback: s.StaticFallback, FallbackStatus: s.StaticFallbackStatus}
+		if s.Dobby != nil {
+			opt.Dobby = s.Dobby.Origin
+		}
+		cfg.Static = web.Handler(root, opt)
 	} else {
 		log.Warn("no front end to serve (set STATIC_DIR, or build with -tags embedweb)")
 	}
@@ -463,6 +473,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	}
 	if s.MemberMergingErr != nil {
 		return s.MemberMergingErr
+	}
+	if s.DobbyErr != nil {
+		return s.DobbyErr
 	}
 	s.DBPath, err = filepath.Abs(s.DBPath)
 	if err != nil {

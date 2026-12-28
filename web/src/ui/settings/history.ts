@@ -21,6 +21,8 @@ const mark = (entry: Entry) => ({ ...(history.state ?? {}), [MARK]: entry });
 export const phone = () => matchMedia('(max-width: 767px)').matches;
 /** On the Settings page itself the address follows the open panel; over any other page it is that page's. */
 export const onSettingsPage = () => location.pathname.replace(/\/+$/, '') === '/settings';
+/** Dobby's panel is a frame, which only the page at `/settings` may hold (its CSP): anywhere else that page has to be loaded. */
+export const needsPage = (panel?: string) => panel === 'dobby' && !onSettingsPage();
 
 export interface SettingsHistory {
   /** Which screen a phone shows. */

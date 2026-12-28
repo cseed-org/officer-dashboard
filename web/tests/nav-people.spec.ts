@@ -39,8 +39,9 @@ test.describe('sidebar People folder', () => {
     await reset(page);
     if (info.project.name === 'phone') await openMenu(page);
     // Wide sidebar: top-level entries in order. Rail/phone expose the same DOM order.
+    // Dobby's entry is always in the page, and hidden until the server has Dobby's address.
     const top = await page.locator('#sidebar .nav-list > li > .nav-link').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-    expect(top).toEqual(['home', 'buildspace', 'events', 'calendar', 'meeting-notes', 'finance', 'design', 'analytics', 'people']);
+    expect(top).toEqual(['home', 'buildspace', 'events', 'calendar', 'meeting-notes', 'finance', 'design', 'analytics', 'people', 'dobby']);
     const subs = await panel(page).locator('a').evaluateAll((els) => els.map((e) => [e.getAttribute('data-nav'), e.getAttribute('href')]));
     expect(subs).toEqual([['officers', '/officers'], ['members', '/members'], ['contacts', '/contacts']]);
     await expect(panel(page).locator('a').first()).toContainText('Board/Officers');

@@ -274,6 +274,7 @@ func newProber(t *testing.T) *prober {
 		c.Connections = &Connections{Host: map[string]string{managed.LumaWebhookSecret: probeSecret}}
 	})
 	e.srv.dobbyLimit = newDobbyLimits(-1, -1, -1, -1, e.cfg.Now)
+	e.srv.dobbySignInLimit = newRateLimiter(-1, e.cfg.Now)
 	t.Cleanup(e.srv.WaitBackground)
 	p := &prober{testEnv: e}
 	_, challenge := pkcePair()
@@ -350,6 +351,7 @@ var fallbackPaths = map[string]bool{
 	"/api/missing": true, "/api/hooks/missing": true,
 	"/api/health/missing": false, "/api/hooks/luma/missing": false, "/api/hooks/google-calendar/missing": false,
 	"/api/portal/missing": false, "/api/ingest/missing": false, "/api/bot/missing": false, "/api/agent/missing": false, "/api/orgcal/missing": false,
+	"/api/dobby/missing": true, "/api/dobby/sign-in/missing": false,
 }
 
 // firstFlush is a response whose reader leaves once the first part of it arrives.

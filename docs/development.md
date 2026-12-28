@@ -102,6 +102,15 @@ docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait
 docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts tests/member-duplicates-d1.spec.ts tests/member-profile-d1.spec.ts tests/member-former-d1.spec.ts tests/officer-link-d1.spec.ts tests/member-merge-d1.spec.ts --workers=1
 ```
 
+[Dobby's page](integrations.md#dobbys-page) is tested against a stand-in for Dobby, which the test serves
+itself. `compose.e2e-dobby.yaml` gives the server its address:
+
+```sh
+docker compose -f compose.dev.yaml stop web
+docker compose -f compose.dev.yaml -f compose.e2e-dobby.yaml up -d --no-deps --wait app
+docker compose -f compose.dev.yaml -f compose.e2e-dobby.yaml run --rm --no-deps e2e npx playwright test tests/dobby.spec.ts
+```
+
 Browser artifacts appear under `test-results/docker/`. Each run clears its output
 directory; use separate `--output=test-results/<name>` paths for concurrent runs.
 Tests create records, so run them only against disposable data.

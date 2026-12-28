@@ -46,7 +46,7 @@ async function fixture(page: Page, { owner = false, held = [] as Permission[] } 
     const headers = { 'X-Perm-Version': String(version) };
     if (path === '/api/me') {
       sessionReads++;
-      return route.fulfill({ headers, json: { user: dashboardUser, permissions, onboarding: null, orgSetupRequired: false } });
+      return route.fulfill({ headers, json: { user: dashboardUser, permissions, onboarding: null, orgSetupRequired: false, dobbyUrl: null } });
     }
     if (path === '/api/subteams/events/permissions/handles_design') {
       const team = teams[0]!;

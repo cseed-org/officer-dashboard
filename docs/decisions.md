@@ -97,3 +97,16 @@ instead of moving to a package of its own.
 - These rules rarely change, and mistaken erasure can permanently destroy records.
 
 **Reopen when** these rules next need a real change.
+
+## Dobby's sign-in key derived from the token sealing key
+
+**Chosen:** the dashboard signs officers in to [Dobby's page](integrations.md#dobbys-page) with an Ed25519 key that it
+derives (HKDF-SHA256, with a label of its own) from the token sealing key.
+
+- The token sealing key is made once by `scripts/setup`, is read from a file only, and is in the recovery kit. A
+  derived key is there after a restore, with no table and nothing new to set or back up.
+- A key in the database would be in every snapshot, or would need sealing with this same key.
+- The signature is asymmetric, so Dobby holds nothing that could make a code.
+- The cost: the two change together. After a new token sealing key, `dobby setup dashboard` has to run again.
+
+**Reopen when** (proposed) Dobby's key must be replaced without touching the stored Google sign-ins.

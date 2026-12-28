@@ -12,7 +12,7 @@ import { api, ApiCallError, permissions, PERMISSIONS_EVENT, redirectToLogin } fr
 import type { CurrentUser as ApiUser, Permission } from './contracts';
 import { initTimezone } from './timezone';
 
-export type CurrentUser = ApiUser & { orgSetupRequired?: boolean; permissions?: readonly Permission[] };
+export type CurrentUser = ApiUser & { orgSetupRequired?: boolean; permissions?: readonly Permission[]; /** Dobby's site, when the server has its address. */ dobbyUrl?: string | null };
 
 export function can(me: CurrentUser | null | undefined, permission: Permission): boolean {
   return !!me && (me.isOwner || (me.permissions?.includes(permission) ?? false));
@@ -53,11 +53,11 @@ function setupRedirect({ user, onboarding, orgSetupRequired }: { user: ApiUser; 
 export function loadMe(): Promise<CurrentUser> {
   mePromise ??= api('me')
     .then(async (me) => {
-      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions };
+      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions, dobbyUrl: me.dobbyUrl };
       await initTimezone();
       current = user;
       permissions.accept(me);
-      document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
+      showLinks(user);
       // Clears a cached value that nothing reads.
       try {
         localStorage.removeItem('cseed-role');
@@ -101,7 +101,7 @@ export function refreshMe(): Promise<void> {
   lastCheck = Date.now();
   refreshing = api('me')
     .then((me) => {
-      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions };
+      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions, dobbyUrl: me.dobbyUrl };
       // The version also moves when a team the viewer is on changes without changing what the
       // viewer may do (an owner editing their own team): only a real change remounts the page.
       const changed = permissions.accept(me) && !sameAccess(user, current);
@@ -113,7 +113,7 @@ export function refreshMe(): Promise<void> {
       if (!changed && JSON.stringify(user) === JSON.stringify(current)) return;
       current = user;
       mePromise = Promise.resolve(user);
-      document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
+      showLinks(user);
       if (changed) epoch++;
       for (const l of listeners) l();
     })
@@ -188,8 +188,16 @@ export function useMe(): MeState {
   return state;
 }
 
+/** Shows the sidebar links that not everyone, or not every dashboard, has (base.css). */
+function showLinks(user: CurrentUser) {
+  const { dataset } = document.documentElement;
+  dataset.manageConnections = String(can(user, 'manage_connections'));
+  dataset.dobby = String(!!user.dobbyUrl);
+}
+
 export function clearCachedSession() {
   delete document.documentElement.dataset.manageConnections;
+  delete document.documentElement.dataset.dobby;
 }
 
 /** Signs out from a page that has no sign-out form of its own. */

@@ -32,8 +32,17 @@ test('each permission adds the panels it can use, and no others', () => {
 });
 
 test('an owner sees every panel; while organization setup is unfinished, only the connections and install ones', () => {
-  expect(ids(person([], { isOwner: true }))).toEqual(PANELS.map((p) => p.id));
+  expect(ids(person([], { isOwner: true, dobbyUrl: 'https://dobby.example.org' }))).toEqual(PANELS.map((p) => p.id));
   expect(ids(person([], { isOwner: true, orgSetupRequired: true }))).toEqual(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
+});
+
+test('Dobby is there for an admin, once the server has its address, and the search knows its settings', () => {
+  const dobbyUrl = 'https://dobby.example.org';
+  expect(ids(person(['admin'], { dobbyUrl }))).toContain('dobby');
+  for (const me of [person([], { dobbyUrl }), person(['manage_connections', 'organization_settings'], { dobbyUrl }), person(['admin']), person([], { isOwner: true, dobbyUrl: null })]) expect(ids(me)).not.toContain('dobby');
+  const found = (me: CurrentUser) => searchSettings(visiblePanels(me, { officerCalendars: true }), 'weekly digest').map((h) => [h.panel.id, h.word, h.label]);
+  expect(found(person(['admin'], { dobbyUrl }))).toEqual([['dobby', 'Weekly digest', undefined]]);
+  expect(found(person([], { dobbyUrl }))).toEqual([]);
 });
 
 test('the search finds panel names and the settings inside them, only among the panels the person has', () => {

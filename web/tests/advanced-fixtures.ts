@@ -70,7 +70,7 @@ export async function mockAdvanced(page: Page, access: Access, { unfinished = fa
   const fixtures: Record<string, unknown> = {
     '/api/me': {
       user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: access === 'owner', avatarUrl: null, discordId: '100000000000000001', title: null },
-      permissions, onboarding: null, orgSetupRequired: unfinished,
+      permissions, onboarding: null, orgSetupRequired: unfinished, dobbyUrl: null,
     },
     '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: 'UTC', widgetLayout: [] },
     '/api/club/settings': { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle' },

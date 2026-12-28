@@ -8,7 +8,7 @@ import { settingsDialog, settingsPanel } from './settings-helpers';
  * that only name an action (Deactivate, in a row's menu) open the panel and mark nothing.
  */
 const plan = { adds: [], removes: [], kept: [], missing: [], byHand: ['a@example.org'], unrecorded: ['b@example.org'], holds: [], drift: false, preview: false, rulesBefore: 2, rulesAfter: 2, nonEmailRules: 0, groupFingerprint: 'g1', fingerprint: 'f1' };
-/** States a seeded server doesn't have: Drive connected, the sign-in list held, calendars for officers. */
+/** States a seeded server doesn't have: Drive connected, the sign-in list held, calendars for officers, Dobby's address. */
 async function everySetting(page: Page) {
   const patch = (path: string, over: Record<string, unknown>) =>
     page.route((url) => url.pathname === path, async (route) => {
@@ -17,6 +17,7 @@ async function everySetting(page: Page) {
       await route.fulfill({ json: { ...real, ...over } });
     });
   await patch('/api/settings/drive/status', { configured: true, connected: true, email: 'files@example.org', rootFolderId: 'f', rootReachable: true, rootName: 'CSEED Dashboard', sharedDrive: true, canWrite: true });
+  await patch('/api/me', { dobbyUrl: 'https://dobby.example.org' });
   await patch('/api/me/calendar', { calendarModeAvailable: true });
   await patch('/api/admin/access-sync', {
     configured: true, groupId: 'g', groupName: 'Officers (dashboard)', started: true, canManage: true, plan, plannedAt: '2026-11-28T18:00:00.000Z',

@@ -70,6 +70,7 @@ and `404.html` for anything else (status 404).
 | `/finance?tab=budgets\|reports\|periods` | `finance/index.html` | `&fy=`, `&fund=`, `&report=<FINANCE_REPORTS key>` |
 | `/members` | `members/index.html` | Members directory; `?person=<personId\|userId>` opens the person drawer; `/members/<id>` is a person's profile |
 | `/analytics` | `analytics/index.html` | Analytics: `?tab=growth\|events` (else attendance), `?months=1` to `24` (else 3), `?officers=out`, `?sort=[-]<column>` (event scorecard). A number opens its people: `?list=<list>` with `in` (a term), `kind`, `visits`, `from` and `to` (join dates), `joined` or `event` (`ui/views/analytics/lists.ts`). A name opens the quick panel (`?person=<id>`) over it, and that the profile |
+| `/dobby` | `dobby/index.html` | [Dobby's page](integrations.md#dobbys-page) in a frame. Only with `DOBBY_URL`: without it the server answers 404 and the menu has no link |
 | `/officers` | `officers/index.html` | Officers: the directory for everyone (Officers, Club support contacts, Former officers) and `?tab=invites` (needs **Invite and add officers**). `?invite=new` opens the invite form, `?invite=<inviteId>` fills it from that invite, `?group=new` opens Invite a group, `?group=<groupId>` a group invite, `?profile=me` opens My profile. `?tab=access\|tokens\|audit` go to the Settings panels. With **Approve sign-in changes**, a notice names who gets no sign-in code and whose sign-in email needs a look, and one red line links to Settings → Sign-in list while the sync is paused, waiting for approval, failing or its token expires within 30 days |
 | `/officers?person=<userId\|contactId>` · `/contacts?person=<contactId>` | (same pages) | person drawer; old `?id=` detail links on Members and Contacts are rewritten to `?person=` |
 | `/contacts` | `contacts/index.html` | External Contacts: `?tab=speakers\|mentors\|support` (else Everyone), speaking history and outreach. `?new=1` opens the Add contact form |
@@ -126,6 +127,8 @@ permissions and live typing are the same. The Go server (`internal/web`) and the
   A panel shows only to someone who can use it, a group only when it has a panel, and a link to a panel the
   person lacks says so. While organization setup is unfinished the owner sees only Sign-in list,
   Connections, Google accounts, Backups and Install steps.
+- **Dobby**'s panel is a frame, which only the policy of `/settings` allows. Chosen over any other page, it loads
+  `/settings#dobby` as a new page.
 - **Search** covers panel names and the settings inside them, and marks the setting. Words that only name an
   action (Deactivate, in a row's menu) have `null` for a label in `settingsPanels.ts` and open the panel
   without a mark.

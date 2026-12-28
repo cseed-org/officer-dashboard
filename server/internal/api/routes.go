@@ -314,6 +314,10 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/agent/dobby/meetings", (*Ctx).dobbyMeetingCreate, serviceToken("dobby:write").andMore())
 	h("PATCH /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingPatch, serviceToken("dobby:write").andMore())
 	h("DELETE /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingDelete, serviceToken("dobby:write").andMore())
+	if s.cfg.Dobby != nil { // its page (dobby_sign_in.go)
+		h("GET /api/agent/dobby/sign-in-key", (*Ctx).dobbySignInKey, serviceToken("dobby:read"))
+		h("GET /api/dobby/sign-in", (*Ctx).dobbySignIn, officer.browserOnly().orSignedOut())
+	}
 	h("GET /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmail, serviceToken("dobby:write").andMore())
 	h("PUT /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmailPut, serviceToken("dobby:write").andMore())
 	h("GET /api/agent/dobby/meeting-notes/{id}", (*Ctx).dobbyMeetingNoteGet, serviceToken("dobby:write").andMore())

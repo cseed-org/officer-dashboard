@@ -39,7 +39,11 @@ func (c *Ctx) me() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": st, "orgSetupRequired": required, "permissions": permissions})
+	var dobby *string
+	if d := c.S.cfg.Dobby; d != nil {
+		dobby = &d.Origin
+	}
+	writeJSON(c.W, 200, map[string]any{"dobbyUrl": dobby, "user": currentUser(u), "onboarding": st, "orgSetupRequired": required, "permissions": permissions})
 	return nil
 }
 
