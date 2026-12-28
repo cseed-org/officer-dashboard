@@ -68,7 +68,7 @@ test('retention falls back to 24 hourly copies, with the first of the hour, and 
  expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(1);
 });
 test('daily and weekly retention preserves 30 recent dailies, a monthly recovery point, 4 weeklies and the first of the week', async () => {
- for (const [kind,total] of [['daily',32],['d1-weekly',6]] as const) {
+ for (const [kind,total] of [['daily',32],['d1-weekly',7]] as const) {
   for (let n=0;n<total;n++) {
    const id=kind+n;
    expect((await call('/snapshots','POST',{id,kind,size:3,chunks:1,sha256:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'})).status).toBe(201);
