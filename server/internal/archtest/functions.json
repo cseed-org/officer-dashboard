@@ -1,5 +1,5 @@
 {
-  "internal/accesssync Service.pass": 232,
+  "internal/accesssync Service.pass": 215,
   "internal/api Ctx.eventsImport": 188,
   "internal/api Ctx.ingestLuma": 151,
   "internal/api Ctx.inviteCreate": 152,
@@ -10,7 +10,7 @@
   "internal/api Ctx.takeFromD1": 176,
   "internal/api Server.orgPull": 152,
   "internal/api Server.reconcileOfficerCalendar": 204,
-  "internal/api Server.registerDev": 224,
+  "internal/api Server.registerDev": 189,
   "internal/driveexport Service.Run": 165,
   "internal/seed apply": 240,
   "internal/setup planHost": 199,

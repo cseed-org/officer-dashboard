@@ -22,7 +22,7 @@ const ENTITY_TYPES: [string, string][] = [
   ['program,program_track', 'Programs'],
   ['buildspace_launchpad_account,buildspace_launchpad_activity,buildspace_launchpad_cohort,buildspace_launchpad_person,buildspace_launchpad_project,buildspace_launchpad_schedule', 'Launchpad'],
   ['user,officer_profile,user_prefs', 'Officers'],
-  ['invite', 'Invites'],
+  ['invite,invite_group', 'Invites'],
   ['subteam', 'Teams'],
   ['access_sync', 'Sign-in list'],
   ['service_token', 'Tokens'],
@@ -30,7 +30,7 @@ const ENTITY_TYPES: [string, string][] = [
   ['budget', 'Budgets'],
   ['fiscal_period', 'Fiscal periods'],
   ['connection,drive_google_account,org_google_account,token_sealing_key,cloudflare,analytics', 'Connections'],
-  ['club_settings,settings,backup_settings,discord_message,welcome_picture', 'Settings'],
+  ['club_settings,settings,backup_settings,discord_message,discord_bot_settings,welcome_picture', 'Settings'],
 ];
 
 /**

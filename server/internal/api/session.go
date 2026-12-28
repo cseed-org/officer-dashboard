@@ -274,6 +274,8 @@ func onboardingOpenPath(method, p string) bool {
 	case p == dobbySignInPath:
 		// It sends them back to Dobby, unnamed.
 		return true
+	case p == "/api/join": // a group invite's link, opened by someone who joined through it
+		return true
 	case p == "/api/portal", strings.HasPrefix(p, "/api/portal/"):
 		// Portal handlers never consult the officer identity.
 		return true

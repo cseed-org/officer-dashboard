@@ -46,6 +46,14 @@ GET /api/invites
 POST /api/invites
 PATCH /api/invites/missing
 DELETE /api/invites/missing
+GET /api/invite-groups
+POST /api/invite-groups
+PATCH /api/invite-groups/missing
+DELETE /api/invite-groups/missing
+GET /api/invite-groups/missing/link
+POST /api/invite-groups/missing/people
+PATCH /api/invite-groups/missing/people/nobody
+DELETE /api/invite-groups/missing/people/nobody
 POST /api/admin/users
 `},
 		{auth.EditOfficers, `
@@ -176,6 +184,8 @@ PUT /api/org-setup/sign-in-email
 GET /api/settings/connections
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot
+GET /api/settings/discord-bot
+PUT /api/settings/discord-bot
 POST /api/settings/connections/discord-bot/test
 PUT /api/settings/luma/key
 DELETE /api/settings/luma/key

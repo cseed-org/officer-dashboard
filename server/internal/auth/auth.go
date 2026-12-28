@@ -21,7 +21,7 @@ func under(path, prefix string) bool { return path == prefix || strings.HasPrefi
 
 var (
 	// /api/dobby/sign-in sends people without a session back to Dobby, instead of a 401.
-	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma", "/api/dobby/sign-in"}
+	publicPrefixes       = []string{"/api/health", "/api/hooks/google-calendar", "/api/hooks/luma", "/api/join", "/api/dobby/sign-in"}
 	serviceTokenPrefixes = []string{"/api/ingest", "/api/bot", "/api/agent", "/api/orgcal"}
 	// The builder/mentor portal authenticates its own cookie in the handlers; it never
 	// accepts or needs an officer session (docs/launchpad-cohorts.md).

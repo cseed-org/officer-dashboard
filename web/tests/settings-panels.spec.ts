@@ -101,6 +101,7 @@ test('every address Settings has ever had opens the panel that holds it now', ()
     drive: ['google-accounts', 'drive'], 'org-calendar': ['google-accounts', 'org-calendar'], 'org-google': ['google-accounts', 'org-calendar'],
     backups: ['backups', null], 'sign-in-list': ['sign-in-list', null], 'install-steps': ['install-steps', null], 'step-owner': ['install-steps', 'step-owner'],
     accounts: ['accounts', null], 'service-tokens': ['service-tokens', null], 'audit-log': ['audit-log', null],
+    'bot-settings': ['bot-settings', null],
     nonsense: ['profile', null], 
   };
   for (const [target, want] of Object.entries(cases)) expect(at(target), target || '(none)').toEqual(want);
@@ -112,6 +113,8 @@ test('an address whose panel the person does not have opens Profile and says whi
   const own = ids(person());
   expect(resolveSettings('install-steps', own)).toEqual({ panel: 'profile', missing: 'install-steps' });
   expect(resolveSettings('audit-log', own)).toEqual({ panel: 'profile', missing: 'audit-log' });
+  // Only an owner has the bot's settings, whatever permissions someone else holds.
+  expect(resolveSettings('bot-settings', ids(person(['manage_connections', 'admin'])))).toEqual({ panel: 'profile', missing: 'bot-settings' });
   // "You were added to Design" links here: the person's own teams are on their profile.
   expect(resolveSettings('teams', own)).toEqual({ panel: 'profile', anchor: 'profile-teams' });
   // Advanced always opened for everyone: the first part of it they still have.

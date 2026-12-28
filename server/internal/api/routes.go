@@ -20,6 +20,7 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/buildspace-launchpad/activity/{id}/resolve", (*Ctx).buildspaceActivityResolve, officer)
 	h("POST /api/ingest/buildspace-launchpad", (*Ctx).buildspaceIngest, serviceToken("ingest:buildspace").andMore())
 	h("GET /api/bot/launchpad-roles", (*Ctx).launchpadRoles, serviceToken("bot:launchpad-roles").andMore())
+	h("GET /api/bot/settings", (*Ctx).botSettings, serviceToken("bot:settings").andMore())
 	h("PUT /api/buildspace-launchpad/schedule", (*Ctx).buildspaceSchedulePut, holds(auth.OrganizationSettings))
 
 	// Launchpad cohorts, portal accounts, mentor roster (docs/launchpad-cohorts.md). Canonical prefix only.
@@ -118,6 +119,8 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("PUT /api/settings/connections/{name}", (*Ctx).connectionPut, owner.browserOnly())
 	h("DELETE /api/settings/connections/{name}", (*Ctx).connectionDelete, owner.browserOnly())
 	h("POST /api/settings/connections/{name}/test", (*Ctx).connectionTest, owner.browserOnly())
+	h("GET /api/settings/discord-bot", (*Ctx).discordBotSettingsGet, owner.browserOnly())
+	h("PUT /api/settings/discord-bot", (*Ctx).discordBotSettingsPut, owner.browserOnly())
 	h("GET /api/settings/luma", (*Ctx).lumaSettingsGet, holds(auth.ManageConnections).browserOnly())
 	h("PUT /api/settings/luma", (*Ctx).lumaSettingsPut, holds(auth.ManageConnections).browserOnly())
 	h("PUT /api/settings/luma/key", (*Ctx).lumaKeyPut, owner.browserOnly())
@@ -233,6 +236,16 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/invites", (*Ctx).inviteCreate, holds(auth.InviteOfficers).andMore())
 	h("PATCH /api/invites/{id}", (*Ctx).inviteUpdate, holds(auth.InviteOfficers).andMore())
 	h("DELETE /api/invites/{id}", (*Ctx).inviteRevoke, holds(auth.InviteOfficers))
+	// Group invites (invite_groups.go). Not MCP tools: the link is a sign-up credential.
+	h("GET /api/invite-groups", (*Ctx).inviteGroupsList, holds(auth.InviteOfficers).browserOnly())
+	h("POST /api/invite-groups", (*Ctx).inviteGroupCreate, holds(auth.InviteOfficers).browserOnly().andMore())
+	h("GET /api/invite-groups/{id}/link", (*Ctx).inviteGroupLink, holds(auth.InviteOfficers).browserOnly())
+	h("PATCH /api/invite-groups/{id}", (*Ctx).inviteGroupUpdate, holds(auth.InviteOfficers).browserOnly().andMore())
+	h("DELETE /api/invite-groups/{id}", (*Ctx).inviteGroupEnd, holds(auth.InviteOfficers).browserOnly())
+	h("POST /api/invite-groups/{id}/people", (*Ctx).inviteGroupAddPeople, holds(auth.InviteOfficers).browserOnly().andMore())
+	h("PATCH /api/invite-groups/{id}/people/{personId}", (*Ctx).inviteGroupPersonUpdate, holds(auth.InviteOfficers).browserOnly().andMore())
+	h("DELETE /api/invite-groups/{id}/people/{personId}", (*Ctx).inviteGroupPersonRemove, holds(auth.InviteOfficers).browserOnly())
+	h("GET /api/join", (*Ctx).joinPreview, public.andMore())
 	h("GET /api/officers", (*Ctx).officersList, officer.andMore())
 	h("GET /api/officers/{id}", (*Ctx).officerDetail, officer.andMore())
 	h("GET /api/officers/{id}/activity", (*Ctx).officerActivity, officer.andMore())

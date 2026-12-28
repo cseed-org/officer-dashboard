@@ -34,6 +34,10 @@ import (
 // accessEmailKey carries the verified Access email from withAccess to withAuth.
 type accessEmailKey struct{}
 
+// accessASCIIEmailKey carries the same email when it was ASCII as it came: what joining a group
+// goes by, where the email decides who someone is.
+type accessASCIIEmailKey struct{}
+
 // Audit actions, both on the user.
 const (
 	auditAccessEmailCaptured = "access_email.captured"

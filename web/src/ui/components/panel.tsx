@@ -5,7 +5,7 @@ import { Notice } from './states';
 
 /**
  * Tell the panel about one of its parts while `on`: something typed there, or a save that is
- * running. A Drawer listens to one useDrawerForm, so the panel calls that once for all its parts.
+ * running. The panel passes on what they say in one useDrawerForm.
  */
 export function useTell(on: boolean, tell: (on: boolean) => void) {
   useLayoutEffect(() => {

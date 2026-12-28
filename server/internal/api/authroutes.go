@@ -66,6 +66,12 @@ func (c *Ctx) authLogin() error {
 	} else {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(inviteCookieName))
 	}
+	// A group's link (invite_group_join.go) binds to whichever Discord account signs in.
+	if t := c.R.URL.Query().Get("group"); t != "" && len(t) <= 128 {
+		c.S.setCookie(c.W, c.S.hostPrefixed(joinCookieName), t, c.S.now().Add(10*60e9), 600)
+	} else {
+		c.S.clearCookie(c.W, c.S.hostPrefixed(joinCookieName))
+	}
 	// A Launchpad invite (builder/mentor portal) binds to whichever Discord account signs in;
 	// portal=1 asks for a portal session rather than the officer dashboard.
 	if t := c.R.URL.Query().Get("launchpad"); t != "" && len(t) <= 128 {
@@ -94,8 +100,8 @@ func (c *Ctx) loginRedirect(reason string) error {
 	return nil
 }
 
-// authCallback completes the sign-in: only an active account, or the person a pending invite
-// names, gets a session. A setup callback (state with the `setup.` prefix) only shows its code
+// authCallback completes the sign-in: only an active account, the person a pending invite names,
+// or someone a group's link lets in, gets a session. A setup callback (state with the `setup.` prefix) only shows its code
 // (setuprelay.go).
 func (c *Ctx) authCallback() error {
 	if p, ok := claimedRelayPage(c.R); ok {
@@ -110,8 +116,9 @@ func (c *Ctx) authCallback() error {
 		inviteHash = auth.SHA256Hex(t)
 	}
 	fromInvite := inviteHash != ""
+	groupToken := c.cookie(c.S.hostPrefixed(joinCookieName))
 	lpInvite, lpLogin := c.cookie(c.S.hostPrefixed(lpInviteCookieName)), c.cookie(c.S.hostPrefixed(lpLoginCookieName)) == "1"
-	for _, n := range []string{oauthStateName, oauthVerifier, nextCookieName, inviteCookieName, lpInviteCookieName, lpLoginCookieName} {
+	for _, n := range []string{oauthStateName, oauthVerifier, nextCookieName, inviteCookieName, joinCookieName, lpInviteCookieName, lpLoginCookieName} {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(n))
 	}
 	// A Launchpad sign-in that fails before Discord answers goes back to the portal page it
@@ -122,6 +129,8 @@ func (c *Ctx) authCallback() error {
 			return c.portalRedirect("/launchpad/join?error=" + reason)
 		case lpLogin:
 			return c.portalRedirect("/launchpad/login?error=" + reason)
+		case groupToken != "":
+			return c.joinRefused(reason)
 		}
 		return c.loginRedirect(reason)
 	}
@@ -163,6 +172,12 @@ func (c *Ctx) authCallback() error {
 			userID = user.ID
 		case !errors.Is(err, store.ErrNotFound):
 			return err
+		case groupToken != "":
+			// The email is this request's own: the browser may have changed since /auth/login.
+			userID, denied, err = c.S.joinGroup(ctx, w, profile.ID, avatar, auth.SHA256Hex(groupToken), c.verifiedEmail())
+			if err != nil || denied != "" {
+				return err
+			}
 		default:
 			id, reason, err := c.S.acceptInvite(ctx, w, profile.ID, avatar, inviteHash)
 			if err != nil {
@@ -187,6 +202,9 @@ func (c *Ctx) authCallback() error {
 		return c.loginRedirect("discord")
 	}
 	c.inviteAcceptedDM(acceptedUserID)
+	if denied == joinUnavailable || denied == joinOwnInvite {
+		return c.joinRefused(denied)
+	}
 	if denied == "invite_unavailable" {
 		http.Redirect(c.W, c.R, "/onboarding?unavailable=1", http.StatusFound)
 		return nil
@@ -214,7 +232,7 @@ func (c *Ctx) authCallback() error {
 
 // authLogout is POST-only (a form button), so a cross-site link can't sign people out.
 // A form field next=/login?invite=<token> returns there afterwards (an invite link opened in a browser
-// where someone else was signed in); anything else lands on /login.
+// where someone else was signed in), and so does a group's link; anything else lands on /login.
 func (c *Ctx) authLogout() error {
 	if !c.S.originOK(c.R) {
 		return forbidden("Cross-origin request blocked")
@@ -250,5 +268,5 @@ func (c *Ctx) authLogout() error {
 	return nil
 }
 
-// inviteLoginRE is the one place logout may return to besides /login: an invite link.
-var inviteLoginRE = regexp.MustCompile(`^/login\?invite=[A-Za-z0-9_-]{1,128}$`)
+// inviteLoginRE is where logout may return to besides /login: an invite link, or a group's.
+var inviteLoginRE = regexp.MustCompile(`^/(login|join)\?invite=[A-Za-z0-9_-]{1,128}$`)

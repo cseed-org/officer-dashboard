@@ -183,7 +183,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
     <section class="stack" data-access-held>
       <Hn level={level}>{held.plan.preview ? 'Preview: what Start syncing would do' : 'Held for review'}</Hn>
       {held.holds.map((h) => (
-        <p key={h.guard} class="notice notice--info small" data-access-hold={h.guard}>
+        <p key={h.guard + h.scope} class="notice notice--info small" data-access-hold={h.guard}>
           {h.reason}
         </p>
       ))}

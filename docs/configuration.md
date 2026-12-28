@@ -241,6 +241,9 @@ random bytes in hex. `scripts/setup host --yes` generates the file once and neve
 with the [recovery kit](deploy/backups.md#what-to-keep-and-where) and never replace it yourself:** a
 database restored without it keeps its Google sign-ins only until each is connected again.
 
+The links of open [group invites](api.md#group-invites) are sealed with it too, so that they can be copied again.
+Without the original key such a link still works for whoever has it, but the dashboard can't show it.
+
 **Without the key,** tokens are sealed with the Google client secret instead. The dashboard then refuses
 to change the Google OAuth client, and a client secret changed by hand leaves the tokens unreadable. At
 the first start with the key, the dashboard moves every token it can open to it.
