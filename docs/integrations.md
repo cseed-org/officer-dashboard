@@ -171,8 +171,8 @@ Changing the link clears the old figures. Attendance comes from CSV import.
 **Luma Plus** needs an API key, saved by an owner and not included in backups; without one it runs as Luma Free.
 
 - Publishing an event creates it on Luma (name, time, place, Luma description, cover), and later changes of these, of
-  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing
-  that Luma already has. A draft, cancelled or undated event is never published.
+  the capacity, the status or No Luma update it. Saving anything else, such as the notes, sends nothing,
+  unless Luma refused the event, or never got it and it isn't over. A draft, cancelled or undated event is never published.
 - **The Luma description** (`lumaDescription`, Markdown, 5,000 characters) is the public text. Its field shows beside the
   event's notes only while Luma Plus is in force and the event isn't No Luma; otherwise the text is kept, unseen. An event
   nobody ever wrote one for sends none, so a text on Luma stays; clearing one here clears it on Luma too. The update
