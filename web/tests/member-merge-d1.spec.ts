@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import type { z } from 'zod';
 import { MemberMergeFound, MemberMergePreview, MemberMergeUndoPreview, MemberMergedResponse, MemberMergeUndoneResponse } from '../src/lib/contracts';
-import { devLogin, devLoginOwner, discordId, isPhone, makeEvent, openFold, overflow, THEMES } from './helpers';
+import { devLoginSkipTour, discordId, isPhone, makeEvent, openFold, overflow, THEMES } from './helpers';
 import type { fakeD1 } from './fake-d1';
 
 /**
@@ -22,7 +22,7 @@ test.beforeEach(async () => {
 test.afterEach(async ({ page }) => {
   // Whatever became of a merge, the next test starts without one.
   d1.state.silent = d1.state.refuse = '';
-  if (made.length) await devLoginOwner(page);
+  if (made.length) await devLoginSkipTour(page, 'owner');
   for (const id of made) {
     const { link } = await (await page.request.get(`/api/people/officer-links/current?userId=${id}`)).json();
     if (link) expect((await page.request.post('/api/people/officer-links/unlink', { data: { userId: id, revision: link.revision } })).ok()).toBe(true);
@@ -93,7 +93,7 @@ async function reviewIt(page: Page) {
 }
 
 test('a pair is compared, reviewed, merged, and undone', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   await page.goto('/members');
   await expect(rows(page).getByRole('button')).toHaveText(['Compare and merge', 'Not the same person']);
@@ -189,7 +189,7 @@ test('a pair is compared, reviewed, merged, and undone', async ({ page }, info) 
 });
 
 test('the undo in the message, what can’t go back, and an undo that is refused', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { older, newer } = await rowan(page, info);
   await compare(page);
   await (await reviewIt(page)).getByRole('button', { name: 'Merge members' }).click();
@@ -218,7 +218,7 @@ test('the undo in the message, what can’t go back, and an undo that is refused
 });
 
 test('editing the potential alum mark of a merged member asks first', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { older, newer } = await rowan(page, info);
   for (const [id, note] of [[older, 'moved away'], [newer, 'graduated early']])
     expect((await page.request.put(`/api/members/${id}/potential-alum`, { data: { note } })).ok()).toBe(true);
@@ -256,7 +256,7 @@ test('editing the potential alum mark of a merged member asks first', async ({ p
 });
 
 test('"Merge with…" on a profile, where the other record stays', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   await page.goto(`/members/${older}`);
   const menu = page.getByRole('button', { name: 'Actions for Rowan Sampleton' });
@@ -289,7 +289,7 @@ test('"Merge with…" on a profile, where the other record stays', async ({ page
 });
 
 test('what changed since the review is shown before it can be merged', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   await compare(page);
   const review = await reviewIt(page);
@@ -322,7 +322,7 @@ test('what changed since the review is shown before it can be merged', async ({ 
 });
 
 test('a merge that Cloudflare never confirms', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { older, newer } = await rowan(page, info);
   await compare(page);
   const review = await reviewIt(page);
@@ -355,7 +355,7 @@ test('a merge that Cloudflare never confirms', async ({ page }, info) => {
 });
 
 test('a merge that stopped half way: what was found, what is in the way, and looking again', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   let dialog = await compare(page);
   await pick(dialog, 'Major', 'Design').press('Space');
@@ -436,7 +436,7 @@ test('a merge that stopped half way: what was found, what is in the way, and loo
 });
 
 test('an officer’s account and an owner’s, and people without the right', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, newer } = await rowan(page, info);
   const account = await officer(page, 'Rowan Sampleton', `sampleton-${s}@uw.example`);
   await makeEvent(page, { name: `agent-e2e merge ${s}`, hostUserId: account, hostOfficerIds: [account], status: 'published' });
@@ -460,7 +460,7 @@ test('an officer’s account and an owner’s, and people without the right', as
   }
 
   // Any officer sees the pair, but not a button.
-  await devLogin(page, 'officer');
+  await devLoginSkipTour(page, 'officer');
   await page.goto('/members');
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).getByRole('button')).toHaveCount(0);
@@ -473,7 +473,7 @@ test('an officer’s account and an owner’s, and people without the right', as
 });
 
 test('several officer accounts, a paused link and answers about a third record go along and come back', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   // One account has an email of each record, so until the merge it is nobody's.
   const both = await officer(page, 'Rowan Sampleton', `rowan-${s}@uw.example`, `sampleton-${s}@uw.example`);
@@ -529,7 +529,7 @@ test('several officer accounts, a paused link and answers about a third record g
 });
 
 test('a detail that changed while the values were chosen is to be chosen again', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, newer } = await rowan(page, info);
   const dialog = await compare(page);
   await pick(dialog, 'Major', 'Design').check();
@@ -549,7 +549,7 @@ test('a detail that changed while the values were chosen is to be chosen again',
 const UNSURE = 'We couldn’t confirm it. It may still be running. Close this and look at the member in a few minutes.';
 
 test('the connection drops during the merge', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { older, newer } = await rowan(page, info);
   await compare(page);
   const review = await reviewIt(page);
@@ -606,7 +606,7 @@ test('the connection drops during the merge', async ({ page }, info) => {
 });
 
 test('an undo that Cloudflare never confirms says one thing only', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { older, newer } = await rowan(page, info);
   await compare(page);
   await (await reviewIt(page)).getByRole('button', { name: 'Merge members' }).click();
@@ -633,7 +633,7 @@ test('an undo that Cloudflare never confirms says one thing only', async ({ page
 });
 
 test('emails of somebody else, a guest’s visit, and visits that an undo can’t tell apart', async ({ page }, info) => {
-  await devLoginOwner(page);
+  await devLoginSkipTour(page, 'owner');
   const { s, older, newer } = await rowan(page, info);
   const [home, cs] = [`home-${s}@example.com`, `rs-${s}@cs.example`];
   d1.save(older, { join_date: '2025-10-03 09:00:00', personal_email: home });
@@ -710,7 +710,7 @@ test.describe('on the membership site’s own tables', () => {
   }
 
   test('two sign-up forms: one stays, and the review says so', async ({ page }, info) => {
-    await devLoginOwner(page);
+    await devLoginSkipTour(page, 'owner');
     const { s, older, newer } = await wren(page, info);
     const before = d1.all(older, newer);
     expect(before).toHaveLength(8);
@@ -746,7 +746,7 @@ test.describe('on the membership site’s own tables', () => {
   });
 
   test('a trigger in the way is named', async ({ page }, info) => {
-    await devLoginOwner(page);
+    await devLoginSkipTour(page, 'owner');
     const { older, newer } = await wren(page, info);
     d1.exec('CREATE TABLE Copies(name TEXT); CREATE TRIGGER copy_names AFTER UPDATE ON People BEGIN INSERT INTO Copies VALUES(NEW.first_name); END;');
     const before = d1.all(older, newer);
