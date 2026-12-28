@@ -176,8 +176,8 @@ func readBotSettings(r *validate.Reader) store.BotSettings {
 	return s
 }
 
-// isSnowflake: a Discord ID is 17 to 20 digits and fits in 64 bits.
+// isSnowflake: a Discord ID is 17 to 20 digits, above 0, and fits in 64 bits.
 func isSnowflake(v string) bool {
-	_, err := strconv.ParseUint(v, 10, 64)
-	return err == nil && validate.IsDiscordID(v)
+	n, err := strconv.ParseUint(v, 10, 64)
+	return err == nil && n > 0 && validate.IsDiscordID(v)
 }

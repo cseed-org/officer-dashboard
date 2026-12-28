@@ -182,6 +182,8 @@ DELETE /api/subteams/missing/permissions/admin
 `},
 		{"", `
 PUT /api/org-setup/sign-in-email
+GET /api/meeting-notes/former
+DELETE /api/meeting-notes/former/missing
 GET /api/settings/connections
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot

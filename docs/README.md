@@ -25,6 +25,7 @@
 
 - [Organization calendar](org-calendar.md): meetings, invitations and Google sync.
 - [Home calendar](calendar-widget.md): the widget and its feed.
+- [Meeting notes](meeting-notes.md): drafts, sharing, and what lands in an event's notes.
 - [Weekly programs](programs.md): recurring sessions and their exceptions.
 - [Buildspace + Launchpad](launchpad-cohorts.md): cohorts, projects, builders, mentors, the portal and the Discord bot.
 - [Accounting](accounting.md): the ledger, purchases and reports.

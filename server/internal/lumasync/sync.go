@@ -118,12 +118,9 @@ func (s *Service) ids(ctx context.Context, query string, args ...any) []string {
 // eventOf is the dashboard event as Luma sees it.
 func (s *Service) eventOf(ctx context.Context, e *store.Event) Event {
 	start, end := eventTimes(e)
-	out := Event{ID: e.ID, Name: e.Name, StartsAt: start, EndsAt: end, TimeZone: s.d.TimeZone(ctx), Capacity: e.Capacity}
+	out := Event{ID: e.ID, Name: e.Name, StartsAt: start, EndsAt: end, TimeZone: s.d.TimeZone(ctx), Capacity: e.Capacity, DescriptionMD: e.LumaDescription}
 	if e.Location != nil {
 		out.Location = *e.Location
-	}
-	if e.Description != nil {
-		out.DescriptionMD = *e.Description
 	}
 	if e.LumaURL != nil {
 		out.LumaURL = *e.LumaURL

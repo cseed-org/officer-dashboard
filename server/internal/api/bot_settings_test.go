@@ -119,6 +119,7 @@ func TestBotSettingsRefusesBadValues(t *testing.T) {
 		"too short":               map[string]any{"memberRoleId": "1234567890123456"},
 		"too long":                map[string]any{"memberRoleId": "123456789012345678901"},
 		"more than 64 bits":       map[string]any{"memberRoleId": "18446744073709551616"},
+		"zero":                    map[string]any{"memberRoleId": "00000000000000000"},
 		"letters":                 map[string]any{"officerChannelId": "10000000000000000a"},
 		"a number":                map[string]any{"officerChannelId": 100000000000000001},
 		"empty":                   map[string]any{"officerRoleId": ""},

@@ -139,6 +139,8 @@ type orgPush struct {
 	Body orgcal.Event
 	// People are the expanded invitees (empty while invites are held).
 	People []store.OrgAttendee
+	// Notes is what officers read of a club event's notes, also when Body leaves them out.
+	Notes string
 	// Material fingerprints what guests are emailed about: the title without its prefix,
 	// times, place, repeat rules, status and the guest list. Owned fingerprints everything
 	// the dashboard owns except answers and the generated block (drift, roster requeue).
@@ -234,6 +236,14 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 			body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
 	}
+	notes := ""
+	if e.SourceKind == "event" {
+		notes = s.googleNotes(e, people)
+		body.Description = notes
+		if slices.ContainsFunc(people, func(p store.OrgAttendee) bool { return p.Outside }) {
+			body.Description = "" // the notes are for officers only
+		}
+	}
 	if orgShowsRSVPs(e.CalendarKey) {
 		link := s.orgEventDashboardLink(e)
 		block := orgRSVPBlock(people, status, link)
@@ -249,7 +259,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 	for _, r := range e.Reminders {
 		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
 	}
-	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, orgPeopleEmails(people)), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
+	return orgPush{Body: body, People: people, Notes: notes, Material: orgMaterialHash(title, body, orgPeopleEmails(people)), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
 }
 
 // orgInstant normalizes a Google time so the same moment hashes the same however written.

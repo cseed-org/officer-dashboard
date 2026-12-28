@@ -51,7 +51,7 @@ contract and the routes.
 | Uploads | 30 per IP | receipts, design files, event covers, link icons, welcome pictures, `POST /api/events/import`, `POST /api/ingest/luma` |
 | Connection tests | 20 per person | saves and tests under `/api/settings` |
 | MCP | 120 per agent connection | `/mcp` ([details](mcp.md)) |
-| Dobby | 120 reads and 20 writes per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
+| Dobby | 120 reads, 20 writes and 30 checked addresses per token, 10 writes per officer | `/api/agent/dobby/*` ([details](integrations.md#dobby)) |
 
 Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by default) the client is the right-most
 `X-Forwarded-For` hop that is not itself a trusted proxy. IPv6 clients share a budget per /48, and each
@@ -68,7 +68,6 @@ limiter tracks at most 10,000 clients. Direct loopback requests without the head
 | `permission_key` | An officer who holds that [permission](roles-and-permissions.md#permissions) through a team, or an owner. The handler checks it (`c.can`) and the write transaction checks it again (`c.canIn`); others get 403. |
 | owner | An active owner (`isOwner=true`). No permission replaces it. |
 | token:&lt;scope&gt; | `Authorization: Bearer <service token>` with that scope. No session. |
-| token:bot | The same with any token that holds only one [bot's](integrations.md#bots) scopes. |
 | portal, portal:builder, portal:mentor | A [Launchpad portal](launchpad-cohorts.md) session (`cseed_launchpad` cookie, `__Host-` over HTTPS). Officer cookies get 401 here, and portal cookies get 401 on every officer endpoint. |
 
 `/api/settings/*`, `/api/setup/status` and `/api/admin/agents` also need a browser session: agents and
@@ -105,6 +104,8 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/admin/users` | `invite_officers` | `AdminUserCreateRequest` | `AdminUserResponse` |  |
 | PATCH | `/api/admin/users/:id` | `edit_officers` or `deactivate_accounts` | `AdminUserUpdateRequest` | `AdminUserResponse` | `active` needs `deactivate_accounts`, any other field `edit_officers`, a body with both needs both; an owner target needs an owner |
 | GET | `/api/agent/dobby/calendar` | token:dobby:read | query `DobbyCalendarQuery` | `DobbyCalendarResponse` |  |
+| GET | `/api/agent/dobby/calendar-email` | token:dobby:write |  | `DobbyCalendarEmail` | the officer in `X-Dobby-Officer` |
+| PUT | `/api/agent/dobby/calendar-email` | token:dobby:write | `DobbyCalendarEmailRequest` | `DobbyCalendarEmail` | the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | GET | `/api/agent/dobby/changes` | token:dobby:read | query `DobbyChangesQuery` | `DobbyChangesResponse` |  |
 | GET | `/api/agent/dobby/design-requests` | token:dobby:requests |  | `DobbyDesignRequestsResponse` | for the officer in `X-Dobby-Officer` |
 | POST | `/api/agent/dobby/design-requests` | token:dobby:requests | `DobbyDesignRequestCreateRequest` | `DobbyDesignRequestResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
@@ -112,10 +113,15 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/agent/dobby/events` | token:dobby:read | query `EventsListQuery` | `DobbyEventsResponse` |  |
 | GET | `/api/agent/dobby/events/:id` | token:dobby:read |  | `DobbyEventResponse` |  |
 | PATCH | `/api/agent/dobby/events/:id` | token:dobby:write | `DobbyEventPatchRequest` | `DobbyEventResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| POST | `/api/agent/dobby/meeting-notes` | token:dobby:write | `DobbyMeetingNoteCreateRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| GET | `/api/agent/dobby/meeting-notes/:id` | token:dobby:write |  | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`, whose notes they must be |
+| PUT | `/api/agent/dobby/meeting-notes/:id/result` | token:dobby:write | `DobbyMeetingNoteResultRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
+| PUT | `/api/agent/dobby/meeting-notes/:id/state` | token:dobby:write | `DobbyMeetingNoteStateRequest` | `DobbyMeetingNoteResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | POST | `/api/agent/dobby/meetings` | token:dobby:write | `DobbyMeetingCreateRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | PATCH | `/api/agent/dobby/meetings/:id` | token:dobby:write | `DobbyMeetingPatchRequest` | `DobbyMeetingResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | DELETE | `/api/agent/dobby/meetings/:id` | token:dobby:write | query `DobbyMeetingDeleteQuery` | `OkResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
 | GET | `/api/agent/dobby/officers` | token:dobby:read |  | `DobbyOfficersResponse` |  |
+| POST | `/api/agent/dobby/officers/check` | token:dobby:read | `DobbyOfficersCheckRequest` | `DobbyOfficersCheckResponse` | for the officer in `X-Dobby-Officer` |
 | GET | `/api/agent/dobby/programs` | token:dobby:read |  | `DobbyProgramsResponse` |  |
 | GET | `/api/agent/dobby/projects` | token:dobby:read |  | `DobbyProjectsResponse` |  |
 | PATCH | `/api/agent/dobby/projects/:id` | token:dobby:write | `DobbyProjectPatchRequest` | `DobbyProjectResponse` | for the officer in `X-Dobby-Officer`; `Idempotency-Key` required |
@@ -243,6 +249,17 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/me/profile` | officer |  | `ProfileResponse` |  |
 | PUT | `/api/me/profile` | officer | `ProfileUpsertRequest` | `ProfileResponse` |  |
 | GET | `/api/me/stats` | officer |  | `MyStats` |  |
+| GET | `/api/meeting-notes` | officer | query `PageQuery` | `MeetingNotesResponse` |  |
+| POST | `/api/meeting-notes` | officer | `MeetingNoteCreateRequest` | `MeetingNoteResponse` |  |
+| GET | `/api/meeting-notes/:id` | officer |  | `MeetingNoteResponse` |  |
+| PUT | `/api/meeting-notes/:id` | officer | `MeetingNoteSaveRequest` | `MeetingNoteResponse` |  |
+| POST | `/api/meeting-notes/:id/delete` | officer | `MeetingStepRequest` | `OkResponse` |  |
+| GET | `/api/meeting-notes/:id/parts` | officer |  | `MeetingPartsResponse` |  |
+| POST | `/api/meeting-notes/:id/private` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
+| POST | `/api/meeting-notes/:id/share` | officer | `MeetingStepRequest` | `MeetingNoteResponse` |  |
+| GET | `/api/meeting-notes/events` | officer |  | `EventMeetingsResponse` |  |
+| GET | `/api/meeting-notes/former` | owner |  | `FormerMeetingNotesResponse` |  |
+| DELETE | `/api/meeting-notes/former/:id` | owner |  | `FormerMeetingDeleteResponse` |  |
 | GET | `/api/members` | officer | query `MembersQuery` | `MembersResponse` |  |
 | GET | `/api/members/:id` | officer |  | `MemberDetailResponse` |  |
 | PATCH | `/api/members/:id` | `edit_officers` | `MemberUpdateRequest` | `MemberUpdateResponse` |  |
@@ -404,6 +421,7 @@ case-insensitively as a literal substring:
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` (`Tentative <from> – <to>` without a date) | `/events?id=<id>` |
 | `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
 | `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?person=<id>` |
+| `meeting` | who may read the [meeting notes](meeting-notes.md); never an agent | title, summary, items | title / `<date>`, with `Draft` or `Private` | `/meeting-notes?id=<id>` |
 | `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
 | `account` | `approve_purchases` | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
 
@@ -536,6 +554,13 @@ with **Handles design requests** (`handles_design`); without such a team there a
 ## Events
 
 Every officer can create, edit and delete events and set the cover.
+
+- **Two texts**, both Markdown. `description` is the officers' internal **notes** (20,000 characters): it never goes to
+  Luma, and service tokens don't get it from `/api/orgcal/events`. `lumaDescription` is the **public** text on Luma (5,000
+  characters), sent only on Luma Plus: `null` when nobody ever wrote one, `""` when it was cleared.
+- **A newer text isn't overwritten.** Send the text yours was made from as `descriptionWas` or `lumaDescriptionWas`.
+  When the event holds another by now, the answer is 409 `conflict` with `details.fieldErrors`, and nothing is saved.
+  Without it, the text is replaced.
 
 - **Status** is `draft`, `published`, `completed` or `cancelled`. New events are drafts; a Luma import or
   ingest creates published ones, and importing a guest list for a draft publishes it
@@ -1208,6 +1233,24 @@ Every active officer may read and edit the shared directory.
 - **Outreach** is append-only: `date` (ISO datetime with offset), `channel`, `outcome` and an optional
   `note`; the officer comes from the session. `lastOutreach` is the entry with the latest date, not the
   newest entry, and null before the first.
+
+## Meeting notes
+
+[Meeting notes](meeting-notes.md) has who reads what and what Share does. For the routes under `/api/meeting-notes`:
+
+- Only an officer's browser session may call them. Reading inaccessible notes gives a 404, like an unknown ID.
+- Only owners can use `GET /former` and `DELETE /former/:id`. The list gives the ID, club date, writer's name and
+  status while the writer's account is off. Deletion rechecks both accounts and returns 404 for an active writer or
+  missing notes. It removes even edited event parts and returns `missing` if a part could not be found.
+  Only for shared notes does `events` name the affected events.
+- Private notes have `readOnly: true` while the writer is inactive. Attendees can still read them but saves return 403.
+- `PUT` sends the whole notes with the `version` they were read at. Another version is a 409 with
+  `details.reason: "changed"`. `endsAt` may be at most 24 hours after `startsAt`. Notes hold 200 items and 40 gaps.
+- `GET …/parts` shows what Share adds to each event, or has added. `share`, `private` and `delete` take its `version`
+  and `preview` back, and write nothing when either is out of date (`changed`).
+- Their other 409 reasons: `recording` (Dobby is still working; `withoutDobby: true` goes on without it), `restricted`
+  (`confirmRestricted: true` shares it anyway), `full` (`details.events` are the events without room) and
+  `parts_edited` (send `edited`: `keep` or `remove`).
 
 ## Club settings and pictures
 

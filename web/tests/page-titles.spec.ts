@@ -2,7 +2,7 @@ import { expect, test, type Locator } from '@playwright/test';
 import { devSignIn, pastEdge, settle } from './helpers';
 
 /** Every page with the shared header (AppLayout), and Buildspace's tab with other buttons. */
-const PAGES = ['/', '/events', '/finance', '/design', '/officers', '/members', '/contacts', '/analytics', '/buildspace-launchpad', '/buildspace-launchpad?tab=programs', '/settings'];
+const PAGES = ['/', '/events', '/finance', '/design', '/officers', '/members', '/contacts', '/meeting-notes', '/analytics', '/buildspace-launchpad', '/buildspace-launchpad?tab=programs', '/settings'];
 const WIDTHS: Record<string, number[]> = { phone: [360, 390], tablet: [768, 820], desktop: [1100, 1440] };
 
 const look = (title: Locator) => title.evaluate((el) => {

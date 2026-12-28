@@ -26,7 +26,8 @@ without the channel, and `LIVE_TYPING=off` turns it off (both endpoints answer 4
 
 **Who.** Officers' browser sessions only; agents and tokens are refused. Joining a record asks `liveAllow`
 (`server/internal/api/live.go`), which applies the read rule of that record: a draft purchase request is open to its
-requester and `approve_purchases` only. Every 25 seconds the server checks again. The stream ends when the person is
+requester and `approve_purchases` only, and [meeting notes](meeting-notes.md) to whoever may read them now. Every 25
+seconds the server checks again, and at once when the readers of meeting notes change. The stream ends when the person is
 signed out or deactivated, and a record they may no longer read is dropped.
 
 **To add a field**, call `usePresence` and add the field to `liveFields` in `server/internal/api/live.go`; others are
@@ -40,6 +41,9 @@ posting too fast 429.
 **Saves.**
 
 - After a successful write, the form calls `presence.saved(text)`. A failed or cancelled save sends nothing.
+- An event's two texts can change without a form: by an agent, by Luma, or by the dashboard. So the event form sends a
+  text only when it changed, with the text it started from (`descriptionWas`, `lumaDescriptionWas`). When the event
+  holds another by then, nothing is saved (409), and the form calls `presence.refresh()`, which reads the record and asks.
 - Peers are told who saved, never the text. Each tab reads the record through its own endpoint, so the record decides
   which save is newest.
 - A tab without edits takes the saved text. A tab with edits shows a warning, and saving there asks first: **Keep yours**

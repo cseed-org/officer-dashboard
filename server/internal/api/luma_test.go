@@ -193,7 +193,7 @@ func TestLumaPlusGuestsAndWebhook(t *testing.T) {
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Plus event", "startsAt": starts, "status": "published", "description": "Internal budget", "lumaDescription": "**Snacks**"}, officer)).str("event", "id")
 	e.srv.luma.Pass(context.Background())
 	if b := mock.Last("POST /v1/events/create"); b == nil || b["name"] != "Plus event" || b["description_md"] != "**Snacks**" {
 		t.Fatalf("create %v", b)

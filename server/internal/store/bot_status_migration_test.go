@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Migration 0075 only adds a table: tokens stay as they are, and the last release's server, which
+// Migration 0076 only adds a table: tokens stay as they are, and the last release's server, which
 // doesn't know the table, goes on with the database after an update is taken back.
 func TestBotStatusUpgradeFromV142(t *testing.T) {
 	t.Parallel()

@@ -532,7 +532,42 @@ await call('agentJobs', { who: officer, expect: 401 });
   must((await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer('meeting'), body: meeting })).json.meeting.id === made.id, 'a repeated create answers with the first meeting');
   await call('dobbyMeetingCreate', { who: dobby, headers: forOfficer(''), body: meeting, expect: 400 }); // no Idempotency-Key
   made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-2'), body: { expectedUpdatedAt: made.updatedAt, title: 'Contract check meeting 2' } })).json.meeting;
+  const another = '100000000000000005'; // each officer has 10 writes a minute
+  const guests = { addInvitees: [{ kind: 'user', id: 'user-marcus' }], expectedUpdatedAt: made.updatedAt };
+  must(made.guests.everyone && !made.guests.officers.length, 'the meeting invites everyone', made);
+  made = (await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests', another), body: guests })).json.meeting;
+  must(made.guests.officers.length === 1 && made.guests.officers[0].id === 'user-marcus', 'Dobby adds one guest', made);
+  await call('dobbyMeetingUpdate', { who: dobby, params: { id: made.id }, headers: forOfficer('guests-2', another), body: { removeInvitees: [{ kind: 'user', id: 'user-priya' }], expectedUpdatedAt: made.updatedAt }, expect: 400 }); // not invited by name
   await call('dobbyMeetingDelete', { who: dobby, params: { id: made.id }, headers: forOfficer('meeting-3'), query: { expectedUpdatedAt: made.updatedAt } });
+
+  const check = { emails: ['nobody@example.org'] };
+  must((await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: check })).json.active.join() === 'false', 'nobody is no officer');
+  await call('dobbyOfficersCheck', { who: reader, body: check, expect: 403 }); // for nobody
+  await call('dobbyOfficersCheck', { who: reader, headers: forOfficer(''), body: { emails: [] }, expect: 400 });
+  await call('dobbyCalendarEmailGet', { who: reader, headers: forOfficer(''), expect: 403 });
+  const inviteAt = await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar', another), body: { calendarEmail: 'owner.calendar@example.org' } });
+  must(inviteAt.json.effectiveEmail === 'owner.calendar@example.org', 'invitations go to the new address', inviteAt.json);
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer(''), body: { calendarEmail: null }, expect: 400 }); // no Idempotency-Key
+  await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar-2', another), body: { calendarEmail: null } });
+  must((await call('dobbyCalendarEmailGet', { who: dobby, headers: forOfficer('', another) })).json.calendarEmail === null, 'the account email is used again');
+  // Meeting notes: a draft for the officer, filled by Dobby, until they edit it. Another officer and token than above: they may make 10 and 20 changes a minute.
+  const notesBot = await secret('dobby:write');
+  const notes = { title: 'Contract check notes', startsAt: '2026-11-20T18:00:00-08:00', recording: 'processing', restricted: false };
+  const begun = (await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes', '100000000000000001'), body: notes })).json.meeting;
+  const noteParams = { id: begun.id };
+  await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes-2', '100000000000000001'), body: { ...notes, restricted: undefined }, expect: 400 });
+  await call('dobbyMeetingNoteCreate', { who: reader, headers: forOfficer('notes-3', '100000000000000001'), body: notes, expect: 403 });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000001') });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner, and still not theirs
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-4', '100000000000000001'), body: { recording: 'failed', reason: 'No sound' } });
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-5', '100000000000000001'), body: { recording: 'failed' }, expect: 400 });
+  const result = { summary: 'Short', gaps: ['Paused'], items: [{ kind: 'decision', certainty: 'decided', text: 'It moves to Friday', eventIds: [eventId] }] };
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-6', '100000000000000001'), body: result });
+  const filled = (await call('meetingNote', { who: directorA, params: noteParams })).json.meeting;
+  must(filled.items.length === 1 && filled.recording === 'done', 'the officer has what Dobby wrote', filled);
+  const { title, startsAt, kind, version } = filled;
+  await call('meetingNoteSave', { who: directorA, params: noteParams, body: { title, startsAt, kind, version, attendeeIds: [], summary: 'Edited', items: [] } });
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-7', '100000000000000001'), body: result, expect: 409 });
 
   const options = (await call('dobbyRequestOptions', { who: dobby, headers: forOfficer('') })).json;
   const { functionalClass: _, ...bought } = fields;
@@ -649,10 +684,10 @@ await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.even
   db.exec('UPDATE luma_links SET push_pending = 0; UPDATE luma_status SET next_check_at = NULL');
   db.prepare("INSERT OR REPLACE INTO luma_links(event_id, luma_event_id) VALUES (?, 'evt-contract')").run(id);
   db.prepare("INSERT INTO luma_guests(event_id, guest_id, email, status, updated_at) VALUES (?, 'gst-contract', 'guest@example.org', 'approved', 0)").run(id);
-  db.exec("UPDATE luma_settings SET plan = 'plus'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'plus'");
   const listed = await call('eventLumaGuests', { who: officer, params: { id } });
   must(listed.json.guests[0]?.id === 'gst-contract' && listed.json.counts.approved === 1, 'Luma guests listed', listed.json);
-  db.exec("UPDATE luma_settings SET plan = 'none'");
+  db.exec("UPDATE luma_settings SET plan_in_use = 'none'");
   await call('lumaKeyDelete', { who: leadership });
 }
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
@@ -669,12 +704,14 @@ await call('contactsList', { who: officer });
 // V0.3: a draft with the handoff fields, a cover, the pasted Luma link, then delete.
 const evDraft = await call('eventCreate', {
   who: officer,
-  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Kit copy', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
+  body: { name: 'Contract check draft', startsAt: '2026-12-14T18:00:00-08:00', description: 'Internal notes', lumaDescription: 'Public text', capacity: 80, hostSubteamId: 'team-events', hostUserId: 'user-priya' },
 });
 const draftId = evDraft.json.event.id;
 must(evDraft.json.event.status === 'draft', 'new events start as drafts');
 const draftDetail = await call('eventDetail', { who: officer, params: { id: draftId } });
 must(draftDetail.json.event.notion.placeholder === true, 'the Notion stub stores a placeholder');
+must(draftDetail.json.event.description === 'Internal notes' && draftDetail.json.event.lumaDescription === 'Public text', 'the notes and the Luma description are apart');
+await call('eventUpdate', { who: officer, params: { id: draftId }, body: { description: 'Newer', descriptionWas: 'Older' }, expect: 409 });
 await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/discover' }, expect: 400 });
 const linked = await call('eventUpdate', { who: officer, params: { id: draftId }, body: { lumaUrl: 'https://lu.ma/contract-draft', status: 'published' } });
 must(linked.json.event.lumaUrl === 'https://lu.ma/contract-draft', 'Luma link saved');
@@ -980,10 +1017,20 @@ must(activity.json.stopsBots === undefined && Array.isArray((await call('officer
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 // A former officer: off every team with the account off, until "Make officer again" gives them a team.
+const formerDraft = (await call('meetingNoteCreate', { who: sessionFor('user-marcus'), body: {
+  title: 'Unlisted draft', startsAt: new Date().toISOString(), kind: 'written', attendeeIds: [], items: [],
+} })).json.meeting;
+const formerParams = { id: formerDraft.id };
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams, expect: 404 });
 const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true, isOwner: false };
 await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
 await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
+await call('formerMeetingNotes', { who: directorA, expect: 403 });
+await call('formerMeetingDelete', { who: directorA, params: formerParams, expect: 403 });
+const formerNotes = (await call('formerMeetingNotes', { who: syncOwner })).json.items;
+must(formerNotes.some((m) => m.id === formerDraft.id && m.status === 'draft'), 'owner can identify a former officer draft');
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams });
 must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
 must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
 const formerList = (await call('officersList', { who: directorA })).json.formerPeople;
@@ -1171,6 +1218,33 @@ await call('contactCreate', { who: officer, body: { name: '', type: 'speaker' },
 await call('contactUpdate', { who: officer, params: contactParams, body: { eventIds: ['missing'] }, expect: 400 });
 await call('contactDelete', { who: officer, params: contactParams });
 await call('contactDetail', { who: officer, params: contactParams, expect: 404 });
+
+// Meeting notes: a draft is its writer's alone, sharing adds each event's part, and only the writer can take it back.
+{
+  const body = { title: 'Contract check meeting notes', startsAt: '2026-11-21T18:00:00-08:00', kind: 'in_person', attendeeIds: ['user-priya'], items: [{ kind: 'decision', certainty: 'decided', text: 'Contract check decision', eventIds: [eventId] }] };
+  const made = (await call('meetingNoteCreate', { who: officer, body })).json.meeting;
+  const params = { id: made.id };
+  const step = async () => { const { version, preview } = (await call('meetingNoteParts', { who: officer, params })).json; return { version, preview }; };
+  await call('meetingNotes', { who: officer, query: { limit: '5' } });
+  await call('meetingNoteCreate', { who: officer, body: { ...body, title: '' }, expect: 400 });
+  await call('meetingNotes', { expect: 401 });
+  await call('meetingNotes', { who: agent, expect: 401 });
+  await call('meetingNote', { who: leadership, params, expect: 404 }); // an owner reads no one else's draft
+  await call('meetingNoteShare', { who: leadership, params, body: { version: 1, preview: '' }, expect: 404 });
+  const saved = (await call('meetingNoteSave', { who: officer, params, body: { ...body, summary: 'Saved', version: made.version } })).json.meeting;
+  await call('meetingNoteSave', { who: officer, params, body: { ...body, version: made.version }, expect: 409 });
+  await call('meetingNoteShare', { who: officer, params, body: { version: saved.version, preview: 'stale' }, expect: 409 });
+  await call('meetingNoteShare', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: leadership, params });
+  await call('search', { who: leadership, query: { q: 'Contract check meeting notes' } });
+  const listed = (await call('meetingNoteEvents', { who: leadership })).json.events.find((e) => e.event.id === eventId);
+  must(listed?.decision?.text === 'Contract check decision', 'the events list has the shared decision', listed);
+  await call('meetingNotePrivate', { who: leadership, params, body: { version: saved.version, preview: '' }, expect: 403 });
+  await call('meetingNotePrivate', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: leadership, params, expect: 404 });
+  await call('meetingNoteDelete', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: officer, params, expect: 404 });
+}
 
 // Buildspace + Launchpad: project membership, manual history, scoped and replay-safe Discord ingestion.
 await call('buildspaceList', { who: officer });

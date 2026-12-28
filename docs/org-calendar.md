@@ -108,6 +108,18 @@ Officers answer **Going**, **Maybe** or **Not going** on the card, or in Google.
 answer, from their own browser session: tokens and agents are refused. A push from here keeps every guest's
 answer.
 
+### An event's notes on the calendar
+
+The entry of an event carries its notes, which are for officers.
+
+- With a guest who is no active officer (an `email` invitee), the entry has no notes for anyone. Officers' own
+  copies keep them. They return when that guest is removed.
+- Google takes 8,192 characters. Longer notes are cut there and end with a link to the event; the dashboard keeps
+  all of them, and Google's text never comes back.
+- Service tokens read `/api/orgcal/events` without the notes.
+- **A calendar an owner shared by hand in Google with someone outside the club shows them the notes too.** Share
+  Events with officers only.
+
 ## How it syncs
 
 - A save and its queued push commit together. The push follows, and is retried after 1 minute up to 1 hour. Event

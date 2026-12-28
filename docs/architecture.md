@@ -19,6 +19,7 @@ server/
   internal/analytics   People analytics, worked out from sets the store reads
   internal/luma        Luma and survey CSV parsing
   internal/lumasync    the Luma plan: public-page reader (Free), API client and webhooks (Plus), mock (lumamock)
+  internal/meetingnotes  the part of an event's notes that a meeting adds: write, find, take out
   internal/calendar    Google sign-in tokens and their sealing, and the SMTP mailer
   internal/orgcal      the Google Calendar client and recurrence; the sync is in internal/api/orgcal_*.go
   internal/cloudflare  Cloudflare D1 and GraphQL analytics client

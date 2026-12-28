@@ -59,6 +59,9 @@ The list is fixed in `server/internal/auth/permissions.go` and mirrored as `Perm
 calendar); the permissions add the rest. Everyday work includes approving and declining the guests of a Luma
 Plus event; Luma emails each of them.
 
+No permission opens someone else's [meeting notes](meeting-notes.md): a draft is only for the officer who wrote or
+recorded it, and private notes are for them and the people who were there. Admins and owners get no exception.
+
 | Key | Name | Allows |
 | --- | --- | --- |
 | `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke), [group invites](api.md#group-invites) with their link, and adding an officer directly |
