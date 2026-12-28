@@ -164,8 +164,13 @@ func (q *Queries) moveRecord(ctx context.Context, m MergeMove) error {
 	if err := q.saveRecords(ctx, m.both(), m.Submissions, m.Kept); err != nil {
 		return err
 	}
-	if err := q.Exec(ctx, `UPDATE buildspace_launchpad_people SET member_id=? WHERE member_id=?`, m.Kept.ID, m.WasExtra.ID); err != nil {
-		return err
+	for _, query := range []string{
+		`UPDATE buildspace_launchpad_people SET member_id=? WHERE member_id=?`,
+		`UPDATE member_discord SET person_id=? WHERE person_id=?`,
+	} {
+		if err := q.Exec(ctx, query, m.Kept.ID, m.WasExtra.ID); err != nil {
+			return err
+		}
 	}
 	// A link names the registration by its join date, and the merge can change that of either. One
 	// that was made for yet another registration keeps its own date, and stays paused.

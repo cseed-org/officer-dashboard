@@ -232,6 +232,8 @@ Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the 
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
 
+**Back to 1.5.0** from the version after it: migration 0077 (members' Discord accounts) is no obstacle.
+
 ### Back from 1.5.0 to 1.4.2 or older
 
 **Don't start 1.4.2 or older on a database that 1.5.0 has changed,** so don't approve such a version while

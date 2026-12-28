@@ -58,7 +58,11 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 			return
 		}
 		rows := []any{}
-		if strings.Contains(body.SQL, "People") {
+		if strings.Contains(body.SQL, "Member_discord") {
+			if body.Params[0] == "" {
+				rows = append(rows, cloudflare.DiscordAccount{ID: "100000000000000061", PersonID: "p0001", Username: "one"})
+			}
+		} else if strings.Contains(body.SQL, "People") {
 			for i := 1; i <= count; i++ {
 				id := fmt.Sprintf("p%04d", i)
 				if id > body.Params[0] && len(rows) < 250 {
@@ -84,14 +88,14 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if calls != 22 {
-		t.Fatalf("expected 5 people pages + 1 submission page + 5 analytics/settings calls per run, got %d", calls)
+	if calls != 24 {
+		t.Fatalf("expected 5 people pages + 1 submission page + 1 Discord page + 5 analytics/settings calls per run, got %d", calls)
 	}
 	items, total, err := db.Read().Members(ctx, store.MemberFilter{Limit: 50})
 	if err != nil || total != 1001 || len(items) != 50 {
 		t.Fatalf("page=%d total=%d err=%v", len(items), total, err)
 	}
-	for table, want := range map[string]int{"members_mirror": 1001, "members_submissions_mirror": 1, "cloudflare_snapshots": 4} {
+	for table, want := range map[string]int{"members_mirror": 1001, "members_submissions_mirror": 1, "member_discord": 1, "cloudflare_snapshots": 4} {
 		var n int
 		_ = db.R.QueryRow("SELECT count(*) FROM " + table).Scan(&n)
 		if n != want {

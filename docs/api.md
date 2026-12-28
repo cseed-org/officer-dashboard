@@ -916,7 +916,8 @@ filters; `total` counts the matches. Officers without a member record come first
 count in `total`; `rows=members` leaves them out. A search (`q`) also finds a member by the name and emails of their officer account, but
 only by emails the viewer may see. The CSV export holds only real member records: every match, or the
 page `limit` and `offset` ask for, counted without the officer-only rows, so the same page can hold other people than the
-directory's. It refuses `removed=yes` (400) and neutralizes spreadsheet formulas. Reading past the first
+directory's. It refuses `removed=yes` (400) and neutralizes spreadsheet formulas. Its last two columns are the Discord
+username and ID, several separated by a comma and a space; an apostrophe before the ID keeps it text. Reading past the first
 page writes `members.paged`; it and `members.exported` record that there was a search, not its text.
 
 Members are a local mirror of the Cloudflare D1 membership database, with its column names. Demographics
@@ -925,6 +926,14 @@ campus and pronouns, with a required `auditNote`; join date, officer history, id
 membership consent are read-only, and UW and CS emails must be on their domains. Each external write records
 its intent, then success or an unconfirmed outcome. A failed answer can mean D1 committed: sync before
 retrying. Writes and sync share one lock (409 on overlap).
+
+#### Discord accounts
+
+`discord` in `GET /api/people/:id` has the accounts that the membership site's bot linked to a member (table
+`Member_discord`), with the `id` as text: `[]` for a member who isn't linked, null for a removed member or an attendee.
+`q` in `GET /api/members` also looks in the usernames. The list, `GET /api/members/:id` and the audit log don't have them.
+The sync copies the whole table. When it is missing or can't be read to the end, the last copy stays and the members are
+copied all the same. Rows of unknown members are skipped.
 
 #### Several majors
 

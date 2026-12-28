@@ -27,8 +27,10 @@ type MergeBack struct {
 	Merged, Kept, Extra cloudflare.Person
 	// Submissions are all of both, each with its owner.
 	Submissions []cloudflare.Submission
-	By          *string // who asked for it, for the log; nil when nobody did just now
-	Now         int64
+	// Discord are the accounts that came with the extra record.
+	Discord []cloudflare.DiscordAccount
+	By      *string // who asked for it, for the log; nil when nobody did just now
+	Now     int64
 	// Made: D1 has the undo already, so an address of a third member's record is whose D1 says.
 	Made bool
 	// Moved is what MoveMerged returned.
@@ -80,6 +82,11 @@ func (q *Queries) MoveBack(ctx context.Context, m MergeBack) ([]MergeStay, error
 	}
 	if err := q.saveRecords(ctx, both, m.Submissions, m.Kept, m.Extra); err != nil {
 		return nil, err
+	}
+	for _, a := range m.Discord {
+		if err := q.Exec(ctx, `UPDATE member_discord SET person_id=? WHERE discord_id=? AND person_id=?`, m.Extra.ID, a.ID, m.Kept.ID); err != nil {
+			return nil, err
+		}
 	}
 	for _, step := range []func(context.Context) error{b.rows, b.visits, b.answers, q.settleOfficerLinks} {
 		if err := step(ctx); err != nil {

@@ -533,7 +533,8 @@ invitation.
   `CLOUDFLARE_ZONE_ID`; the other widgets cover the account. Limit the token to that account, zone and database.
   It stays on the server.
 - `D1_DATABASE_ID`, with the same token and account, adds the member database. Members are copied into SQLite for
-  reading; edits go to D1.
+  reading; edits go to D1. The members' Discord accounts are copied along, if the database has the table
+  `Member_discord` ([Members](members.md#the-discord-account)).
 - Both are read at startup and daily. A failed run is tried again after 5 minutes, 15 minutes, an hour, then every 6
   hours, and one widget's failure doesn't stop the others.
 - Traffic & security needs **Zone → Analytics → Read**. Security events appear only on plans with
