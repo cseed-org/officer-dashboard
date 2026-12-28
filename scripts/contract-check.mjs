@@ -1284,7 +1284,7 @@ must(lpRoles.json.roles.some(r => r.kind === 'builder') && lpRoles.json.roles.so
  const bots = async () => Object.fromEntries((await call('settingsBots', {who: directorA})).json.bots.map(b => [b.bot, b]));
  must((await bots()).public.state === 'never', 'a bot that never called');
  const said = (await call('botStatus', {who: rolesWho, body: {...status, newer: 'x', checks: status.checks.map(c => ({...c, newer: 1}))}})).json;
- must(JSON.stringify(said.features) === '["launchpad-roles","dobby","settings"]' && said.key.expiresAt === rolesToken.json.token.expiresAt, 'what the dashboard tells a bot', said);
+ must(JSON.stringify(said.features) === '["launchpad-roles","dobby","settings","officers-check","meeting-guests","meeting-notes"]' && said.key.expiresAt === rolesToken.json.token.expiresAt, 'what the dashboard tells a bot', said);
  const now = await bots();
  must(now.public.state === 'degraded' && now.public.keyId === rolesToken.json.token.id && now.public.keys.find(k => k.id === now.public.keyId).lastUsedAt, 'the bot is in Settings, with its key in use', now.public);
  await call('botStatus', {who: rolesWho, body: {...status, version: 'v'.repeat(51)}, expect: 400});

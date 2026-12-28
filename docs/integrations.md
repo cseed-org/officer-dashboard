@@ -263,13 +263,16 @@ Any of its scopes will do. A token with other scopes is a 403.
 - 10 calls a minute for each token, then 429 with `Retry-After`. The body may have 16 KiB. https only.
 
 ```json
-{"apiVersion": 1, "features": ["launchpad-roles", "dobby", "settings"], "clubTimezone": "America/Los_Angeles",
+{"apiVersion": 1, "features": ["launchpad-roles", "dobby", "settings", "officers-check", "meeting-guests", "meeting-notes"],
+ "clubTimezone": "America/Los_Angeles",
  "now": "2026-12-27T18:01:00.000Z", "key": {"expiresAt": null}}
 ```
 
 - `features` has a word for each thing this dashboard has for bots: `launchpad-roles` is `GET /api/bot/launchpad-roles`,
-  `dobby` the routes of [Dobby](#dobby), and `settings` [`GET /api/bot/settings`](#discord-bot-settings). A bot uses something only when its word is there. `key.expiresAt` is the end of the
-  token it called with, `null` for never.
+  `dobby` covers [Dobby's basic routes](#dobby), and `settings` is [`GET /api/bot/settings`](#discord-bot-settings).
+  Dobby checks for `officers-check` before checking officer addresses, `meeting-guests` before adding or removing
+  meeting guests, and `meeting-notes` before using the [meeting notes routes](#meeting-notes).
+- `key.expiresAt` is the end of the token it called with, `null` for never.
 - **A 404 means that the dashboard is older than this route.** The bot goes on without it.
 
 **Bot routes only grow.** This holds for `/api/bot/*` and `/api/agent/dobby/*`:

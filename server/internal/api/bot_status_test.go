@@ -87,7 +87,7 @@ func TestBotStatusAnswerAndPanel(t *testing.T) {
 	_, public := e.token("Discord bot", "bot:launchpad-roles")
 
 	got := strings.TrimSpace(string(e.mustOK(e.post(botStatusPath, alive, dobby)).Raw))
-	want := `{"apiVersion":1,"clubTimezone":"America/Los_Angeles","features":["launchpad-roles","dobby","settings"],"key":{"expiresAt":null},"now":"2026-10-31T18:00:00.000Z"}`
+	want := `{"apiVersion":1,"clubTimezone":"America/Los_Angeles","features":["launchpad-roles","dobby","settings","officers-check","meeting-guests","meeting-notes"],"key":{"expiresAt":null},"now":"2026-10-31T18:00:00.000Z"}`
 	if got != want {
 		t.Errorf("answer\n got %s\nwant %s", got, want)
 	}
