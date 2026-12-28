@@ -79,6 +79,33 @@ func TestFormerMeetingAccess(t *testing.T) {
 	}
 }
 
+func TestFormerMeetingDeleteRechecksAtCommit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, change string
+		status       int
+	}{
+		{"demoted owner", "UPDATE users SET is_owner=0 WHERE id='user-leadership'", 403},
+		{"inactive owner", "UPDATE users SET active=0, is_owner=0 WHERE id='user-leadership'", 403},
+		{"returning writer", "UPDATE users SET active=1 WHERE id='user-priya'", 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			owner, id := e.owner(), e.draft()
+			e.mustOK(e.post("/api/admin/owners/user-ava", nil, owner))
+			e.exec("UPDATE users SET active=0 WHERE id='user-priya'")
+			r := changedAtCommit(t, e, tc.change, func() reply {
+				return e.do("DELETE", formerPath+"/"+id, nil, owner)
+			})
+			checkFormerReply(t, tc.name, r, tc.status)
+			if e.scalar("SELECT count(*) FROM meeting_notes WHERE id=?", id) != int64(1) ||
+				e.scalar("SELECT count(*) FROM audit_log WHERE entity_id=?", id) != int64(0) {
+				t.Fatal("refused delete changed the draft or its audit trail")
+			}
+		})
+	}
+}
+
 func TestFormerMeetingReturnsAndConcurrentDelete(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
