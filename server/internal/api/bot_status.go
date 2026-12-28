@@ -84,9 +84,10 @@ func botScopes() (out []string) {
 
 // botWatch holds the last call of each bot since this process started.
 type botWatch struct {
-	limit *rateLimiter // keyed by token ID
-	mu    sync.Mutex
-	calls map[string]botCall
+	limit  *rateLimiter // keyed by token ID
+	mu     sync.Mutex
+	calls  map[string]botCall
+	future map[string]int64 // stored timestamps observed ahead of the clock
 }
 
 type botCall struct {
@@ -96,7 +97,18 @@ type botCall struct {
 }
 
 func newBotWatch(now func() time.Time) *botWatch {
-	return &botWatch{limit: newRateLimiter(botCallsPerMinute, now), calls: map[string]botCall{}}
+	return &botWatch{limit: newRateLimiter(botCallsPerMinute, now), calls: map[string]botCall{}, future: map[string]int64{}}
+}
+
+// Crossing an old timestamp must not make a silent bot look active again.
+func (w *botWatch) fromFuture(b store.BotStatus, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if b.LastSeenAt > now.UnixMilli() {
+		w.future[b.Bot] = b.LastSeenAt
+	}
+	stamp, ok := w.future[b.Bot]
+	return ok && stamp == b.LastSeenAt
 }
 
 func (w *botWatch) last(bot string) (botCall, bool) {
@@ -187,7 +199,8 @@ func readBotStatus(r *validate.Reader, b *store.BotStatus) {
 // botNow is a bot as it is now: what is stored, with what this process heard since.
 type botNow struct {
 	store.BotStatus
-	silent time.Duration
+	silent    time.Duration
+	heardHere bool
 	// waiting: this process started so recently that the silence may be its own.
 	waiting bool
 }
@@ -205,11 +218,11 @@ func (s *Server) botsNow(ctx context.Context, q *store.Queries) ([]botNow, error
 			alerted := b.AlertedAt
 			b = call.status
 			b.LastSeenAt, b.AlertedAt = call.at.UnixMilli(), alerted
-			out[i] = botNow{BotStatus: b, silent: now.Sub(call.at)}
+			out[i] = botNow{BotStatus: b, silent: now.Sub(call.at), heardHere: true}
 			continue
 		}
 		silent := now.Sub(time.UnixMilli(b.LastSeenAt))
-		if silent < 0 {
+		if s.bots.fromFuture(b, now) {
 			// The clock moved back. Only this process's uptime is reliable.
 			silent = up
 		}
@@ -400,7 +413,7 @@ func (s *Server) CheckBots(ctx context.Context) {
 			now := s.nowMs()
 			key, alerted = "bot-offline-"+b.Bot, &now
 			message = fmt.Sprintf("%s hasn't reported to the dashboard since <t:%d:f>. It may be off, have no connection, or its key may no longer work. Settings > Bots shows more to people with Audit log and tokens.", botAlertNames[b.Bot], b.LastSeenAt/1000)
-		case b.AlertedAt != nil && b.silent < botOfflineAfter:
+		case b.AlertedAt != nil && b.heardHere && b.silent < botOfflineAfter:
 			// A key of its own for each return, so the hourly limit can't hold it back.
 			key = fmt.Sprintf("bot-back-%s-%d", b.Bot, *b.AlertedAt)
 			message = botAlertNames[b.Bot] + " is reporting to the dashboard again."

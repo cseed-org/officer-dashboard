@@ -21,7 +21,7 @@ type BotStatus struct {
 	PracticeMode *bool
 	Checks       []BotCheck
 	LastSeenAt   int64
-	// AlertedAt is when Discord was told that the bot is silent; nil once it was told of its return.
+	// AlertedAt is when Discord was told the bot was silent, zero if muted, or nil after recovery.
 	AlertedAt *int64
 }
 

@@ -541,6 +541,45 @@ func TestBotAfterRestore(t *testing.T) {
 	}
 }
 
+func TestBotRecoveryRequiresLocalReport(t *testing.T) {
+	t.Parallel()
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
+			e, sent := botAlertEnv(t)
+			_, bot := e.token("Dobby", "dobby:read")
+			e.mustOK(e.post(botStatusPath, alive, bot))
+			start := e.clock
+			e.exec(`UPDATE bot_status SET last_seen_at=?`, start.Add(time.Hour).UnixMilli())
+			e.restart()
+			for _, minute := range []int{15, 59, 60, 61, 75, 76} {
+				e.clock = start.Add(time.Duration(minute) * time.Minute)
+				e.srv.CheckBots(t.Context())
+				e.wantState(fmt.Sprintf("minute %d", minute), "dobby", "offline")
+				if got := sent(); len(got) != 1 || !strings.HasPrefix(got[0], "Dobby hasn't reported") {
+					t.Errorf("minute %d: want just the offline message, got %q", minute, got)
+				}
+			}
+			if restart {
+				e.restart()
+				e.clock = e.clock.Add(botGrace)
+			}
+			// A fresh row written elsewhere is still not a report to this process.
+			e.exec(`UPDATE bot_status SET last_seen_at=?`, e.clock.UnixMilli())
+			e.srv.CheckBots(t.Context())
+			if len(sent()) != 1 {
+				t.Errorf("recovery without a local report: %q", sent())
+			}
+			e.mustOK(e.post(botStatusPath, alive, bot))
+			e.srv.CheckBots(t.Context())
+			e.srv.CheckBots(t.Context())
+			e.wantState("reported here", "dobby", "ok")
+			if got := sent(); len(got) != 2 || got[1] != "Dobby is reporting to the dashboard again." {
+				t.Errorf("want one recovery after the offline message, got %q", got)
+			}
+		})
+	}
+}
+
 func TestBotAlertTurnedOff(t *testing.T) {
 	t.Parallel()
 	e, sent := botAlertEnv(t)
