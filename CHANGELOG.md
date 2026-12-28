@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.5.0](https://github.com/cseed-org/officer-dashboard/compare/v1.4.2...v1.5.0) (2026-12-28)
+
+
+### Features
+
+* add meeting notes with drafts, sharing and private notes ([#515](https://github.com/cseed-org/officer-dashboard/issues/515)) ([bb42df0](https://github.com/cseed-org/officer-dashboard/commit/bb42df0a5485cad1de491469a5ddbc8a829a23a7))
+* **api:** add service token scopes and routes for Dobby ([#508](https://github.com/cseed-org/officer-dashboard/issues/508)) ([f277fbb](https://github.com/cseed-org/officer-dashboard/commit/f277fbb23ae538cce250fe2b04600f9fdae67e02))
+* **api:** let Dobby check an address, set a calendar email and change meeting guests ([#518](https://github.com/cseed-org/officer-dashboard/issues/518)) ([8ca0ebb](https://github.com/cseed-org/officer-dashboard/commit/8ca0ebb55207c7a799972f04d8af37d96cd5898f))
+* **events:** internal notes and a separate Luma description ([#516](https://github.com/cseed-org/officer-dashboard/issues/516)) ([684d67f](https://github.com/cseed-org/officer-dashboard/commit/684d67f6fa83ce077e362f6a2bd6bd29b4e20535))
+* **launchpad:** let the Discord bot read who is a builder or mentor ([#507](https://github.com/cseed-org/officer-dashboard/issues/507)) ([089cbed](https://github.com/cseed-org/officer-dashboard/commit/089cbedee879bb2d1f0f5623934bba5777dd9290))
+* **members:** show and save several majors for a member ([#502](https://github.com/cseed-org/officer-dashboard/issues/502)) ([a358459](https://github.com/cseed-org/officer-dashboard/commit/a3584592500f87238e32fafe610528b01b6848b7))
+* **officers:** invite a group with one link ([#510](https://github.com/cseed-org/officer-dashboard/issues/510)) ([99ef518](https://github.com/cseed-org/officer-dashboard/commit/99ef518b177737f95b13d2ac10d9e188092c8a84))
+* **settings:** let owners change the Discord bot's settings ([#513](https://github.com/cseed-org/officer-dashboard/issues/513)) ([7322f2d](https://github.com/cseed-org/officer-dashboard/commit/7322f2ddb0c3a4251931d92583ef859f59827829))
+* **settings:** show whether the Discord bots are running ([#514](https://github.com/cseed-org/officer-dashboard/issues/514)) ([0d21c70](https://github.com/cseed-org/officer-dashboard/commit/0d21c703c70007b7bb59ab1f01a904dc91e5f68e))
+* **settings:** show which settings the Discord bot really uses ([#519](https://github.com/cseed-org/officer-dashboard/issues/519)) ([f56bc88](https://github.com/cseed-org/officer-dashboard/commit/f56bc88797ae7c0a7f28c4033efc2835976e4201))
+
+
+### Bug Fixes
+
+* **backups:** keep older snapshots when the upload credentials are misused ([#506](https://github.com/cseed-org/officer-dashboard/issues/506)) ([c6c2916](https://github.com/cseed-org/officer-dashboard/commit/c6c29163266bd2436ff1029475dc18db77c1e4af))
+* **mcp:** refuse agent requests over plain http and mark tools that email people ([#511](https://github.com/cseed-org/officer-dashboard/issues/511)) ([1855952](https://github.com/cseed-org/officer-dashboard/commit/18559526fef1823c9d171d6bf5eeafa6d453305c))
+* **web:** keep a panel's unsaved and saving guards per form ([#517](https://github.com/cseed-org/officer-dashboard/issues/517)) ([e363349](https://github.com/cseed-org/officer-dashboard/commit/e36334966bab4c078c3568cc70cfef39626bd95f))
+
 ## [1.4.2](https://github.com/cseed-org/officer-dashboard/compare/v1.4.1...v1.4.2) (2026-12-26)
 
 
