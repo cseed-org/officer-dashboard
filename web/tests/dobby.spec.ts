@@ -27,6 +27,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(() => dobby?.close());
 test.beforeEach(() => {
   dobby.state.silent = false;
+  dobby.state.zone = 'UTC';
   dobby.forget();
 });
 
@@ -164,6 +165,7 @@ test("an admin finds Dobby's own settings in Settings, opened over any page", as
   await inside(page).locator('#end').scrollIntoViewIfNeeded();
   await expect(inside(page).locator('#end')).toBeInViewport();
   await expect(page.locator('.dobby-help')).toBeInViewport();
+  await expect(page.getByText('Save in Dobby before you leave this page.')).toBeVisible();
   expect(await overflow(page)).toEqual([]);
 
   // Over another page Settings doesn't open at it again by itself.
@@ -173,6 +175,39 @@ test("an admin finds Dobby's own settings in Settings, opened over any page", as
   await expect(page.locator('dialog.st')).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page).toHaveURL(/\/events$/);
+});
+
+/** Saves a setting on Dobby's page in the frame, and waits for the page that says so. */
+async function saveZone(page: Page, zone: string) {
+  await inside(page).getByLabel('Time zone').fill(zone);
+  await inside(page).getByRole('button', { name: 'Save' }).click();
+  await expect(inside(page).getByText(`Saved ${zone}`)).toBeVisible();
+  expect(dobby.state.zone).toBe(zone);
+}
+
+test('in the frame an admin saves a setting, also after Dobby has to ask the dashboard again', async ({ page }) => {
+  await devSignIn(page, { as: 'owner' }, '/settings#dobby');
+  await saveZone(page, 'Asia/Tokyo');
+  // More than 10 minutes later: the page that keeps the form goes on by its Refresh header.
+  const before = dobby.state.signIns;
+  dobby.lapse();
+  await saveZone(page, 'Europe/Paris');
+  expect(dobby.state.signIns).toBe(before + 1);
+  await expect(page).toHaveURL(/\/settings#dobby$/);
+});
+
+test('the frame opens the recorder in a tab, and cannot move the whole window', async ({ page, context }) => {
+  await devSignIn(page, { as: 'owner' }, '/settings#dobby');
+  const [recorder] = await Promise.all([context.waitForEvent('page'), inside(page).getByRole('link', { name: 'Recorder' }).click()]);
+  await expect(recorder.getByRole('heading', { name: 'Recorder' })).toBeVisible();
+  // The sandbox stays behind: the recorder's own scripts and downloads have all that a tab has.
+  expect(await recorder.evaluate(() => window.origin)).toBe(dobby.origin);
+  await recorder.close();
+
+  // Had it moved the window, there would be no frame left to save in.
+  await inside(page).getByRole('link', { name: 'Take the window' }).click();
+  await saveZone(page, 'Asia/Tokyo');
+  await expect(page).toHaveURL(/\/settings#dobby$/);
 });
 
 test("an officer without Admin has no tab for Dobby's settings", async ({ page }) => {

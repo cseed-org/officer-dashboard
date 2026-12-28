@@ -322,11 +322,13 @@ address in [`dashboard.env`](configuration.md#optional-features) and restart the
 the menu of every officer and shows that page in a frame. Without `DOBBY_URL` there is no link, page or route.
 
 Officers with **Admin** also find Dobby's settings in the dashboard, under **Settings** → **Dobby**. It is the same
-page of Dobby's in a frame: what they save there is saved in Dobby, and the dashboard keeps no copy.
+page of Dobby's in a frame: what they save there is saved in Dobby, and the dashboard keeps no copy. It can't see
+into the frame either, so it doesn't ask about unsaved text there: save before you leave the tab.
 
 1. Give Dobby an address on the **same domain** as the dashboard, such as `dobby.example.org` beside
    `dashboard.example.org`. On another domain the browser doesn't send the dashboard's cookie from the frame, and
-   people look signed out after 10 minutes. [Cloudflare](deploy/cloudflare.md#dobbys-page) has what to do about Access.
+   people look signed out after 10 minutes. The dashboard warns about that in its log when it starts.
+   [Cloudflare](deploy/cloudflare.md#dobbys-page) has what to do about Access.
 2. Set `DOBBY_URL=https://dobby.example.org` and recreate the dashboard container. It needs the [token sealing
    key](configuration.md#token-sealing-key), which `scripts/setup` has made already.
 3. On Dobby's server, run `dobby setup dashboard`. It fetches the key that checks sign-ins.

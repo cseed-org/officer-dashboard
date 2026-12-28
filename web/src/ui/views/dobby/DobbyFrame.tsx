@@ -8,8 +8,12 @@ const PATIENCE_MS = 10_000;
  * One page of Dobby's own site in a frame. Dobby signs people in through GET /api/dobby/sign-in, without a click.
  * The browser doesn't tell this page whether a site of another origin loaded or failed: a refused
  * connection fires `load` too. So a line under the frame always says what to do when it stays empty.
- * No `sandbox`: Dobby's forms and its recorder, which opens in a tab, need all that it would take away.
+ * The sandbox keeps the frame from moving the whole window. What it allows, Dobby needs: its cookie
+ * (same-origin), its forms, the recorder in a tab without a sandbox, and scripts, without which the browser
+ * ignores the Refresh header that brings an admin back after Dobby has confirmed them again.
  */
+const SANDBOX = 'allow-forms allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox';
+
 export function DobbyFrame({ src }: { src: string }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<'loading' | 'loaded' | 'late'>('loading');
@@ -33,7 +37,7 @@ export function DobbyFrame({ src }: { src: string }) {
       )}
       <div class="dobby-frame">
         {state === 'loading' && <p class="dobby-wait" role="status">Opening Dobby…</p>}
-        <iframe key={attempt} src={src} title="Dobby" onLoad={() => setState('loaded')} />
+        <iframe key={attempt} src={src} title="Dobby" sandbox={SANDBOX} onLoad={() => setState('loaded')} />
       </div>
       {state === 'loaded' && (
         <p class="dobby-help">

@@ -72,7 +72,7 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'bot-settings', group: 'org', name: 'Discord bot', icon: 'message', about: 'Roles, channels and practice mode of the bot in the club’s Discord server.', needs: ['owner'],
     words: ['Member role', 'Builder role', 'Mentor role', 'Officer role', ['Officer channel', 'Officer channel ID'], '@mention channels', 'Practice mode'] },
   // Dobby's own page in a frame: the settings are Dobby's, and only their names are here.
-  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Changes apply at once in Dobby; keys and addresses are set on Dobby’s machine.', needs: ['admin'],
+  { id: 'dobby', group: 'org', name: 'Dobby', icon: 'message', about: 'Changes apply at once in Dobby; keys and addresses are set on Dobby’s machine. Save in Dobby before you leave this page.', needs: ['admin'],
     words: [['Who may use Dobby', null], ['Approvals', null], ['Channels Dobby remembers', null], ['Weekly digest', null], ['Late events', null],
       ['Instagram messages', null], ['Welcome for new officers', null], ['Notes in Notion', null], ['Time zone', null]] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
