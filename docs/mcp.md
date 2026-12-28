@@ -59,6 +59,8 @@ An agent sees the contact data its officer sees:
 
 ### Not exposed
 
+- [meeting notes](meeting-notes.md): no tool reads them, and an agent's search leaves them out. What shared notes added to an
+  event's own notes is part of the event;
 - sign-in, onboarding, and connecting Google;
 - `/api/admin/*`: owners, accounts, service tokens and the Access sync, so an agent never manages credentials;
 - team changes, because teams grant permissions: `update_officer` and `update_my_profile` refuse a different team list;

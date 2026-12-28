@@ -26,7 +26,7 @@ const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'calendar:read': 'read the organization calendar (agents)',
   'calendar:write': 'create, edit and delete Internal/External meetings (agents)',
   'dobby:read': 'read events and what they still need, programs, projects, the club calendar, and officers’ names, teams and Discord IDs; check whether an address is an officer’s (Dobby)',
-  'dobby:write': 'change events, projects and single meetings, and read and change the officer’s own calendar email, for the officer who asks Dobby and within what they may do',
+  'dobby:write': 'change events, projects and single meetings, and read and change the officer’s own calendar email, and put meeting notes in the officer’s drafts, for the officer who asks Dobby and within what they may do',
   'dobby:requests': 'create, submit and follow the asking officer’s own purchase and design requests; never approve or pay (Dobby)',
 };
 
@@ -185,7 +185,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
           const fe = flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>;
           setErrors({
             ...(fe.name ? { name: 'Name it after what will use it.' } : {}),
-            ...(fe.scopes ? { scopes: 'Pick at least one permission.' } : {}),
+            ...(fe.scopes ? { scopes: scopes.length ? fe.scopes[0]! : 'Pick at least one permission.' } : {}),
           });
           document.querySelector<HTMLElement>(fe.name ? '#tk-name' : '#tk-scopes input:not(:disabled)')?.focus();
           return;

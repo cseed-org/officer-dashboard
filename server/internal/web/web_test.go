@@ -243,7 +243,7 @@ func TestBuildspaceLegacyRedirect(t *testing.T) {
 // list page that renders the record; the page reads the id from the path.
 func TestRecordPages(t *testing.T) {
 	root := site()
-	for _, name := range []string{"finance", "design", "members", "officers", "contacts", "buildspace-launchpad"} {
+	for _, name := range []string{"finance", "design", "meeting-notes", "members", "officers", "contacts", "buildspace-launchpad"} {
 		root[name+"/index.html"] = &fstest.MapFile{Data: []byte("<h1>" + name + "</h1>")}
 	}
 	h := Handler(root, Options{})
@@ -254,6 +254,7 @@ func TestRecordPages(t *testing.T) {
 		"/requests/2027-0007":             "finance",
 		"/requests/a%20b":                 "finance",
 		"/design/d1":                      "design",
+		"/meeting-notes/n1":               "meeting-notes",
 		"/members/m1":                     "members",
 		"/officers/u1":                    "officers",
 		"/contacts/c1":                    "contacts",

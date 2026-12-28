@@ -23,6 +23,7 @@ const PAGES = [
   { path: '/members', title: 'Members' },
   { path: '/officers', title: 'Officers' },
   { path: '/contacts', title: 'External Contacts' },
+  { path: '/meeting-notes', title: 'Meeting Notes' },
   { path: '/buildspace-launchpad', title: 'Buildspace + Launchpad' },
 ];
 

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { api } from '../../../lib/api/client';
+import { stopsBotsText } from '../../../lib/bots';
 import type { Officer, Team } from '../../../lib/contracts';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_LABEL, USE_PERSONAL_HELP, USE_PERSONAL_LABEL, accessEmailHint, signInUsesText } from '../../../lib/accessEmail';
 import { AccessChip } from '../../settings/panels/AccessSyncPanel';
@@ -187,12 +188,16 @@ function AccessSection({ officer: o, edit, activity, ask, onChanged, canMakeForm
       <div class="action-row">
         <button
           class={`btn${o.active ? ' btn--danger' : ''}`}
+          disabled={o.active && canMakeFormer && activity.status === 'loading'}
           onClick={() =>
             void ask({
               audited: true,
               title: o.active ? 'Deactivate officer' : 'Reactivate officer',
               body: o.active
-                ? `${o.name} is signed out and can't sign in until reactivated. Their profile and history stay.`
+                ? [
+                    `${o.name} is signed out and can't sign in until reactivated. Their profile and history stay. Their service tokens stop working.`,
+                    stopsBotsText(activity.data?.stopsBots, o.name, canMakeFormer),
+                  ].filter(Boolean).join('\n\n')
                 : `${o.name} can sign in again with their Discord account.`,
               confirm: o.active ? 'Deactivate' : 'Reactivate',
               danger: o.active,

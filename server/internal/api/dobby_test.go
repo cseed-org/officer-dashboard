@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -79,8 +80,8 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 	t.Parallel()
 	e := newDobbyEnv(t)
 	routes := dobbyRoutes(e)
-	if len(routes) != 24 {
-		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 24", len(routes))
+	if len(routes) != 28 {
+		t.Errorf("%d Dobby routes; docs/integrations.md#dobby lists 28", len(routes))
 	}
 	issue := func(scopes ...string) string { _, secret := e.dobbyToken(scopes...); return secret }
 	all := issue(dobbyScopes...)
@@ -98,6 +99,14 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-ava', 'tokens-only')`)
 	e.exec(`UPDATE service_tokens SET created_by = 'user-ava' WHERE id = ?`, limitedID)
 
+	// Scopes nobody can put together any more, on a token from before that rule.
+	mixed := func(scopes []string) string {
+		id, secret := e.dobbyToken("dobby:read")
+		list, _ := json.Marshal(scopes)
+		e.exec(`UPDATE service_tokens SET scopes = ? WHERE id = ?`, string(list), id)
+		return secret
+	}
+
 	for _, pattern := range slices.Sorted(maps.Keys(routes)) {
 		scope := routes[pattern]
 		var others []string
@@ -111,7 +120,7 @@ func TestDobbyRoutesNeedTheirToken(t *testing.T) {
 			want  int
 		}{
 			"missing": {"", 401}, "unknown": {"nonsense", 401}, "expired": {expired, 401}, "revoked": {revoked, 401},
-			"inactive creator": {gone, 401}, "every other scope": {issue(others...), 403},
+			"inactive creator": {gone, 401}, "every other scope": {mixed(others), 403},
 		} {
 			expectStatus(t, pattern+" with token: "+name, e.dobbyCall(pattern, dobby(c.token, discordPriya, "key-refused")), c.want)
 		}
@@ -774,7 +783,7 @@ func TestDobbyReadsShowTheTokenIsUsed(t *testing.T) {
 	for _, step := range []struct {
 		wait time.Duration
 		want int64
-	}{{dobbyUsedEvery - time.Second, first}, {time.Second, first + dobbyUsedEvery.Milliseconds()}} {
+	}{{tokenUsedEvery - time.Second, first}, {time.Second, first + tokenUsedEvery.Milliseconds()}} {
 		e.clock = e.clock.Add(step.wait)
 		read()
 		e.srv.WaitBackground()

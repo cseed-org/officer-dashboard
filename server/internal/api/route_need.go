@@ -7,7 +7,7 @@ import "officerdashboard/internal/auth"
 // and with real answers.
 type need struct {
 	// auth is who may call, in the words of ENDPOINTS: "officer", "owner", a permission, "portal",
-	// "portal:<kind>", "token:<scope>" or "public".
+	// "portal:<kind>", "token:<scope>", "token:bot" or "public".
 	auth string
 	by   credential
 	// scopes are the service token scopes that work, one of them being enough.
@@ -51,6 +51,9 @@ func holds(p auth.Permission) need { return need{auth: string(p), by: bySession}
 func serviceToken(scope string) need {
 	return need{auth: "token:" + scope, by: byToken, scopes: []string{scope}}
 }
+
+// anyBotToken is a service token with only one bot's scopes, whichever they are (botOf).
+func anyBotToken() need { return need{auth: "token:bot", by: byToken, scopes: botScopes()} }
 
 // portalUser is a Launchpad account of one kind, "builder" or "mentor", or of either with "".
 func portalUser(kind string) need {

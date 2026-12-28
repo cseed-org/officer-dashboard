@@ -550,6 +550,24 @@ await call('agentJobs', { who: officer, expect: 401 });
   await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer(''), body: { calendarEmail: null }, expect: 400 }); // no Idempotency-Key
   await call('dobbyCalendarEmailPut', { who: dobby, headers: forOfficer('calendar-2', another), body: { calendarEmail: null } });
   must((await call('dobbyCalendarEmailGet', { who: dobby, headers: forOfficer('', another) })).json.calendarEmail === null, 'the account email is used again');
+  // Meeting notes: a draft for the officer, filled by Dobby, until they edit it. Another officer and token than above: they may make 10 and 20 changes a minute.
+  const notesBot = await secret('dobby:write');
+  const notes = { title: 'Contract check notes', startsAt: '2026-11-20T18:00:00-08:00', recording: 'processing', restricted: false };
+  const begun = (await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes', '100000000000000001'), body: notes })).json.meeting;
+  const noteParams = { id: begun.id };
+  await call('dobbyMeetingNoteCreate', { who: notesBot, headers: forOfficer('notes-2', '100000000000000001'), body: { ...notes, restricted: undefined }, expect: 400 });
+  await call('dobbyMeetingNoteCreate', { who: reader, headers: forOfficer('notes-3', '100000000000000001'), body: notes, expect: 403 });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000001') });
+  await call('dobbyMeetingNote', { who: notesBot, params: noteParams, headers: forOfficer('', '100000000000000005'), expect: 404 }); // an owner, and still not theirs
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-4', '100000000000000001'), body: { recording: 'failed', reason: 'No sound' } });
+  await call('dobbyMeetingNoteState', { who: notesBot, params: noteParams, headers: forOfficer('notes-5', '100000000000000001'), body: { recording: 'failed' }, expect: 400 });
+  const result = { summary: 'Short', gaps: ['Paused'], items: [{ kind: 'decision', certainty: 'decided', text: 'It moves to Friday', eventIds: [eventId] }] };
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-6', '100000000000000001'), body: result });
+  const filled = (await call('meetingNote', { who: directorA, params: noteParams })).json.meeting;
+  must(filled.items.length === 1 && filled.recording === 'done', 'the officer has what Dobby wrote', filled);
+  const { title, startsAt, kind, version } = filled;
+  await call('meetingNoteSave', { who: directorA, params: noteParams, body: { title, startsAt, kind, version, attendeeIds: [], summary: 'Edited', items: [] } });
+  await call('dobbyMeetingNoteResult', { who: notesBot, params: noteParams, headers: forOfficer('notes-7', '100000000000000001'), body: result, expect: 409 });
 
   const options = (await call('dobbyRequestOptions', { who: dobby, headers: forOfficer('') })).json;
   const { functionalClass: _, ...bought } = fields;
@@ -769,6 +787,14 @@ await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 0, setti
 await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: { memberRoleId: botRole, officerRoleId: botRole } }, expect: 400 });
 must(JSON.stringify((await call('botSettings', { who: botWho })).json) === JSON.stringify({ revision: 1, settings: botSaved }), 'the bot reads what was saved');
 must(JSON.stringify((await call('discordBotSettingsPut', { who: syncOwner, body: { revision: 1, settings: {} } })).json.settings) === '{}', 'back to the bot setup');
+const botHas = { memberRoleId: botRole, builderRoleId: null, mentorRoleId: null, officerRoleId: null, officerChannelId: null, officerChannelViewerIds: [], mentionChannelIds: [], practiceMode: true };
+const botReport = { appliedRevision: 1, refused: { revision: 2, setting: 'practiceMode' }, settings: { ...botHas, practiceMode: false }, setupSettings: botHas };
+await call('botSettingsCurrent', { who: botWho, body: botReport });
+const botNow = (await call('discordBotSettingsGet', { who: syncOwner })).json.current;
+must(botNow.appliedRevision === 1 && botNow.refused.setting === 'practiceMode' && botNow.settings.practiceMode === false && botNow.setupSettings.practiceMode === true, 'an owner sees what the bot uses', botNow);
+await call('botSettingsCurrent', { who: botWho, body: { ...botReport, settings: {} }, expect: 400 });
+await call('botSettingsCurrent', { body: botReport, expect: 401 });
+await call('botSettingsCurrent', { who: syncOwner, body: botReport, expect: 401 });
 await call('botSettings', { expect: 401 });
 await call('botSettings', { who: syncOwner, expect: 401 });
 await call('adminTokenRevoke', { who: syncOwner, params: { id: botToken.json.token.id } });
@@ -995,13 +1021,24 @@ must((await call('officersList', { who: directorA })).json.officers.some((o) => 
 await call('officerDetail', { who: officer, params: { id: 'user-ava' } });
 const activity = await call('officerActivity', { who: officer, params: { id: 'user-priya' } });
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
+must(activity.json.stopsBots === undefined && Array.isArray((await call('officerActivity', { who: directorA, params: { id: 'user-priya' } })).json.stopsBots), 'only people who can turn an account off see which bots stop with it');
 await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 // A former officer: off every team with the account off, until "Make officer again" gives them a team.
+const formerDraft = (await call('meetingNoteCreate', { who: sessionFor('user-marcus'), body: {
+  title: 'Unlisted draft', startsAt: new Date().toISOString(), kind: 'written', attendeeIds: [], items: [],
+} })).json.meeting;
+const formerParams = { id: formerDraft.id };
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams, expect: 404 });
 const seenTeams = { subteamIds: ['team-events', 'team-build'], active: true, isOwner: false };
 await call('officerMakeFormer', { who: officer, params: { id: 'user-marcus' }, body: seenTeams, expect: 403 });
 await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: { ...seenTeams, subteamIds: ['team-events'] }, expect: 409 });
 const madeFormer = (await call('officerMakeFormer', { who: directorA, params: { id: 'user-marcus' }, body: seenTeams })).json.officer;
+await call('formerMeetingNotes', { who: directorA, expect: 403 });
+await call('formerMeetingDelete', { who: directorA, params: formerParams, expect: 403 });
+const formerNotes = (await call('formerMeetingNotes', { who: syncOwner })).json.items;
+must(formerNotes.some((m) => m.id === formerDraft.id && m.status === 'draft'), 'owner can identify a former officer draft');
+await call('formerMeetingDelete', { who: syncOwner, params: formerParams });
 must(!madeFormer.active && madeFormer.subteams.length === 0 && madeFormer.former.subteams.length === 2, 'a former officer has no team and no account', madeFormer);
 must((await call('adminUsers', { who: directorA })).json.users.find((u) => u.id === 'user-marcus').former === true, 'Accounts says who is a former officer');
 const formerList = (await call('officersList', { who: directorA })).json.formerPeople;
@@ -1190,6 +1227,33 @@ await call('contactUpdate', { who: officer, params: contactParams, body: { event
 await call('contactDelete', { who: officer, params: contactParams });
 await call('contactDetail', { who: officer, params: contactParams, expect: 404 });
 
+// Meeting notes: a draft is its writer's alone, sharing adds each event's part, and only the writer can take it back.
+{
+  const body = { title: 'Contract check meeting notes', startsAt: '2026-11-21T18:00:00-08:00', kind: 'in_person', attendeeIds: ['user-priya'], items: [{ kind: 'decision', certainty: 'decided', text: 'Contract check decision', eventIds: [eventId] }] };
+  const made = (await call('meetingNoteCreate', { who: officer, body })).json.meeting;
+  const params = { id: made.id };
+  const step = async () => { const { version, preview } = (await call('meetingNoteParts', { who: officer, params })).json; return { version, preview }; };
+  await call('meetingNotes', { who: officer, query: { limit: '5' } });
+  await call('meetingNoteCreate', { who: officer, body: { ...body, title: '' }, expect: 400 });
+  await call('meetingNotes', { expect: 401 });
+  await call('meetingNotes', { who: agent, expect: 401 });
+  await call('meetingNote', { who: leadership, params, expect: 404 }); // an owner reads no one else's draft
+  await call('meetingNoteShare', { who: leadership, params, body: { version: 1, preview: '' }, expect: 404 });
+  const saved = (await call('meetingNoteSave', { who: officer, params, body: { ...body, summary: 'Saved', version: made.version } })).json.meeting;
+  await call('meetingNoteSave', { who: officer, params, body: { ...body, version: made.version }, expect: 409 });
+  await call('meetingNoteShare', { who: officer, params, body: { version: saved.version, preview: 'stale' }, expect: 409 });
+  await call('meetingNoteShare', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: leadership, params });
+  await call('search', { who: leadership, query: { q: 'Contract check meeting notes' } });
+  const listed = (await call('meetingNoteEvents', { who: leadership })).json.events.find((e) => e.event.id === eventId);
+  must(listed?.decision?.text === 'Contract check decision', 'the events list has the shared decision', listed);
+  await call('meetingNotePrivate', { who: leadership, params, body: { version: saved.version, preview: '' }, expect: 403 });
+  await call('meetingNotePrivate', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: leadership, params, expect: 404 });
+  await call('meetingNoteDelete', { who: officer, params, body: await step() });
+  await call('meetingNote', { who: officer, params, expect: 404 });
+}
+
 // Buildspace + Launchpad: project membership, manual history, scoped and replay-safe Discord ingestion.
 await call('buildspaceList', { who: officer });
 await call('buildspaceList', { expect: 401 });
@@ -1216,17 +1280,33 @@ must(bs.json.activity.filter(a => a.externalId === bsUpdate.externalId).length =
 await call('adminTokenRevoke', {who: directorA, params: {id: bsToken.json.token.id}});
 await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
-// The Discord bot's role list: only its own scope reads it, and a read leaves no trace on the token.
+// The Discord bot's role list requires its own scope. Reads update the token's last use at most every five minutes.
 const rolesToken = await call('adminTokenCreate', {who: directorA, body: {name: 'Discord roles', scopes: ['bot:launchpad-roles'], expiresInDays: 30}});
 const rolesWho = {bearer: rolesToken.json.plaintext};
+await call('adminTokenCreate', {who: directorA, body: {name: 'Mixed', scopes: ['bot:launchpad-roles', 'ingest:luma']}, expect: 400});
 const lpRoles = await call('launchpadRoles', {who: rolesWho});
 must(lpRoles.json.roles.some(r => r.kind === 'builder') && lpRoles.json.roles.some(r => r.kind === 'mentor'), 'The role list has the seeded builder and mentor');
-must((await call('adminTokens', {who: directorA})).json.tokens.find(t => t.id === rolesToken.json.token.id).lastUsedAt === null, 'Reading the role list does not stamp the token');
+// Both bots' sign of life, with what the dashboard doesn't know in it, and Settings > Bots.
+{
+ const status = {version: '1.0.0', startedAt: '2026-12-27T18:00:00Z', practiceMode: false, checks: [{name: 'discord', ok: true}, {name: 'model', ok: false}]};
+ const bots = async () => Object.fromEntries((await call('settingsBots', {who: directorA})).json.bots.map(b => [b.bot, b]));
+ must((await bots()).public.state === 'never', 'a bot that never called');
+ const said = (await call('botStatus', {who: rolesWho, body: {...status, newer: 'x', checks: status.checks.map(c => ({...c, newer: 1}))}})).json;
+ must(JSON.stringify(said.features) === '["launchpad-roles","dobby","settings","officers-check","meeting-guests","meeting-notes"]' && said.key.expiresAt === rolesToken.json.token.expiresAt, 'what the dashboard tells a bot', said);
+ const now = await bots();
+ must(now.public.state === 'degraded' && now.public.keyId === rolesToken.json.token.id && now.public.keys.find(k => k.id === now.public.keyId).lastUsedAt, 'the bot is in Settings, with its key in use', now.public);
+ await call('botStatus', {who: rolesWho, body: {...status, version: 'v'.repeat(51)}, expect: 400});
+ await call('botStatus', {body: status, expect: 401});
+ await call('botStatus', {who: officer, body: status, expect: 401});
+ await call('settingsBots', {who: officer, expect: 403});
+ await call('settingsBots', {expect: 401});
+}
 await call('launchpadRoles', {expect: 401});
 await call('launchpadRoles', {who: officer, expect: 401});
 await call('buildspaceIngest', {who: rolesWho, body: bsUpdate, expect: 403});
 const lumaOnly = await call('adminTokenCreate', {who: directorA, body: {name: 'Another scope', scopes: ['ingest:luma'], expiresInDays: 30}});
 await call('launchpadRoles', {who: {bearer: lumaOnly.json.plaintext}, expect: 403});
+await call('botStatus', {who: {bearer: lumaOnly.json.plaintext}, body: {version: '1', startedAt: '2026-12-27T18:00:00Z', checks: []}, expect: 403});
 await call('adminTokenRevoke', {who: directorA, params: {id: lumaOnly.json.token.id}});
 await call('adminTokenRevoke', {who: directorA, params: {id: rolesToken.json.token.id}});
 await call('launchpadRoles', {who: rolesWho, expect: 401});

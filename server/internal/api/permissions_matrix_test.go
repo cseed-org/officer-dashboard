@@ -15,6 +15,16 @@ func TestPermissionGatedRouteMatrix(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	owner, delegate, without := e.owner(), e.as("user-marcus"), e.officer()
+	// This route accepts only a bot's token, even for the owner.
+	t.Run("POST /api/bot/status", func(t *testing.T) {
+		_, other := e.token("Calendar", "calendar:read")
+		_, dobby := e.token("Dobby", "dobby:read")
+		_, discord := e.token("Discord", "bot:settings")
+		expectStatus(t, "owner session", e.post(botStatusPath, alive, owner), 401)
+		expectStatus(t, "unrelated scope", e.post(botStatusPath, alive, other), 403)
+		expectStatus(t, "Dobby", e.post(botStatusPath, alive, dobby), 200)
+		expectStatus(t, "Discord", e.post(botStatusPath, alive, discord), 200)
+	})
 	// Every row also proves that a historical leadership value grants no access.
 	// The delegate keeps the historical officer value throughout.
 	e.exec(`UPDATE users SET role='leadership' WHERE id='user-priya'`)
@@ -133,6 +143,7 @@ GET /api/admin/audit
 GET /api/admin/tokens
 POST /api/admin/tokens
 DELETE /api/admin/tokens/missing
+GET /api/settings/bots
 `},
 		{auth.ManageConnections, `
 GET /api/settings/org-google/status
@@ -181,6 +192,8 @@ DELETE /api/subteams/missing/permissions/admin
 `},
 		{"", `
 PUT /api/org-setup/sign-in-email
+GET /api/meeting-notes/former
+DELETE /api/meeting-notes/former/missing
 GET /api/settings/connections
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot

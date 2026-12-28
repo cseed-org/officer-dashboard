@@ -16,7 +16,7 @@ import TourHost from '../ui/tour/TourHost';
 import { helloMedia } from '../ui/onboarding/helloMedia';
 import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
 
-export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design';
+export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design' | 'meeting-notes';
 interface Props {
   title: string;
   page?: PageKey;
@@ -37,6 +37,7 @@ const NAV: NavItem[] = [
   { key: 'buildspace', label: 'Buildspace + Launchpad', href: '/buildspace-launchpad', icon: 'rocket' },
   { key: 'events', label: 'Events', href: '/events', icon: 'calendar' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: 'calendarDays' },
+  { key: 'meeting-notes', label: 'Meeting Notes', href: '/meeting-notes', icon: 'textLines' },
   { key: 'finance', label: 'Requests & Finance', href: '/finance', icon: 'wallet' },
   { key: 'design', label: 'Design', href: '/design', icon: 'inbox' },
   { key: 'analytics', label: 'Analytics', href: '/analytics', icon: 'chart' },
