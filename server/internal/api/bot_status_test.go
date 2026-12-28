@@ -231,6 +231,45 @@ func TestBotStatusRateLimit(t *testing.T) {
 	expectStatus(t, "a minute later", e.post(botStatusPath, alive, dobby), 200)
 }
 
+func TestBotStatusRechecksTokenAtCommit(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{
+		`UPDATE service_tokens SET revoked_at=1`,
+		`DELETE FROM team_permissions WHERE permission='audit_log_and_tokens'`,
+	} {
+		e := newEnv(t)
+		_, bot := rolesToken(e)
+		r := changedAtCommit(t, e, change, func() reply { return e.post(botStatusPath, alive, bot) })
+		expectStatus(t, change, r, 401)
+		if e.scalar(`SELECT count(*) FROM bot_status`) != int64(0) {
+			t.Error("stored a report after access ended")
+		}
+	}
+}
+
+func TestBotsPanelRechecksAccess(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	u, err := e.db.Read().UserByID(t.Context(), "user-director")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Ctx{S: e.srv, User: u, R: httptest.NewRequest("GET", botsPath, nil), W: httptest.NewRecorder()}
+	refused := func(who string) {
+		t.Helper()
+		if err, ok := c.settingsBots().(*APIError); !ok || err.Status != 403 {
+			t.Errorf("%s: want forbidden, got %v", who, err)
+		}
+	}
+	c.Agent = "grant-1"
+	refused("agent")
+	c.Agent, c.Token = "", &store.ServiceToken{}
+	refused("token")
+	c.Token = nil
+	e.exec(`DELETE FROM team_permissions WHERE permission='audit_log_and_tokens'`)
+	refused("permission lost before the read")
+}
+
 func TestBotsPanelAccess(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -274,6 +313,16 @@ func TestActivityNamesTheBotsThatStop(t *testing.T) {
 	stops("[dobby]")
 	e.mustOK(e.post(botStatusPath, alive, public))
 	stops("[dobby public]")
+	u, err := e.db.Read().UserByID(ctx, "user-director")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", path, nil)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req.WithContext(context.WithValue(ctx, agentPrincipalKey{}, principal{user: u, agentID: "grant-1"})))
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "stopsBots") {
+		t.Errorf("agent activity: %d %s", rec.Code, rec.Body)
+	}
 	// Gone over to another person's key.
 	_, theirs := rolesToken(e)
 	e.mustOK(e.post(botStatusPath, alive, theirs))
@@ -283,6 +332,20 @@ func TestActivityNamesTheBotsThatStop(t *testing.T) {
 	stops("[]")
 	if r := e.mustOK(e.get(path, e.officer())); r.at("stopsBots") != nil {
 		t.Errorf("an officer who can't turn accounts off sees it: %s", r.Raw)
+	}
+}
+
+func TestBotWarningRequiresBothPermissions(t *testing.T) {
+	t.Parallel()
+	for _, permission := range []string{"edit_officers", "deactivate_accounts"} {
+		e := newEnv(t)
+		_, bot := e.token("Dobby", "dobby:read")
+		e.mustOK(e.post(botStatusPath, alive, bot))
+		e.exec(`DELETE FROM team_permissions WHERE permission=?`, permission)
+		r := e.mustOK(e.get("/api/officers/user-leadership/activity", e.director()))
+		if _, shown := r.Body["stopsBots"]; shown {
+			t.Errorf("bot names shown without %s", permission)
+		}
 	}
 }
 
