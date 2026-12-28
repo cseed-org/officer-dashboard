@@ -1110,7 +1110,11 @@ const member = {person_id:'contract-member',first_name:'Ada',last_name:'Member',
 db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,major,grad_year,campus,join_date,has_been_officer,record_json) VALUES(?,?,?,?,?,?,?,?,?,?)').run(member.person_id,member.first_name,member.last_name,member.uw_email,member.major,member.grad_year,member.campus,member.join_date,0,JSON.stringify(member));
 await call('membersList',{who:officer,query:{q:'Ada',limit:'50',offset:'0'}});
 await call('memberDetail',{who:officer,params:{id:member.person_id}});
-await call('personProfile',{who:officer,params:{id:member.person_id}});
+const unlinkedPage = await call('personProfile',{who:officer,params:{id:member.person_id}});
+must(unlinkedPage.json.discord?.length === 0, 'a member without a Discord account', unlinkedPage.json);
+db.prepare('INSERT INTO member_discord(discord_id,person_id,username) VALUES(?,?,?)').run('100000000000000061',member.person_id,'ada.member');
+const linkedPage = await call('personProfile',{who:officer,params:{id:member.person_id}});
+must(linkedPage.json.discord?.[0]?.id === '100000000000000061', "a member's Discord account", linkedPage.json);
 await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:503});
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
@@ -1193,7 +1197,7 @@ const removedDetail = await call('memberDetail',{who:syncOwner,params:{id:'contr
 must(removedDetail.json.removal?.access.state === 'none', 'a member with no officer account has no access to revoke', removedDetail.json);
 await call('memberDetail',{who:officer,params:{id:'contract-removed'},expect:404});
 const removedPage = await call('personProfile',{who:syncOwner,params:{id:'contract-removed'}});
-must(removedPage.json.kind === 'removed', 'a removed member has a page', removedPage.json);
+must(removedPage.json.kind === 'removed' && removedPage.json.discord === null, 'a removed member has a page', removedPage.json);
 await call('personProfile',{who:officer,params:{id:'contract-removed'},expect:404});
 must(Array.isArray(removedDetail.json.removal.accounts) && removedDetail.json.removal.registeredAgainOn === null && removedDetail.json.removal.mismatch === null, 'a removal names its accounts and any newer registration', removedDetail.json);
 // Past the 30 days only the ID is left, and one that Cloudflare never confirmed is pointed out.

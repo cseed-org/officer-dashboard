@@ -24,6 +24,7 @@ export const maya = (more: Partial<PersonProfile> = {}): PersonProfile => ({
     { email: 'maya@mail.example', source: 'personal', confirmedBy: null, confirmedAt: null },
     { email: 'maya.s@home.example', source: 'confirmed', confirmedBy: 'Priya Shah', confirmedAt: '2026-11-20T20:00:00.000Z' },
   ],
+  discord: [{ id: '100000000000000061', username: 'maya.codes' }],
   events: [
     event('ev-6', 'Winter Social', '2027-01-15', 'Winter 2027', { upcoming: true, attended: false }),
     event('ev-5', 'Hack Night', '2026-11-13', 'Fall 2026'),

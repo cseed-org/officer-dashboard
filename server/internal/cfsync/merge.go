@@ -350,6 +350,16 @@ func movable(plan cloudflare.MergePlan, structure cloudflare.Structure) error {
 	return nil
 }
 
+// discordChanged: a Discord account that a merge moved is no longer the kept member's as it was.
+func discordChanged(plan cloudflare.MergePlan, now cloudflare.MergeView) bool {
+	moved, err1 := cloudflare.MemberRecord{Linked: plan.Rows}.Discord()
+	live, err2 := cloudflare.MemberRecord{Linked: now.Linked}.Discord()
+	return err1 == nil && err2 == nil && slices.ContainsFunc(moved, func(a cloudflare.DiscordAccount) bool {
+		a.PersonID = plan.KeptID
+		return !slices.Contains(live, a)
+	})
+}
+
 // unplanned says why there is no plan, without the error's own words.
 func unplanned(err error) error {
 	var edited *cloudflare.EditedError
@@ -443,6 +453,9 @@ func (s *Service) planUndo(ctx context.Context, m store.MemberMerge) (cloudflare
 		} else if used {
 			err = cloudflare.ErrNotTheOriginal
 		}
+	}
+	if errors.Is(err, cloudflare.ErrNotTheOriginal) && discordChanged(m.Plan, now) {
+		return none, refuse("The Discord account that came with the other record was replaced, renamed or taken off in the membership database since the merge, usually by the Discord bot. Undo gives back only what is still as it was, so these two can't be separated while that is so. Nothing was changed.")
 	}
 	if err != nil {
 		err = unplanned(err)

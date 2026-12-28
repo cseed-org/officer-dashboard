@@ -2343,6 +2343,8 @@ export const PersonProfile = z.object({
   offOfficers: z.array(PersonOfficer).default([]),
   figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
   emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
+  /** The Discord accounts the membership site has for them, several after a merge. Null for anybody who isn't a member now. The id is text: JavaScript rounds a number that long. */
+  discord: z.array(z.object({ id: z.string(), username: z.string() })).nullable().default(null),
   /** This officer may merge them with another member. False with `MEMBER_MERGING=off`. */
   merging: z.boolean().default(false),
   /** A merge of this member that can still be undone or isn't settled, for people who may merge. `stuck`: it waits for a person, not for Cloudflare. `alumMark`: marking or clearing them as a potential alum now ends the undo; false for people without Admin. */
