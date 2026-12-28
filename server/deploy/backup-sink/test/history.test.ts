@@ -30,7 +30,7 @@ beforeEach(async () => {
   return Response.json({ id: '123' });
  });
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 async function call(path: string, method = 'GET', body?: unknown) {
  const response = await worker.fetch(new Request('https://sink.invalid' + path, {
@@ -84,19 +84,23 @@ test('empty reservations do not push stored copies out', async () => {
 });
 
 test('many small new copies of every kind do not use up the count limits', async () => {
+ // Within an hour, a day and a week. Just after one starts, a new copy is the first of another period and
+ // ordinary retention ends the oldest: early on a Monday, week-0 is last week's and week-3 the fifth week.
+ vi.setSystemTime('2026-12-16T12:30:00Z');
  await seedYear(1_000_000);
  await db.batch(Array.from({ length: 24 }, (_, n) => seed('hour-' + n, 'hourly', n * HOUR + 1000)));
  const before = await ids();
  for (const [kind, count] of [['hourly', 50], ['daily', 32], ['d1-weekly', 6]] as const) {
   await upload(`${kind}-uploaded`, kind);
+  // D1 dates an upload with its own clock.
+  await db.prepare('UPDATE snapshots SET created_at=? WHERE id=?').bind(new Date().toISOString(), `${kind}-uploaded`).run();
   for (let n = 0; n < count; n += 4) {
    await db.batch(Array.from({ length: 4 }, (_, i) => seed(`${kind}-${n + i}`, kind, 0, 3)));
    expect((await call('/prune', 'POST', { hourly: 24, reserve: 50_000_000 })).status).toBe(200);
   }
  }
  const after = await ids();
- // The last hour of the 24 can pass its age limit while this runs.
- expect(before.filter(id => id !== 'hour-23' && !after.includes(id))).toEqual([]);
+ expect(before.filter(id => !after.includes(id))).toEqual([]);
 });
 
 test('promoting every hourly copy does not turn them into surplus daily ones', async () => {
