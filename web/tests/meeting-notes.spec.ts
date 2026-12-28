@@ -264,6 +264,12 @@ test('a draft that waits for its recording stays open through a lost connection,
     await expect.poll(() => asked).toBeGreaterThan(0);
     await page.clock.runFor(1_000);
     await expect(title).toBeVisible();
+    // Not even for a moment, while the next one asks again.
+    await title.evaluate((el) => el.setAttribute('data-kept', ''));
+    const before = asked;
+    await page.clock.runFor(21_000);
+    await expect.poll(() => asked).toBeGreaterThan(before);
+    await expect(page.locator('dialog#meeting-note [data-kept]')).toBeVisible();
     // It goes on asking, and a refusal closes the notes.
     mode = 'gone';
     await page.clock.runFor(21_000);

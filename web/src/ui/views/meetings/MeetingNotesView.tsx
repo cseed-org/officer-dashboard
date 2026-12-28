@@ -3,7 +3,7 @@ import { api, ApiCallError } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { fmtDate } from '../../../lib/format';
 import { usePresence } from '../../../lib/live';
-import { setParams, useSearch } from '../../../lib/nav';
+import { currentParams, setParams, useSearch } from '../../../lib/nav';
 import { useMe } from '../../../lib/session';
 import { Drawer, DrawerBody, DrawerFoot, DrawerTools } from '../../components/Drawer';
 import { LoadFailed, Waiting } from '../../components/forms';
@@ -53,11 +53,13 @@ export default function MeetingNotesView() {
     try {
       const { meeting } = await api('meetingNoteCreate', { body: bodyOf({ ...blankDraft(me), title: `Meeting on ${fmtDate(new Date().toISOString())}`, kind: 'in_person' }, null) });
       if (recorder) recorder.location.replace(recorderUrl(dobbyUrl, meeting.id));
-      setSaid(recorder ? 'Dobby’s recorder is open in a new tab.' : 'Draft saved. Open Dobby’s recorder to start.');
       list.reload();
       // Whatever was opened meanwhile stays: it may hold something typed. The draft is in the list.
-      const now = new URLSearchParams(location.search);
-      if (!now.has('new') && !now.has('id')) setParams({ id: meeting.id });
+      const now = currentParams();
+      if (!now.has('new') && !now.has('id')) {
+        setSaid(recorder ? 'Dobby’s recorder is open in a new tab.' : 'Draft saved. Open Dobby’s recorder to start.');
+        setParams({ id: meeting.id });
+      }
     } catch (e) {
       recorder?.close();
       setFailed(errorMessage(e));
@@ -98,9 +100,11 @@ function OpenMeeting({ id, dobbyUrl, said, onSay, onChanged }: { id: string; dob
   const { reload } = read;
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
-  // A reload that got no answer keeps what is open; the next one tries again. A refusal closes it.
+  // A reload by the timer that got no answer keeps what is open; the next one tries again. A refusal closes it.
+  const byTimer = useRef(false);
   const last = useRef(read.data?.meeting);
-  if (read.data || (read.error instanceof ApiCallError && read.error.status >= 400 && read.error.status < 500)) last.current = read.data?.meeting;
+  const refused = read.error instanceof ApiCallError && read.error.status >= 400 && read.error.status < 500;
+  if (read.data || (read.error && (refused || !byTimer.current))) last.current = read.data?.meeting;
   const m = last.current;
   const presence = usePresence(m ? `note:${m.id}` : null, 'summary');
   const recorder = dobbyUrl && m && canRecord(m) ? recorderUrl(dobbyUrl, m.id) : null;
@@ -108,7 +112,11 @@ function OpenMeeting({ id, dobbyUrl, said, onSay, onChanged }: { id: string; dob
   const waiting = !!m && (dobbyWorks(m) || !!recorder) && !editing;
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => document.visibilityState === 'visible' && reload(), 20_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      byTimer.current = true;
+      reload();
+    }, 20_000);
     return () => clearInterval(timer);
   }, [waiting, reload]);
   if (read.status === 'error' && !m) return <LoadFailed error={read.error} onRetry={read.reload} />;
@@ -150,7 +158,10 @@ function OpenMeeting({ id, dobbyUrl, said, onSay, onChanged }: { id: string; dob
         onSay(DONE[step]);
         onChanged();
         if (step === 'delete') setParams({ id: null }, { replace: true });
-        else read.reload();
+        else {
+          byTimer.current = false;
+          read.reload();
+        }
       }} />}
     </>
   );
