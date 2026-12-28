@@ -273,9 +273,9 @@ Any of its scopes will do. A token with other scopes is a 403.
 - Update the dashboard first, then the bots. To go back, the other way round.
 
 **When a bot is silent.** Settings says **Offline** after 5 minutes. After 15 the Discord channel gets one message, and
-one when the bot is back; the switch is [**Bot offline and back**](configuration.md#discord-messages). In the first 5 minutes
-after the dashboard starts nothing is judged, and a bot that never called is never reported. If the dashboard itself is
-down, it can't tell anyone.
+one when the bot is back. After a restart the dashboard waits 5 minutes before showing a bot as offline and
+15 minutes before sending a new offline message. A bot that never called is never reported.
+Turn off [**Bot offline and back**](configuration.md#discord-messages) on a restored copy that the bots won't call.
 
 **When the person who made a bot's token leaves,** the token stops at once, like all their tokens, and the bot goes silent. So
 make the new token before the handover, by someone who stays. Settings → Bots says whose account each token depends on and

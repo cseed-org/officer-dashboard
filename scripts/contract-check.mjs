@@ -1198,7 +1198,7 @@ must(bs.json.activity.filter(a => a.externalId === bsUpdate.externalId).length =
 await call('adminTokenRevoke', {who: directorA, params: {id: bsToken.json.token.id}});
 await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
-// The Discord bot's role list: only its own scope reads it, and a read leaves no trace on the token.
+// The Discord bot's role list requires its own scope. Reads update the token's last use at most every five minutes.
 const rolesToken = await call('adminTokenCreate', {who: directorA, body: {name: 'Discord roles', scopes: ['bot:launchpad-roles'], expiresInDays: 30}});
 const rolesWho = {bearer: rolesToken.json.plaintext};
 await call('adminTokenCreate', {who: directorA, body: {name: 'Mixed', scopes: ['bot:launchpad-roles', 'ingest:luma']}, expect: 400});

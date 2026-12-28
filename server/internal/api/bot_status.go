@@ -208,8 +208,12 @@ func (s *Server) botsNow(ctx context.Context, q *store.Queries) ([]botNow, error
 			out[i] = botNow{BotStatus: b, silent: now.Sub(call.at)}
 			continue
 		}
-		// Not heard since the start, so silent at least that long, whatever the clock said before.
-		out[i] = botNow{BotStatus: b, silent: max(up, now.Sub(time.UnixMilli(b.LastSeenAt))), waiting: up < botGrace && b.AlertedAt == nil}
+		silent := now.Sub(time.UnixMilli(b.LastSeenAt))
+		if silent < 0 {
+			// The clock moved back. Only this process's uptime is reliable.
+			silent = up
+		}
+		out[i] = botNow{BotStatus: b, silent: silent, waiting: up < botGrace && b.AlertedAt == nil}
 	}
 	return out, nil
 }
@@ -375,7 +379,8 @@ var botAlertNames = map[string]string{botDobby: "Dobby", botPublic: "The Discord
 
 // CheckBots tells Discord once that a bot went silent, and once that it is back.
 func (s *Server) CheckBots(ctx context.Context) {
-	if s.now().Sub(s.startedAt) < botGrace {
+	up := s.now().Sub(s.startedAt)
+	if up < botGrace {
 		return
 	}
 	bots, err := s.botsNow(ctx, s.db.Read())
@@ -389,7 +394,9 @@ func (s *Server) CheckBots(ctx context.Context) {
 		var key, message string
 		var alerted *int64
 		switch {
-		case b.AlertedAt == nil && b.silent >= botAlertAfter:
+		// A report received here is always younger than this process. For older
+		// reports, exclude time the dashboard itself may have been down.
+		case b.AlertedAt == nil && up >= botAlertAfter && b.silent >= botAlertAfter:
 			now := s.nowMs()
 			key, alerted = "bot-offline-"+b.Bot, &now
 			message = fmt.Sprintf("%s hasn't reported to the dashboard since <t:%d:f>. It may be off, have no connection, or its key may no longer work. Settings > Bots shows more to people with Audit log and tokens.", botAlertNames[b.Bot], b.LastSeenAt/1000)
@@ -400,9 +407,13 @@ func (s *Server) CheckBots(ctx context.Context) {
 		default:
 			continue
 		}
-		// Held back by the hourly limit, it is tried again at the next check. Turned off in Settings, it
-		// counts as told, so turning it on later doesn't bring up an old silence.
-		if !s.cfg.Alerts.AlertFor(ctx, discordBotOffline, key, message) && s.discordEnabled(ctx, discordBotOffline) {
+		// Zero records a muted silence across restarts. Clear it quietly on return.
+		if !s.discordEnabled(ctx, discordBotOffline) {
+			if alerted != nil {
+				*alerted = 0
+			}
+		} else if (b.AlertedAt == nil || *b.AlertedAt != 0) && !s.cfg.Alerts.AlertFor(ctx, discordBotOffline, key, message) {
+			// Held back by the hourly limit. Try again at the next check.
 			continue
 		}
 		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

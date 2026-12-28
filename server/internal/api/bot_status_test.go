@@ -491,8 +491,53 @@ func TestBotAlertsWaitAfterAStart(t *testing.T) {
 	e.clock = e.clock.Add(5 * time.Minute)
 	e.srv.CheckBots(ctx)
 	e.wantState("it didn't", "dobby", "offline")
+	e.clock = e.clock.Add(10*time.Minute - time.Second)
+	e.srv.CheckBots(ctx)
+	if len(sent()) != 0 {
+		t.Fatalf("counted dashboard downtime: %q", sent())
+	}
+	e.clock = e.clock.Add(time.Second)
+	e.srv.CheckBots(ctx)
 	if len(sent()) != 1 {
 		t.Fatalf("messages: %q", sent())
+	}
+}
+
+func TestBotAfterRestore(t *testing.T) {
+	t.Parallel()
+	for name, age := range map[string]time.Duration{
+		"old backup":       30 * 24 * time.Hour,
+		"future timestamp": -time.Hour,
+		"late boot":        time.Hour,
+		"another process":  time.Hour,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, sent := botAlertEnv(t)
+			_, bot := e.token("Dobby", "dobby:read")
+			e.mustOK(e.post(botStatusPath, alive, bot))
+			e.exec(`UPDATE bot_status SET last_seen_at=?`, e.clock.Add(-age).UnixMilli())
+			e.restart()
+			e.clock = e.clock.Add(14 * time.Minute)
+			e.srv.CheckBots(t.Context())
+			e.wantState(name, "dobby", "offline")
+			if len(sent()) != 0 {
+				t.Fatalf("early message: %q", sent())
+			}
+			want := 1
+			switch name {
+			case "late boot":
+				e.mustOK(e.post(botStatusPath, alive, bot))
+				want = 0
+			case "another process":
+				e.exec(`UPDATE bot_status SET last_seen_at=?`, e.clock.UnixMilli())
+				want = 0
+			}
+			e.clock = e.clock.Add(time.Minute)
+			e.srv.CheckBots(t.Context())
+			if len(sent()) != want {
+				t.Fatalf("want %d messages, got %q", want, sent())
+			}
+		})
 	}
 }
 
@@ -517,5 +562,12 @@ func TestBotAlertTurnedOff(t *testing.T) {
 	e.srv.CheckBots(ctx)
 	if len(sent()) != 0 {
 		t.Errorf("an old silence was told after turning it on: %q", sent())
+	}
+	e.restart()
+	e.clock = e.clock.Add(botGrace)
+	e.mustOK(e.post(botStatusPath, alive, dobby))
+	e.srv.CheckBots(ctx)
+	if len(sent()) != 0 || e.scalar(`SELECT alerted_at FROM bot_status WHERE bot='dobby'`) != nil {
+		t.Errorf("return after a muted silence should clear quietly: %q", sent())
 	}
 }
