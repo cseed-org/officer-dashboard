@@ -50,6 +50,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   buildspaceIngest: { method: 'POST', path: '/api/ingest/buildspace-launchpad' },
   launchpadRoles: { method: 'GET', path: '/api/bot/launchpad-roles' },
   botSettings: { method: 'GET', path: '/api/bot/settings' },
+  botSettingsCurrent: { method: 'POST', path: '/api/bot/settings/current' },
   buildspaceSchedulePut: { method: 'PUT', path: '/api/buildspace-launchpad/schedule' },
   launchpadCohortCreate: { method: 'POST', path: '/api/buildspace-launchpad/cohorts' },
   launchpadCohortUpdate: { method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id' },

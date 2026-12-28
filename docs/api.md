@@ -137,6 +137,7 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | GET | `/api/attachments/:id` | officer |  | binary | requester, uploader or `approve_purchases` |
 | GET | `/api/bot/launchpad-roles` | token:bot:launchpad-roles |  | `LaunchpadRolesResponse` |  |
 | GET | `/api/bot/settings` | token:bot:settings |  | `BotSettingsResponse` |  |
+| POST | `/api/bot/settings/current` | token:bot:settings | `BotReportBody` | `OkResponse` |  |
 | GET | `/api/buildspace-launchpad` | officer | query `LaunchpadQuery` | `BuildspaceResponse` |  |
 | DELETE | `/api/buildspace-launchpad/accounts/:id` | `manage_launchpad` |  | `LaunchpadOk` |  |
 | POST | `/api/buildspace-launchpad/accounts/:id/disable` | `manage_launchpad` |  | `LaunchpadAccountResponse` |  |
