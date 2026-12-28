@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterUpgrade, compare, snapshot } from './release-rehearsal-compare.mjs';
+import { afterUpgrade, compare, snapshot } from './tests/release-rehearsal/compare.mjs';
 
 const bin = resolve(process.argv[2]);
 const migrations = root => readdirSync(resolve(root, 'server/internal/store/migrations')).filter(name => name.endsWith('.sql')).sort();
@@ -52,6 +52,8 @@ async function start(program, names) {
 try {
   run('seed');
   const before = await start('old', published);
+  const [settings] = before.luma_settings.rows;
+  if (settings?.plan !== 'none' || !settings.updated_at) throw Error('luma_settings must explicitly disable Luma');
   for (const name of ['users', 'invites', 'purchase_requests', 'service_tokens', 'audit_log', 'club_settings', 'event_guests', 'org_cal_invitees']) {
     if (!before[name].rows.length) throw Error(`${name} missing sample rows`);
   }

@@ -11,6 +11,7 @@ on:
       - scripts/update*
       - scripts/hostlib.py
       - scripts/release-rehearsal*
+      - scripts/tests/release-rehearsal/**
       - .github/workflows/release-rehearsal.yml
 
 permissions:
@@ -50,12 +51,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/published/server"
           # The release tag deliberately excludes seed. Build that command separately.
-          cp "$GITHUB_WORKSPACE/scripts/release-rehearsal-seed.go" .
-          go build -o "$RUNNER_TEMP/seed" release-rehearsal-seed.go
+          cp "$GITHUB_WORKSPACE/scripts/tests/release-rehearsal/seed.go" .
+          go build -o "$RUNNER_TEMP/seed" seed.go
           go build -tags release -o "$RUNNER_TEMP/old" ./cmd/dashboard
           go build -tags release -o "$RUNNER_TEMP/dashboard-backup" ./cmd/dashboard-backup
           cd "$GITHUB_WORKSPACE/server"
           go build -tags release -o "$RUNNER_TEMP/new" ./cmd/dashboard
+      - run: node --test scripts/release-rehearsal.test.mjs
       - name: Exercise upgrade, restart and checkpoint rollback with only loopback
         run: |
           sudo unshare --net bash -ec '

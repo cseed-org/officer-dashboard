@@ -40,6 +40,7 @@ Three things tie the tools together:
 | Save the checkpoint, `/data/.update-before.db` | `dashboard-backup checkpoint`, run by the updater | Go | `checkpoint_test.go`, the update rehearsal | the image; **the dashboard and backup service stopped** |
 | Clean the checkpoint up | `dashboard-backup cleanup --leftover`, run by the updater before it stops anything; `cleanup --transaction <ID>`, run by the updater at the end, or by hand at the end of [a recovery](upgrade-existing.md#interrupted-update-recovery); without either only after [a marker from 1.0.0 or older](upgrade-existing.md#markers-from-100-and-older) | Go | `checkpoint_test.go`, the update rehearsal | the image; the dashboard can run |
 | Rehearse an update | [scripts/update-rehearsal.mjs](../../scripts/update-rehearsal.mjs), in its [workflow](../../.github/workflows/update-rehearsal.yml) | JavaScript | `scripts/update-rehearsal.test.mjs` | Docker Compose, a local Worker and registry |
+| Rehearse the latest published database upgrade and rollback | [Release rehearsal](../../scripts/release-rehearsal.mjs), [sample data](../../scripts/tests/release-rehearsal/seed.go), [row comparison and allowed changes](../../scripts/tests/release-rehearsal/compare.mjs), [workflow](../../.github/workflows/release-rehearsal.yml) | JavaScript and Go | `node --test scripts/release-rehearsal.test.mjs` | Verified release package, loopback only during the rehearsal |
 
 The Go tests named here and below without a folder are in
 [server/cmd/dashboard-backup](../../server/cmd/dashboard-backup).

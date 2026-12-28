@@ -47,7 +47,6 @@ func main() {
 		return q.Exec(ctx, `
    UPDATE events SET luma_id=NULL,luma_url=NULL WHERE id='event-hack-night';
    INSERT INTO luma_links(event_id,luma_event_id) VALUES('event-kickoff','evt-kickoff26');
-   UPDATE luma_settings SET plan='plus' WHERE id=1;
    INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,source_kind,source_id,created_at,updated_at)
     SELECT 'guest-event','events',name,starts_at,ends_at,'event',id,created_at,updated_at FROM events WHERE id='event-kickoff';
    INSERT INTO org_cal_invitees(event_id,kind,ref) VALUES('guest-event','email','guest@example.invalid');
