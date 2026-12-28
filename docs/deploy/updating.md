@@ -102,6 +102,10 @@ browser. Since 1.5.0 it refuses agents, bots and scripts whose requests arrive a
 the `https://` address. If they have it already, a proxy in front of the dashboard reports the wrong scheme:
 [set its `X-Forwarded-Proto`](other-setups.md#whats-in-the-image).
 
+**What 1.5.0 changes in Google Calendar.** On its first start it takes the description out of the calendar
+entries of coming events that have outside guests, because descriptions are now [notes for
+officers](../org-calendar.md#an-events-notes-on-the-calendar).
+
 *If the unit is not found,* the updater was never installed:
 
 ```sh
@@ -243,9 +247,11 @@ runs**:
 
 - **Keep the notes from outside guests.** Either take everyone who isn't an active officer off the guest
   lists of all coming events, or disconnect the club calendar in Settings > Google accounts. Google may
-  email the guests you take off. Soon after its start, the older version writes the notes into the calendar
-  entries of coming events by itself, and invited guests can read them there. While it runs, don't add
-  outside guests to events or connect the calendar again.
+  email the guests you take off. Otherwise the older version writes the notes into the calendar entries of
+  coming events within seconds of its start, without anyone editing something. No email goes out, but
+  invited guests can read them there. While it runs, don't add outside guests to events or connect the
+  calendar again. **If it has already happened,** start 1.5.0 again: it takes the notes out of those
+  entries.
 - **Tell the officers not to choose a plan in Settings > Luma there.** The next part says why.
 
 The older version also does this on such a database:

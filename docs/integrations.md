@@ -273,13 +273,15 @@ Any of its scopes will do. A token with other scopes is a 403.
   Dobby checks for `officers-check` before checking officer addresses, `meeting-guests` before adding or removing
   meeting guests, and `meeting-notes` before using the [meeting notes routes](#meeting-notes).
 - `key.expiresAt` is the end of the token it called with, `null` for never.
-- **A 404 means that the dashboard is older than this route.** The bot goes on without it.
+- **A 404 means that the dashboard is older than this route.** The bot goes on without it. Versions before 1.5.0 answer
+  every `/api/bot/*` call with 401 instead, as they do for a wrong key.
 
 **Bot routes only grow.** This holds for `/api/bot/*` and `/api/agent/dobby/*`:
 
 - The dashboard only adds fields, and bots ignore what they don't know. Removing a field or changing its meaning takes a new
   route, and `apiVersion` goes up only if something breaks.
 - A PR that adds something for bots adds its word to `botFeatures` (`server/internal/api/bot_status.go`) and to the list above.
+  The one exception is `POST /api/bot/settings/current`: it has no word, and a 404 tells the bot that it isn't there.
 - Update the dashboard first, then the bots. To go back, the other way round.
 - A new kind in the Launchpad role list comes only in addition to `builder` and `mentor`, never instead of them:
   the bot would take those people for gone.
