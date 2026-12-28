@@ -21,13 +21,13 @@ type searchResult struct {
 	Href     string `json:"href"`
 }
 
-var kindOrder = map[string]int{"event": 0, "request": 1, "user": 2, "account": 3, "contact": 4}
+var kindOrder = map[string]int{"event": 0, "request": 1, "user": 2, "account": 3, "contact": 4, "meeting": 5}
 
 // search is the sidebar search: GET /api/search?q=&limit=. Everyone signed in finds events,
 // contacts, submitted purchase requests and their own drafts. Each other kind follows the
 // permission that guards it elsewhere: other officers' drafts and chart-of-accounts rows
 // need Approve purchases; people need Edit officers or Deactivate accounts, as the admin
-// user list. Owners hold every permission.
+// user list. Owners hold every permission. Meeting notes show to whoever may read them, never to an agent.
 func (c *Ctx) search() error {
 	u, err := c.officer()
 	if err != nil {
@@ -46,6 +46,7 @@ func (c *Ctx) search() error {
 		AllDrafts: c.has(auth.ApprovePurchases),
 		People:    c.has(auth.EditOfficers) || c.has(auth.DeactivateAccounts),
 		Accounts:  c.has(auth.ApprovePurchases),
+		Meetings:  c.Agent == "",
 	})
 	if err != nil {
 		return err
@@ -79,6 +80,9 @@ func (c *Ctx) search() error {
 				day = "Tentative " + from + " – " + to
 			}
 			r.Subtitle = joinNonEmpty(" · ", day, h.B)
+		case "meeting":
+			r.Title, r.Href = h.Primary, "/meeting-notes?id="+h.ID
+			r.Subtitle = joinNonEmpty(" · ", time.UnixMilli(h.Sort).In(zone()).Format("2006-01-02"), map[string]string{store.MeetingDraft: "Draft", store.MeetingPrivate: "Private"}[h.A])
 		case "request":
 			r.Title, r.Href = h.Primary, "/finance?id="+h.ID
 			r.Subtitle = joinNonEmpty(" · ", h.A, h.B, h.C)

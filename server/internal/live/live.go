@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -274,17 +275,51 @@ func (h *Hub) recheckRecords(ctx context.Context, c *conn, queue []string) []str
 		if err != nil || ok {
 			continue
 		}
-		h.mu.Lock()
-		if c.records[rec] {
-			h.leaveLocked(c, rec)
-			// The tab forgets the peers it was shown there.
-			for p := range h.byRecord[rec] {
-				h.send(c, frame(Event{Type: "gone", Record: rec, Conn: p.id}))
-			}
-		}
-		h.mu.Unlock()
+		h.shutOut(c, rec)
 	}
 	return queue
+}
+
+// shutOut takes a record away from a tab, which forgets the peers it was shown there.
+func (h *Hub) shutOut(c *conn, rec string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !c.records[rec] {
+		return
+	}
+	h.leaveLocked(c, rec)
+	for p := range h.byRecord[rec] {
+		h.send(c, frame(Event{Type: "gone", Record: rec, Conn: p.id}))
+	}
+}
+
+// Recheck asks at once, not at the next heartbeat, whether the tabs on a record may still read it.
+// One that can't be checked is shut out too.
+func (h *Hub) Recheck(rec string) {
+	h.mu.Lock()
+	on := slices.Collect(maps.Keys(h.byRecord[rec]))
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), CheckTimeout)
+	defer cancel()
+	for _, c := range on {
+		if ok, err := h.allow(ctx, c.user.ID, rec); err != nil || !ok {
+			h.shutOut(c, rec)
+		}
+	}
+}
+
+// Saved tells every tab on a record that the server itself changed a field, for u: they read the
+// record again, as after a peer's save.
+func (h *Hub) Saved(record, field string, u User) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e := Event{Type: "state", Record: record, Conn: "server", User: &u, Field: field, Saved: true, At: h.now().UnixMilli()}
+	saved := frame(e)
+	gone := frame(Event{Type: "gone", Record: record, Conn: "server"}) // nobody is left in the field
+	for c := range h.byRecord[record] {
+		h.send(c, saved)
+		h.send(c, gone)
+	}
 }
 
 // drop forgets a closed tab and tells the peers on its records that it left.

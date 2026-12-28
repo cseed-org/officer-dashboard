@@ -227,7 +227,8 @@ var otherwise = map[string]map[string]int{
 // Dobby's token acts as any officer it names, so its creator needs Admin where that matters.
 func init() {
 	for scope, patterns := range map[string][]string{
-		"dobby:write": {"PATCH events/{id}", "PATCH projects/{id}", "POST meetings", "PATCH meetings/{id}", "DELETE meetings/{id}", "GET calendar-email", "PUT calendar-email"},
+		"dobby:write": {"PATCH events/{id}", "PATCH projects/{id}", "POST meetings", "PATCH meetings/{id}", "DELETE meetings/{id}", "GET calendar-email", "PUT calendar-email",
+			"GET meeting-notes/{id}", "POST meeting-notes", "PUT meeting-notes/{id}/state", "PUT meeting-notes/{id}/result"},
 		"dobby:requests": {"GET request-options", "GET purchase-requests", "POST purchase-requests", "GET purchase-requests/{id}", "POST purchase-requests/{id}/submit",
 			"POST purchase-requests/{id}/attachments", "GET design-requests", "POST design-requests", "GET design-requests/{id}"},
 	} {

@@ -283,7 +283,7 @@ else, with one service token that holds three scopes:
 | Scope | Dobby can |
 | --- | --- |
 | `dobby:read` | Read events with what they still need (design, purchases, RSVPs, hosts), programs, projects, the club calendar with who is invited, and officers' names, teams and Discord IDs; ask whether an email address signs an active officer in |
-| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings with their guests; read and set the officer's own address for calendar invitations |
+| `dobby:write` | Change an event's name, dates, place, capacity and hosts, a project's name, description, track and stage, and single meetings with their guests; read and set the officer's own address for calendar invitations. Create and fill the officer's own [meeting notes](#meeting-notes) |
 | `dobby:requests` | Create, submit and follow the officer's own purchase and design requests, and attach receipts |
 
 No scope reaches the ledger, budgets, members, contacts, accounts, tokens or settings, and none can approve, deny
@@ -333,6 +333,30 @@ minutes.
 account, calendar or other email is a no, because officers set some of those themselves. Upper and lower case are
 the same; dots and `+` parts are not left out, and an address with letters outside ASCII is a no. It needs
 `dobby:read` and no `Idempotency-Key`, and it isn't in the audit log.
+
+#### Meeting notes
+
+Dobby puts what it heard in a draft of the [meeting notes](meeting-notes.md) of the officer in `X-Dobby-Officer`.
+Notes that anyone else wrote are a 404. All four routes need `dobby:write`, and none lists, shares, hides or deletes
+notes, or gives back a summary or items.
+
+1. `POST /api/agent/dobby/meeting-notes` starts a draft with `recording` or `processing`. `restricted` says
+   whether the notes come from a channel that not every officer can read. It is required: without it, or with anything
+   but `true` or `false`, the answer is a 400. Dobby sends `false` only when every officer role and every active officer
+   with a linked Discord account can read the channel. Officers without a link don't count. A private thread, and
+   anything Dobby can't check, is `true`.
+2. `PUT …/{id}/state` says how far it is. `failed` needs a `reason`, which the officer sees. After 28 hours without
+   a word, the dashboard shows it as failed.
+3. `PUT …/{id}/result` gives the summary, items and gaps. The first result is always accepted while the notes are a
+   draft: what the officer wrote stays, Dobby's items go below, and its summary is used if theirs is empty. A later
+   result replaces the one before. Times and attendees that the officer set are kept. Web addresses are taken out of
+   an item's text, owner and due.
+
+`GET …/{id}` answers with the title, times, event and attendees of a draft, and only its status once it isn't one.
+IDs of events, projects or officers that no longer exist are left out without an error.
+
+A 409 has `details.reason`: `edited` (the officer changed the text after a result), `not_draft` (shared or made
+private) or `done` (a state after the result). After the first two, Dobby stops and keeps nothing.
 
 **What changed.** `GET /api/agent/dobby/changes` without a cursor gives the current `cursor`. Send it back every
 minute or so to get the type and ID of what changed since: read those again, and take a 404 as deleted. An

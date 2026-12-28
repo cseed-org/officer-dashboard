@@ -175,6 +175,19 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("GET /api/live", (*Ctx).liveStream, officer.browserOnly())
 	h("POST /api/live", (*Ctx).livePost, officer.browserOnly().andMore())
 
+	// Meeting notes (meeting_notes.go). Not MCP tools, and no agent may call them.
+	h("GET /api/meeting-notes", (*Ctx).meetingNotesList, officer.browserOnly())
+	h("GET /api/meeting-notes/former", (*Ctx).formerMeetingNotes, owner.browserOnly())
+	h("DELETE /api/meeting-notes/former/{id}", (*Ctx).formerMeetingDelete, owner.browserOnly().andMore())
+	h("GET /api/meeting-notes/events", (*Ctx).meetingNoteEvents, officer.browserOnly())
+	h("POST /api/meeting-notes", (*Ctx).meetingNoteCreate, officer.browserOnly())
+	h("GET /api/meeting-notes/{id}", (*Ctx).meetingNoteGet, officer.browserOnly().andMore())
+	h("PUT /api/meeting-notes/{id}", (*Ctx).meetingNoteSave, officer.browserOnly().andMore())
+	h("GET /api/meeting-notes/{id}/parts", (*Ctx).meetingPartsGet, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/share", (*Ctx).meetingShare, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/private", (*Ctx).meetingMakePrivate, officer.browserOnly().andMore())
+	h("POST /api/meeting-notes/{id}/delete", (*Ctx).meetingDelete, officer.browserOnly().andMore())
+
 	h("GET /api/contacts", (*Ctx).contactsList, officer)
 	h("POST /api/contacts", (*Ctx).contactCreate, officer)
 	h("GET /api/contacts/{id}", (*Ctx).contactDetail, officer)
@@ -299,9 +312,12 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("POST /api/agent/dobby/meetings", (*Ctx).dobbyMeetingCreate, serviceToken("dobby:write").andMore())
 	h("PATCH /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingPatch, serviceToken("dobby:write").andMore())
 	h("DELETE /api/agent/dobby/meetings/{id}", (*Ctx).dobbyMeetingDelete, serviceToken("dobby:write").andMore())
-	// Appending a note to an event or project goes here: POST …/events/{id}/notes, dobby:write.
 	h("GET /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmail, serviceToken("dobby:write").andMore())
 	h("PUT /api/agent/dobby/calendar-email", (*Ctx).dobbyCalendarEmailPut, serviceToken("dobby:write").andMore())
+	h("GET /api/agent/dobby/meeting-notes/{id}", (*Ctx).dobbyMeetingNoteGet, serviceToken("dobby:write").andMore())
+	h("POST /api/agent/dobby/meeting-notes", (*Ctx).dobbyMeetingNoteCreate, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/meeting-notes/{id}/state", (*Ctx).dobbyMeetingNoteState, serviceToken("dobby:write").andMore())
+	h("PUT /api/agent/dobby/meeting-notes/{id}/result", (*Ctx).dobbyMeetingNoteResult, serviceToken("dobby:write").andMore())
 	h("GET /api/agent/dobby/request-options", (*Ctx).dobbyRequestOptions, serviceToken("dobby:requests").andMore())
 	h("GET /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchases, serviceToken("dobby:requests").andMore())
 	h("POST /api/agent/dobby/purchase-requests", (*Ctx).dobbyPurchaseCreate, serviceToken("dobby:requests").andMore())

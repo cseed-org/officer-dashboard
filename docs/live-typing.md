@@ -26,7 +26,8 @@ without the channel, and `LIVE_TYPING=off` turns it off (both endpoints answer 4
 
 **Who.** Officers' browser sessions only; agents and tokens are refused. Joining a record asks `liveAllow`
 (`server/internal/api/live.go`), which applies the read rule of that record: a draft purchase request is open to its
-requester and `approve_purchases` only. Every 25 seconds the server checks again. The stream ends when the person is
+requester and `approve_purchases` only, and [meeting notes](meeting-notes.md) to whoever may read them now. Every 25
+seconds the server checks again, and at once when the readers of meeting notes change. The stream ends when the person is
 signed out or deactivated, and a record they may no longer read is dropped.
 
 **To add a field**, call `usePresence` and add the field to `liveFields` in `server/internal/api/live.go`; others are

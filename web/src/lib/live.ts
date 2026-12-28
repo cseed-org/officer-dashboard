@@ -3,8 +3,7 @@
  * field or view asks for presence and closed shortly after the last one goes. It reconnects
  * with backoff, rejoins its records and resends its open drafts. Nothing is stored.
  *
- * A field gets a `Presence` handle from `usePresence(record, field)`; the editor and the
- * read-only view take it as their `presence` prop and work the same without it.
+ * `usePresence(record, field)` gives the `presence` prop of the editor and the read-only view, which work without it too.
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api, ApiCallError } from './api/client';
@@ -86,6 +85,7 @@ const stored: Record<string, (id: string, within: string) => Promise<object | un
   design: async (id) => (await api('designRequestDetail', { params: { id } })).request,
   program: async (id) => byId((await api('programsList')).programs, id),
   project: async (id, cohort) => byId((await api('buildspaceList', { query: { cohort, archived: '1' } })).projects, id),
+  note: async (id) => (await api('meetingNote', { params: { id } })).meeting,
   meeting: async (id, day) => byId((await api('orgEvents', { query: { from: addDays(day, -182), to: addDays(day, 183) } })).events, id),
 };
 

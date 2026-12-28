@@ -1240,6 +1240,81 @@ CREATE INDEX match_reviews_attendee ON match_reviews(attendee_id);
 
 CREATE INDEX match_reviews_pending ON match_reviews(created_at) WHERE status = 'pending';
 
+CREATE TABLE meeting_note_attendees (
+ meeting_id TEXT NOT NULL REFERENCES meeting_notes(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES users(id),
+ PRIMARY KEY (meeting_id, user_id)
+) WITHOUT ROWID;
+
+CREATE TABLE meeting_note_item_events (
+ item_id TEXT NOT NULL REFERENCES meeting_note_items(id) ON DELETE CASCADE,
+ event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ PRIMARY KEY (item_id, event_id)
+) WITHOUT ROWID;
+
+CREATE INDEX meeting_note_item_events_event ON meeting_note_item_events(event_id);
+
+CREATE TABLE meeting_note_item_projects (
+ item_id TEXT NOT NULL REFERENCES meeting_note_items(id) ON DELETE CASCADE,
+ project_id TEXT NOT NULL REFERENCES buildspace_launchpad_projects(id) ON DELETE CASCADE,
+ PRIMARY KEY (item_id, project_id)
+) WITHOUT ROWID;
+
+CREATE INDEX meeting_note_item_projects_project ON meeting_note_item_projects(project_id);
+
+CREATE TABLE meeting_note_items (
+ id TEXT PRIMARY KEY,
+ meeting_id TEXT NOT NULL REFERENCES meeting_notes(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('decision','update','task')),
+ certainty TEXT NOT NULL CHECK(certainty IN ('decided','proposed','unclear')),
+ text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 500),
+ owner TEXT CHECK(length(owner) <= 100),
+ due TEXT CHECK(length(due) <= 100),
+ done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1) AND (done = 0 OR kind = 'task'))
+);
+
+CREATE INDEX meeting_note_items_meeting ON meeting_note_items(meeting_id, position);
+
+CREATE TABLE meeting_note_parts (
+ meeting_id TEXT NOT NULL REFERENCES meeting_notes(id) ON DELETE CASCADE,
+ event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ part_sha TEXT NOT NULL,
+ added_at INTEGER NOT NULL,
+ PRIMARY KEY (meeting_id, event_id)
+) WITHOUT ROWID;
+
+CREATE INDEX meeting_note_parts_event ON meeting_note_parts(event_id);
+
+CREATE TABLE meeting_notes (
+ id TEXT PRIMARY KEY,
+ title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
+ starts_at INTEGER NOT NULL,
+ ends_at INTEGER CHECK(ends_at IS NULL OR ends_at >= starts_at),
+ kind TEXT NOT NULL CHECK(kind IN ('in_person','discord','written')),
+ recorder_id TEXT NOT NULL REFERENCES users(id),
+ event_id TEXT REFERENCES events(id) ON DELETE SET NULL,
+ summary TEXT NOT NULL DEFAULT '' CHECK(length(summary) <= 4000),
+ gaps TEXT NOT NULL DEFAULT '[]',
+ status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','shared','private')),
+ restricted INTEGER NOT NULL DEFAULT 0 CHECK(restricted IN (0,1)),
+ recording TEXT CHECK(recording IN ('recording','processing','failed','done')),
+ recording_reason TEXT CHECK(length(recording_reason) <= 200),
+ recording_at INTEGER,
+ text_edited INTEGER NOT NULL DEFAULT 0 CHECK(text_edited IN (0,1)),
+ officer_start INTEGER NOT NULL DEFAULT 0 CHECK(officer_start IN (0,1)),
+ officer_end INTEGER NOT NULL DEFAULT 0 CHECK(officer_end IN (0,1)),
+ officer_attendees INTEGER NOT NULL DEFAULT 0 CHECK(officer_attendees IN (0,1)),
+ version INTEGER NOT NULL DEFAULT 1,
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL,
+ updated_by TEXT REFERENCES users(id)
+);
+
+CREATE INDEX meeting_notes_drafts ON meeting_notes(created_at) WHERE status = 'draft';
+
+CREATE INDEX meeting_notes_starts ON meeting_notes(starts_at DESC, id DESC);
+
 CREATE VIEW member_email AS
 WITH best AS (
  SELECT DISTINCT email, person_id FROM (
