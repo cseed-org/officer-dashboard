@@ -579,9 +579,14 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('delete_design_request', { id: dfe.json?.request?.id });
   await call('list_contacts', { q: 'Maya' });
   await call('get_contact', { id: 'bs-mentor-maya' });
-  const c = await call('create_contact', { body: { name: `Sweep Contact ${stamp}`, types: ['mentor'], topics: ['x'] } });
+  await call('list_contact_types');
+  const type = await call('create_contact_type', { body: { name: `Sweep ${role} ${stamp}`, hue: 'pink' } });
+  const typeId = type.json?.type?.id;
+  const c = await call('create_contact', { body: { name: `Sweep Contact ${stamp}`, types: ['mentor', typeId], topics: ['x'] } });
+  await call('update_contact_type', { id: typeId, body: { hue: 'olive' } });
   await call('update_contact', { id: c.json?.contact?.id, body: { org: 'Org' } });
   await call('log_outreach', { id: c.json?.contact?.id, body: { date: '2026-11-15T09:00:00-08:00', channel: 'email', outcome: 'interested' } });
+  await call('delete_contact_type', { id: typeId });
   await call('delete_contact', { id: c.json?.contact?.id });
   const members = await call('list_members', { limit: 2 });
   const mid = members.json?.items?.[0]?.id ?? 'no-such-member';

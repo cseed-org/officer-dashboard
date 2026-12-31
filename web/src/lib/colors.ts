@@ -3,7 +3,7 @@
  * (--c-<hue>); markup carries `data-hue="<hue>"` and CSS paints the mark. Text never
  * takes the hue: it stays in text tokens beside a coloured dot or bar.
  */
-import { TAG_HUES } from './contracts';
+import { TAG_HUES } from '../core/constants';
 import type { PurchaseStatus } from './domain';
 
 export const HUES = ['blue', 'amber', 'teal', 'coral', 'violet', 'green'] as const;

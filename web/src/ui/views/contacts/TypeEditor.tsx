@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
-import { type ContactType, TAG_HUES } from "../../../lib/contracts";
+import { TAG_HUES } from "../../../core/constants";
+import type { ContactType } from "../../../lib/contracts";
 import { api, ApiCallError, fieldErrors } from "../../../lib/api/client";
 import { freeTagHue, TAG_HUE_LABEL } from "../../../lib/colors";
 import { useAsk } from "../../components/ask";
