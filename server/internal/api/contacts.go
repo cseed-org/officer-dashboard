@@ -6,6 +6,7 @@ import (
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,15 +16,20 @@ func (c *Ctx) contactsList() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	var text, kind, topic, spoken, support string
+	var text, typeID, topic, spoken string
 	if err := c.query(func(r *validate.Reader) {
 		spoken = r.Str("hasSpokenForUs", validate.S{Enum: []string{"true", "false"}}).V
-		support = r.Str("clubSupport", validate.S{Enum: []string{"true", "false"}}).V
+		refuseOldContactType(r, "clubSupport")
 		text = r.Str("q", validate.S{Trim: true, Max: 100}).V
-		kind = r.Str("type", validate.S{Enum: []string{"speaker", "mentor", "both"}}).V
+		typeID = r.Str("type", validate.S{Max: 64}).V
 		topic = r.Str("topic", validate.S{Trim: true, Max: 100}).V
 	}); err != nil {
 		return err
+	}
+	if typeID != "" {
+		if err := knownContactTypes(c.Context(), c.S.db.Read(), []string{typeID}); err != nil {
+			return err
+		}
 	}
 	rows, err := c.S.db.Read().Contacts(c.Context())
 	if err != nil {
@@ -34,10 +40,7 @@ func (c *Ctx) contactsList() error {
 		if spoken != "" && v.HasSpokenForUs != (spoken == "true") {
 			continue
 		}
-		if support != "" && v.ClubSupport != (support == "true") {
-			continue
-		}
-		if kind != "" && v.Type != kind && v.Type != "both" {
+		if typeID != "" && !slices.Contains(v.Types, typeID) {
 			continue
 		}
 		if topic != "" {
@@ -79,17 +82,17 @@ func (c *Ctx) contactSave(create bool) error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	var name, org, role, kind, email, linkedin, notes validate.Field[string]
-	var topics, eventIDs []string
-	var topicsSet, eventsSet bool
-	var hasSpoken, clubSupport validate.Field[bool]
+	var name, org, role, email, linkedin, notes validate.Field[string]
+	var topics, typeIDs, eventIDs []string
+	var topicsSet, typesSet, eventsSet bool
+	var hasSpoken validate.Field[bool]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		hasSpoken = r.BoolField("hasSpokenForUs")
-		clubSupport = r.BoolField("clubSupport")
+		refuseOldContactType(r, "type")
+		refuseOldContactType(r, "clubSupport")
 		name = r.Str("name", validate.S{Req: create, Trim: true, Min: 1, Max: 200})
 		org = r.Str("org", validate.S{Trim: true, Max: 200})
 		role = r.Str("role", validate.S{Trim: true, Max: 200})
-		kind = r.Str("type", validate.S{Req: create, Enum: []string{"speaker", "mentor", "both"}})
 		email = r.Str("email", validate.S{Trim: true, Max: 254})
 		linkedin = r.Str("linkedin", validate.S{Trim: true, Max: 2000})
 		notes = r.Str("notes", validate.S{Max: 10000})
@@ -105,8 +108,10 @@ func (c *Ctx) contactSave(create bool) error {
 			}
 		}
 		topicsSet = r.Raw("topics") != nil
+		typesSet = r.Raw("types") != nil
 		eventsSet = r.Raw("eventIds") != nil
 		topics = r.Strings("topics", false, 0, 30, nil, 0)
+		typeIDs = r.Strings("types", false, 0, 100, nil, 64)
 		eventIDs = r.Strings("eventIds", false, 0, 100, nil, 64)
 		for _, t := range topics {
 			if utf8.RuneCountInString(strings.TrimSpace(t)) > 100 {
@@ -145,16 +150,13 @@ func (c *Ctx) contactSave(create bool) error {
 		for _, x := range []struct {
 			f validate.Field[string]
 			p *string
-		}{{name, &v.Name}, {org, &v.Org}, {role, &v.Role}, {kind, &v.Type}, {email, &v.Email}, {linkedin, &v.LinkedIn}, {notes, &v.Notes}} {
+		}{{name, &v.Name}, {org, &v.Org}, {role, &v.Role}, {email, &v.Email}, {linkedin, &v.LinkedIn}, {notes, &v.Notes}} {
 			if x.f.Set {
 				*x.p = x.f.V
 			}
 		}
 		if hasSpoken.Set {
 			v.HasSpokenForUs = hasSpoken.V
-		}
-		if clubSupport.Set {
-			v.ClubSupport = clubSupport.V
 		}
 		if topicsSet {
 			v.Topics = []string{}
@@ -182,8 +184,16 @@ func (c *Ctx) contactSave(create bool) error {
 				}
 			}
 		}
+		if err := knownContactTypes(ctx, q, typeIDs); err != nil {
+			return err
+		}
 		if err := q.SaveContact(ctx, v); err != nil {
 			return err
+		}
+		if typesSet {
+			if err := q.SetContactTypes(ctx, id, typeIDs); err != nil {
+				return err
+			}
 		}
 		if eventsSet {
 			if err := q.SetContactEvents(ctx, id, eventIDs); err != nil {

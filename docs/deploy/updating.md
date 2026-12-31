@@ -232,7 +232,19 @@ Versions before 0.19.0 ignore `CLOUDFLARE_ACCESS_MODE` and enforce whenever the 
 [Access settings](../configuration.md#core) are set. If the mode is `report` or `off`, comment the three out
 before you go back that far, and do not run `scripts/setup apply` there.
 
-**Back to 1.5.0** from the version after it: migration 0077 (members' Discord accounts) is no obstacle.
+Migration 0077 (members' Discord accounts) is no obstacle to going back to 1.5.0. Migration 0078 is one:
+
+### Back across migration 0078 (contact types)
+
+**Don't start 1.6.1 or older on a database that a version with migration 0078 has changed,** so don't approve
+such a version while that database is in use. The migration replaces two columns of the external contacts. An
+older version starts with only the warning above, but External Contacts, the search and Buildspace + Launchpad
+then fail with `no such column`. Go back only with the backup from before the update: follow [Across a database
+change](#across-a-database-change). You lose everything that was entered or changed in the dashboard since that
+backup.
+
+The updater's own rollback after a failed update is not affected: it puts back the whole database from before
+the update.
 
 ### Back from 1.5.0 to 1.4.2 or older
 

@@ -549,9 +549,9 @@ func TestPlanAutoAssignPrefersTopicOnTies(t *testing.T) {
 		Cohorts:  []store.LaunchpadCohort{{ID: "c", Status: "active"}},
 		Projects: []store.BuildspaceProject{{ID: "hw", Track: "Hardware", Stage: "Building", CohortID: "c", MentorIDs: []string{}}},
 		Mentors: []store.BuildspaceMentor{
-			{ID: "sw", Type: "mentor", Available: true, Topics: []string{"Product"}},
-			{ID: "hwm", Type: "mentor", Available: true, Topics: []string{"Prototyping", "hardware"}},
-			{ID: "off", Type: "mentor", Available: false, Topics: []string{"Hardware"}},
+			{ID: "sw", MentorType: true, Available: true, Topics: []string{"Product"}},
+			{ID: "hwm", MentorType: true, Available: true, Topics: []string{"Prototyping", "hardware"}},
+			{ID: "off", MentorType: true, Available: false, Topics: []string{"Hardware"}},
 		},
 	}
 	for seedN := 0; seedN < 5; seedN++ {

@@ -65,7 +65,7 @@ are in `home-grid.css`. No CSS framework and no fonts from another origin.
 - **Text** is `--text` or `--muted`. `--positive`, `--negative`, `--attention` and `--info` carry meaning only.
 - **Categorical colour.** `data-hue` sets `--hue` for dots, bars, icons and tints (`--tint`). Text beside a mark keeps
   a text token. Take the hue of a status, budget category or person from `lib/colors.ts`, so the same thing has the
-  same colour everywhere.
+  same colour everywhere. Officers pick the hue of a contact type from `TAG_HUES`, which has four more.
 - **Yellow** (`--brand`) marks the current place, a resize handle in use, the inner focus line, a setting that search
   found and the storage meter. Never text, a button fill or the only sign of a state.
 - **Type.** System sans, tabular figures in numeric columns, `--mono` only for codes and secrets. Work pages take
@@ -272,7 +272,8 @@ What each page holds is in [docs/frontend.md](../../docs/frontend.md#people-page
 - **Officers.** Sign-in problems are one line that names each person.
 - **Invitations.** Discord message and Copy link are two choices, and at least one stays on. The result says "DM sent ✓",
   or gives the reason and leaves the link to copy.
-- **External contacts.** Someone who is several things is in each tab. "Last reached out" comes from the outreach log,
+- **External contacts.** Someone with several types is in each tab. A type's color is one of ten named swatches
+  (`TAG_HUES`), never the only sign: the name is always beside it. "Last reached out" comes from the outreach log,
   not from profile edits.
 - **Members.** An edit lists each changed field, old and new, before it is saved, and needs an audit note.
 - Dangerous changes to a person or an account ask first and name who is affected.

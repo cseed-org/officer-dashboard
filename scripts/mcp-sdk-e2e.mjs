@@ -106,7 +106,7 @@ log('create_event →', ev.id, ev.name, ev.startsAt);
 const need = await client.callTool({ name: 'set_event_design_need', arguments: { id: ev.id, body: { designNeed: 'needed' } } });
 log('set_event_design_need →', need.isError ? 'ERROR ' + text(need) : 'ok');
 
-const contact = await client.callTool({ name: 'create_contact', arguments: { body: { name: 'Dr. Agent Speaker', type: 'speaker', org: 'MCP Labs', topics: ['AI agents'] } } });
+const contact = await client.callTool({ name: 'create_contact', arguments: { body: { name: 'Dr. Agent Speaker', types: ['speaker'], org: 'MCP Labs', topics: ['AI agents'] } } });
 const cid = JSON.parse(text(contact)).contact.id;
 const outreach = await client.callTool({ name: 'log_outreach', arguments: { id: cid, body: { date: '2026-11-15T10:00:00-08:00', channel: 'email', outcome: 'interested', note: 'Sent by agent' } } });
 log('create_contact + log_outreach →', cid, outreach.isError ? 'ERROR ' + text(outreach) : 'ok');

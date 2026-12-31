@@ -127,7 +127,7 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", draftEvent, e.officer())).str("event", "id")
-	contact := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "speaker"}, e.officer())).str("contact", "id")
+	contact := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "types": []string{"speaker"}}, e.officer())).str("contact", "id")
 	if contact == "" {
 		t.Fatal("no contact id")
 	}
@@ -160,7 +160,7 @@ func TestOfficerWritesRecheckTheAccountAtCommit(t *testing.T) {
 		{"DELETE", "/api/events/" + id, nil},
 		{"POST", "/api/people/reviews/nope", map[string]any{"decision": "reject"}},
 		{"POST", "/api/people/holds/nope", map[string]any{"decision": "discard"}},
-		{"POST", "/api/contacts", map[string]any{"name": "Late", "type": "speaker"}},
+		{"POST", "/api/contacts", map[string]any{"name": "Late", "types": []string{"speaker"}}},
 		{"PATCH", "/api/contacts/" + contact, map[string]any{"name": "Late"}},
 		{"POST", "/api/contacts/" + contact + "/outreach", map[string]any{"date": "2026-11-01T10:00:00Z", "channel": "email", "outcome": "interested"}},
 		{"DELETE", "/api/contacts/" + contact, nil},

@@ -75,7 +75,6 @@ export function relative(v: string | null | undefined, now = Date.now()): string
 /** "budget vs actual" → "Budget vs actual". */
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export const CONTACT_TYPE_LABEL = { speaker: 'Speaker', mentor: 'Mentor', both: 'Speaker and mentor' } as const;
 
 export const STATUS_LABEL: Record<PurchaseStatus, string> = {
   draft: 'draft',

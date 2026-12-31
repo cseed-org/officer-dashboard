@@ -220,7 +220,7 @@ test('M-061: a committed write succeeds when its contract module cannot load', a
   // client.ts alone has no eager zod consumer: emulate the lazy Contacts route.
   await page.goto('/__regression');
   let writes = 0; await page.route('**/api/contacts', (r) => { writes++; return json(r, { contact: { ...data['/api/contacts'].items[0], id: 'saved' } }); });
-  const result = await page.evaluate(async () => { const path = '/src/lib/api/client.ts'; const { api } = await import(/* @vite-ignore */ path); return api('contactCreate', { body: { name: 'Saved once', type: 'speaker' } }).then(() => 'saved', () => 'failed'); });
+  const result = await page.evaluate(async () => { const path = '/src/lib/api/client.ts'; const { api } = await import(/* @vite-ignore */ path); return api('contactCreate', { body: { name: 'Saved once', types: ['speaker'] } }).then(() => 'saved', () => 'failed'); });
   expect(result).toBe('saved'); expect(writes).toBe(1);
 });
 test('M-078: design comment and upload mutations share the stage-action busy state', async ({ page }) => {

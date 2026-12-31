@@ -19,6 +19,7 @@ const ENTITY_TYPES: [string, string][] = [
   ['design_request,design_request_comment,design_request_file', 'Design requests'],
   ['member,members,attendee,match_review', 'Members'],
   ['contact', 'Contacts'],
+  ['contact_type', 'Contact types'],
   ['program,program_track', 'Programs'],
   ['buildspace_launchpad_account,buildspace_launchpad_activity,buildspace_launchpad_cohort,buildspace_launchpad_person,buildspace_launchpad_project,buildspace_launchpad_schedule', 'Launchpad'],
   ['user,officer_profile,user_prefs', 'Officers'],

@@ -547,7 +547,7 @@ func (c *Ctx) launchpadMentorInvite() error {
 			return err
 		}
 		m := b.Mentor(contactID)
-		if m == nil || !m.IsMentorType() {
+		if m == nil || !m.MentorType {
 			return notFoundErr("Mentor contact not found")
 		}
 		if email == "" {
@@ -694,7 +694,7 @@ func planAutoAssign(b *store.Buildspace, cohortID string, intn func(int) int) ([
 	var mentors []*store.BuildspaceMentor
 	for i := range b.Mentors {
 		m := &b.Mentors[i]
-		if m.IsMentorType() && m.Available && hasCapacity(m, m.Load) {
+		if m.MentorType && m.Available && hasCapacity(m, m.Load) {
 			mentors = append(mentors, m)
 		}
 	}
@@ -810,7 +810,7 @@ func (c *Ctx) launchpadAutoAssign() error {
 			}
 			seen[p.ID] = true
 			m := b.Mentor(a.MentorID)
-			if m == nil || !m.IsMentorType() || !m.Available {
+			if m == nil || !m.MentorType || !m.Available {
 				return stale
 			}
 			added[m.ID]++

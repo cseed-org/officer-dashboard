@@ -17,7 +17,7 @@ function tokens(selector) {
 const light = tokens(":root");
 const dark = tokens(':root[data-theme="dark"]');
 const THEMES = { light, dark: { ...light, ...dark } };
-const HUES = ["blue", "amber", "teal", "coral", "violet", "green"].map((hue) => `--c-${hue}`);
+const HUES = ["blue", "amber", "teal", "coral", "violet", "green", "pink", "brown", "olive", "slate"].map((hue) => `--c-${hue}`);
 
 const channels = (hex) => {
   assert.match(hex ?? "", /^#[0-9a-f]{6}$/i, "a colour written as #rrggbb");
@@ -44,6 +44,7 @@ const PAIRS = [
   ["--info", ["--surface"], TEXT],
   ["--bg", ["--text"], TEXT],
   ["--control", ["--surface"], MARK],
+  ...HUES.map((hue) => [hue, ["--surface"], MARK]),
   // The focus ring, the current page and the meter. On a light surface yellow is 1.5:1: the ring around
   // it in --text, the weight or the words have to say it there.
   ["--brand", ["--bg", "--surface", "--sunken", "--line"], MARK, "dark"],
@@ -70,6 +71,20 @@ for (const [theme, value] of Object.entries(THEMES)) {
     assert.deepEqual(low, [], "change the colour in web/src/styles/tokens.css");
   });
 }
+
+test("the check on a contact type's swatch stands out on each colour, in both themes", () => {
+  const sheet = readFileSync(new URL("../web/src/ui/views/contacts/contacts.css", import.meta.url), "utf8");
+  const dot = /\.contact-type-swatch-dot \{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+  assert.match(dot, /background:var\(--hue\)/);
+  const check = /(?:^|;)color:var\((--[\w-]+)\)/.exec(dot)?.[1];
+  assert.ok(check, "the check's colour is a token");
+  const low = [];
+  for (const [theme, value] of Object.entries(THEMES)) for (const hue of HUES) {
+    const r = ratio(channels(value[check] ?? light[check]), channels(value[hue]));
+    if (r < MARK) low.push(`${check} on ${hue} in ${theme}: ${r.toFixed(2)}:1, needs ${MARK}:1`);
+  }
+  assert.deepEqual(low, []);
+});
 
 test("no colour waits for a system theme: the page is always light or dark", () => {
   assert.ok(Object.keys(dark).length > 20);

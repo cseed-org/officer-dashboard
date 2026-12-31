@@ -8,12 +8,11 @@ import (
 
 type Contact struct {
 	HasSpokenForUs bool              `json:"hasSpokenForUs"`
-	ClubSupport    bool              `json:"clubSupport"`
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
 	Org            string            `json:"org"`
 	Role           string            `json:"role"`
-	Type           string            `json:"type"`
+	Types          []string          `json:"types"` // contact type ids, in the order of the types
 	Topics         []string          `json:"topics"`
 	Email          string            `json:"email"`
 	LinkedIn       string            `json:"linkedin"`
@@ -48,15 +47,16 @@ type ContactOutreach struct {
 func (q *Queries) Contacts(ctx context.Context) ([]Contact, error) { return q.contacts(ctx, "") }
 func (q *Queries) contacts(ctx context.Context, id string) ([]Contact, error) {
 	out := []Contact{}
-	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us,club_support FROM contacts WHERE (?1='' OR id=?1) ORDER BY name COLLATE NOCASE,id`, id)).each(func(rows *sql.Rows) error {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us FROM contacts WHERE (?1='' OR id=?1) ORDER BY name COLLATE NOCASE,id`, id)).each(func(rows *sql.Rows) error {
 		var c Contact
 		var topics string
-		if err := rows.Scan(&c.ID, &c.Name, &c.Org, &c.Role, &c.Type, &topics, &c.Email, &c.LinkedIn, &c.Notes, &c.CreatedAt, &c.UpdatedAt, &c.HasSpokenForUs, &c.ClubSupport); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Org, &c.Role, &topics, &c.Email, &c.LinkedIn, &c.Notes, &c.CreatedAt, &c.UpdatedAt, &c.HasSpokenForUs); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(topics), &c.Topics); err != nil {
 			return err
 		}
+		c.Types = []string{}
 		c.Events = []ContactEvent{}
 		c.Outreach = []ContactOutreach{}
 		out = append(out, c)
@@ -64,10 +64,22 @@ func (q *Queries) contacts(ctx context.Context, id string) ([]Contact, error) {
 	}); err != nil {
 		return nil, err
 	}
-	// Load relations in two queries rather than issuing queries per contact.
+	// Load relations in one query each rather than issuing queries per contact.
 	byID := map[string]*Contact{}
 	for i := range out {
 		byID[out[i].ID] = &out[i]
+	}
+	if err := iter(q.q.QueryContext(ctx, `SELECT l.contact_id,l.type_id FROM contact_type_links l JOIN contact_types t ON t.id=l.type_id WHERE (?1='' OR l.contact_id=?1) ORDER BY t.position,t.id`, id)).each(func(rows *sql.Rows) error {
+		var contactID, typeID string
+		if err := rows.Scan(&contactID, &typeID); err != nil {
+			return err
+		}
+		if c := byID[contactID]; c != nil {
+			c.Types = append(c.Types, typeID)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if err := iter(q.q.QueryContext(ctx, `SELECT ce.contact_id,e.id,e.name,coalesce(e.starts_at,''),e.tentative_from,e.tentative_to FROM contact_events ce JOIN events e ON e.id=ce.event_id WHERE (?1='' OR ce.contact_id=?1) ORDER BY e.starts_at_ms DESC,e.id`, id)).each(func(rows *sql.Rows) error {
 		var contactID string
@@ -115,12 +127,14 @@ func (q *Queries) ContactByID(ctx context.Context, id string) (*Contact, error) 
 	}
 	return nil, ErrNotFound
 }
+
+// SaveContact writes the contact's own fields; SetContactTypes and SetContactEvents write its links.
 func (q *Queries) SaveContact(ctx context.Context, c Contact) error {
 	topics, err := json.Marshal(c.Topics)
 	if err != nil {
 		return err
 	}
-	_, err = q.q.ExecContext(ctx, `INSERT INTO contacts(id,name,org,role,type,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us,club_support) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,org=excluded.org,role=excluded.role,type=excluded.type,topics=excluded.topics,email=excluded.email,linkedin=excluded.linkedin,notes=excluded.notes,updated_at=excluded.updated_at,has_spoken_for_us=excluded.has_spoken_for_us,club_support=excluded.club_support`, c.ID, c.Name, c.Org, c.Role, c.Type, string(topics), c.Email, c.LinkedIn, c.Notes, c.CreatedAt, c.UpdatedAt, c.HasSpokenForUs, c.ClubSupport)
+	_, err = q.q.ExecContext(ctx, `INSERT INTO contacts(id,name,org,role,topics,email,linkedin,notes,created_at,updated_at,has_spoken_for_us) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,org=excluded.org,role=excluded.role,topics=excluded.topics,email=excluded.email,linkedin=excluded.linkedin,notes=excluded.notes,updated_at=excluded.updated_at,has_spoken_for_us=excluded.has_spoken_for_us`, c.ID, c.Name, c.Org, c.Role, string(topics), c.Email, c.LinkedIn, c.Notes, c.CreatedAt, c.UpdatedAt, c.HasSpokenForUs)
 	return err
 }
 func (q *Queries) SetContactEvents(ctx context.Context, id string, ids []string) error {

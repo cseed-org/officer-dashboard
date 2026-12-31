@@ -1,14 +1,14 @@
-import type { Contact } from "../../../lib/contracts";
+import type { Contact, ContactType } from "../../../lib/contracts";
 import { PersonFacts, PersonSection } from "../../components/PersonDrawer";
-import { PeopleChip } from "../../components/PeopleTable";
-import { CONTACT_TYPE_HUE } from "../../../lib/colors";
-import { CONTACT_TYPE_LABEL, safeUrl, fmtDate, fmtDateTime, fmtEventDate, eventIsPast } from "../../../lib/format";
+import { safeUrl, fmtDate, fmtDateTime, fmtEventDate, eventIsPast } from "../../../lib/format";
 import type { usePresence } from "../../../lib/live";
 import { RichTextView } from "../../richtext/RichTextView";
 import { outcomeLabel, label } from "./labels";
+import { TypeChips, typesOf } from "./types";
 
-export function ContactOverview({ contact, presence, showNotes }: {
+export function ContactOverview({ contact, types, presence, showNotes }: {
   contact: Contact;
+  types: ContactType[];
   presence: ReturnType<typeof usePresence>;
   /** Also without notes: someone is writing the first. */
   showNotes: boolean;
@@ -23,7 +23,7 @@ export function ContactOverview({ contact, presence, showNotes }: {
             ["LinkedIn", linkedin && <a href={linkedin} target="_blank" rel="noopener noreferrer">{linkedin.replace(/^https:\/\/(www\.)?/, "")}</a>],
             ["Organization", contact.org],
             ["Role", contact.role],
-            ["Type", <><PeopleChip hue={CONTACT_TYPE_HUE[contact.type]}>{CONTACT_TYPE_LABEL[contact.type]}</PeopleChip>{contact.clubSupport && <> <PeopleChip hue="green">Club support</PeopleChip></>}</>],
+            ["Type", !!typesOf(contact.types, types).length && <TypeChips ids={contact.types} types={types} />],
             ["Has spoken for us", contact.hasSpokenForUs ? "Yes" : "Not yet"],
             ["Topics", contact.topics.join(" · ")],
             ["Last reached out by", contact.lastOutreach && `${contact.lastOutreach.officerName} · ${fmtDate(contact.lastOutreach.date)}`],
@@ -35,7 +35,7 @@ export function ContactOverview({ contact, presence, showNotes }: {
           <RichTextView value={contact.notes} presence={presence} />
         </PersonSection>
       )}
-      <PersonSection title={contact.type === "mentor" ? "Events with us" : "Spoke at"}>
+      <PersonSection title={contact.types.includes("speaker") ? "Spoke at" : "Events with us"}>
         <span class="stack-tight"><Past c={contact} /></span>
       </PersonSection>
     </>

@@ -20,7 +20,7 @@ async function jumpTo(page: Page, name: string) {
 }
 
 async function makeContact(page: Page, name: string, data: Record<string, unknown> = {}) {
-  const r = await page.request.post('/api/contacts', { data: { name, type: 'speaker', ...data } });
+  const r = await page.request.post('/api/contacts', { data: { name, types: ['speaker'], ...data } });
   expect(r.ok()).toBe(true);
   return (await r.json()).contact as { id: string; name: string };
 }

@@ -228,7 +228,8 @@ func scaleFill(tx *sql.Tx, n scaleSize) error {
 			fmt.Sprintf("n-%06d", i), pick("bs-moss", "bs-lumen", "bs-sprout"), now.AddDate(0, 0, -i%300).Format(time.DateOnly), i+1)
 	}
 	for i := range n.contacts {
-		exec(`INSERT INTO contacts(id,name,org,type,topics,email,created_at,updated_at) VALUES(?,?,'Example Labs','speaker','["Design"]',?,1,1)`, fmt.Sprintf("c-%04d", i), pick(first...)+" "+pick(last...), fmt.Sprintf("c%d@speaker.example", i))
+		exec(`INSERT INTO contacts(id,name,org,topics,email,created_at,updated_at) VALUES(?,?,'Example Labs','["Design"]',?,1,1)`, fmt.Sprintf("c-%04d", i), pick(first...)+" "+pick(last...), fmt.Sprintf("c%d@speaker.example", i))
+		exec(`INSERT INTO contact_type_links(contact_id,type_id) VALUES(?,'speaker')`, fmt.Sprintf("c-%04d", i))
 		exec(`INSERT INTO contact_outreach(id,contact_id,officer_id,date,channel,outcome,created_at) VALUES(?,?,'user-priya','2026-10-01','email','awaiting_reply',1)`, fmt.Sprintf("o-%04d", i), fmt.Sprintf("c-%04d", i))
 	}
 	exec(`INSERT INTO cloudflare_sync_state(kind,last_success) VALUES('members',?) ON CONFLICT(kind) DO UPDATE SET last_success=excluded.last_success`, now.UnixMilli())

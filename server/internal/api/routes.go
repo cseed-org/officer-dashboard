@@ -197,6 +197,11 @@ func (s *Server) routes(mux *http.ServeMux) map[string]need {
 	h("DELETE /api/contacts/{id}", (*Ctx).contactDelete, officer.andMore())
 	h("POST /api/contacts/{id}/outreach", (*Ctx).contactOutreachCreate, officer)
 
+	h("GET /api/contact-types", (*Ctx).contactTypesList, officer)
+	h("POST /api/contact-types", (*Ctx).contactTypeCreate, officer)
+	h("PATCH /api/contact-types/{id}", (*Ctx).contactTypeUpdate, officer)
+	h("DELETE /api/contact-types/{id}", (*Ctx).contactTypeDelete, officer)
+
 	h("GET /api/events", (*Ctx).eventsList, officer)
 	h("POST /api/events", (*Ctx).eventCreate, officer.andMore())
 	h("POST /api/events/import", (*Ctx).eventsImport, officer)

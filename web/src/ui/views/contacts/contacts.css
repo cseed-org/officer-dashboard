@@ -9,6 +9,30 @@
   .contact-phone-words {display:inline;}
   .tidy-people .tt td.tt-phone-status:has(.contact-last-outreach) {max-width:49vw;}
 }
+/* The types: tabs that scroll when they don't fit, then the buttons that edit the open one and add another. */
+.contact-types-bar {display:flex;align-items:center;gap:2px;min-width:0;border-bottom:1px solid var(--line);}
+.contact-types-bar > .tabs {flex:0 1 auto;min-width:0;border-bottom:0;}
+.contact-types-bar > .icon-btn {flex:none;}
+@media (max-width:767px) {
+  .contact-types-bar {margin-inline:-16px;padding-inline-end:8px;}
+  .contact-types-bar > .tabs {padding-inline-start:16px;}
+  .contact-types-bar .tab {min-height:44px;padding-inline:8px;font-size:var(--fs-13);}
+}
+/* One line of whole chips: those past the room are measured but not drawn, and "+N" counts them. */
+.contact-type-line {position:relative;display:flex;align-items:center;gap:6px;overflow:hidden;}
+.contact-type-line > .people-chip {flex:none;}
+.contact-type-line > .people-chip:first-child {flex:0 1 auto;min-width:0;}
+.contact-type-line > .people-chip[data-over] {position:absolute;inset-inline-start:0;visibility:hidden;}
+.contact-type-line > .muted {flex:none;}
+.contact-type-option {gap:6px;max-width:100%;}
+.contact-type-create {min-height:30px;padding-inline:8px;font-size:var(--fs-13);}
+.contact-type-swatches {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;}
+.contact-type-swatch {position:relative;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius-control);font-size:var(--fs-13);cursor:pointer;}
+.contact-type-swatch:hover {background:var(--hover);}
+.contact-type-swatch:has(:checked) {border-color:var(--text);font-weight:600;}
+.contact-type-swatch:has(:focus-visible) {outline:2px solid var(--text);outline-offset:2px;}
+.contact-type-swatch input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit;}
+.contact-type-swatch-dot {flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--hue);color:var(--surface);}
 .speakers-fieldset {
   border: 0;
   padding: 0;

@@ -48,7 +48,7 @@ async function sampleRecords(page: Page) {
   if (!(await has('/api/programs', 'Robotics drop-in')))
     await post('/api/programs', { trackId: 'buildspace', name: 'Robotics drop-in', weekday: 3, startTime: '18:00', durationMin: 90, location: 'The Nest', startsOn: '2027-01-06', endsOn: '2027-03-10', description: 'Open shop time for robot teams.' });
   if (!(await has('/api/contacts', 'Jordan Lee')))
-    await post('/api/contacts', { name: 'Jordan Lee', org: 'Northwind Ventures', role: 'Partner', type: 'speaker', notes: 'Prefers mornings.' });
+    await post('/api/contacts', { name: 'Jordan Lee', org: 'Northwind Ventures', role: 'Partner', types: ['speaker'], notes: 'Prefers mornings.' });
 }
 
 const coordinator = async (page: Page) => {

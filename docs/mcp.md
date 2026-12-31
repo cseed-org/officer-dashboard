@@ -26,7 +26,7 @@ A connection ends 180 days after it was allowed, however often it is used. Conne
 
 ## Tools
 
-92 tools, one per API endpoint. Deletes, period closes, replacing a year's budgets or the Buildspace schedule, and purchase
+96 tools, one per API endpoint. Deletes, period closes, replacing a year's budgets or the Buildspace schedule, and purchase
 transitions are marked `destructiveHint`, so clients ask first. Unknown or missing arguments are refused with the list of
 valid ones.
 

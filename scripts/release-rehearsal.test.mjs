@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { afterUpgrade, compare, coverage, snapshot } from './tests/release-rehearsal/compare.mjs';
@@ -101,4 +102,22 @@ test('only the managed event inherits public text, only on upgrade', t => {
   const bad = snapshot(db, names);
   assert.throws(() => compare(afterUpgrade(before, bad), bad), /events row 2 .* changed column luma_description/);
   assert.throws(() => compare(updated, bad), /events row 2/);
+});
+
+test('contacts keep their old type and club support as links, only on upgrade', t => {
+  const db = fixture(t);
+  db.exec(`
+    CREATE TABLE contacts(id TEXT PRIMARY KEY, name TEXT, type TEXT NOT NULL CHECK(type IN ('speaker','mentor','both')),
+      club_support INTEGER NOT NULL DEFAULT 0 CHECK(club_support IN (0,1)));
+    INSERT INTO contacts VALUES('s','S','speaker',0),('m','M','mentor',1),('b','B','both',1);
+  `);
+  const before = snapshot(db, ['old.sql']);
+  const name = '0078_contact_types.sql';
+  db.exec(readFileSync(new URL('../server/internal/store/migrations/' + name, import.meta.url), 'utf8'));
+  db.exec(`INSERT INTO schema_migrations VALUES('${name}',2)`);
+  const updated = snapshot(db, ['old.sql', name]);
+  compare(afterUpgrade(before, updated), updated);
+  db.exec("DELETE FROM contact_type_links WHERE contact_id='b' AND type_id='mentor'");
+  const bad = snapshot(db, ['old.sql', name]);
+  assert.throws(() => compare(afterUpgrade(before, bad), bad), /contact_type_links row \d .* missing/);
 });

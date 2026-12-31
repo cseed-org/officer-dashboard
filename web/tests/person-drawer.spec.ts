@@ -354,7 +354,7 @@ test('Members: an officer with no membership record opens in the drawer, not on 
 test('External Contacts: open, stats, edit in a record pop-up, Back closes', async ({ page }) => {
   await devLogin(page, 'officer');
   const name = `Drawer ${Date.now().toString(36)}`;
-  const made = await page.request.post('/api/contacts', { data: { name, org: 'Drawer Labs', type: 'mentor', email: 'drawer@example.org' } });
+  const made = await page.request.post('/api/contacts', { data: { name, org: 'Drawer Labs', types: ['mentor'], email: 'drawer@example.org' } });
   const id = (await made.json()).contact.id as string;
   try {
     await page.goto('/contacts');

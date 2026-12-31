@@ -101,12 +101,17 @@ const TOOLS = {
   designRequestDelete: { name: 'delete_design_request', title: 'Delete design request', hint: 'destructive', description: 'Delete a design request. Ask the officer to confirm first.' },
 
   // ── external contacts ──
-  contactsList: { name: 'list_contacts', title: 'List external contacts', outside: true, hint: 'read', description: 'External contacts (speakers and mentors). Filters: q, type, topic, hasSpokenForUs, clubSupport.' },
+  contactsList: { name: 'list_contacts', title: 'List external contacts', outside: true, hint: 'read', description: 'External contacts: speakers, mentors, club support and the officers\' own types. Filters: q, type (one contact type id), topic, hasSpokenForUs.' },
   contactDetail: { name: 'get_contact', title: 'Get contact', outside: true, hint: 'read', description: 'One external contact with speaking history and outreach log.' },
-  contactCreate: { name: 'create_contact', title: 'Create contact', description: 'Add an external contact.' },
-  contactUpdate: { name: 'update_contact', title: 'Update contact', description: 'Edit an external contact (partial update).' },
+  contactCreate: { name: 'create_contact', title: 'Create contact', description: 'Add an external contact. `types` is a list of contact type ids from list_contact_types; the built-in ones are speaker, mentor and club_support (shown on the Officers page).' },
+  contactUpdate: { name: 'update_contact', title: 'Update contact', description: 'Edit an external contact (partial update). `types` replaces all of its contact type ids.' },
   contactOutreachCreate: { name: 'log_outreach', title: 'Log outreach', description: 'Record outreach to a contact (channel, outcome, notes).' },
   contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact and any linked Launchpad portal account (that needs manage_launchpad). Ask the officer to confirm first.' },
+
+  contactTypesList: { name: 'list_contact_types', title: 'List contact types', hint: 'read', description: 'The types an external contact can have: id, name, color (hue), whether it is built in and how many contacts have it.' },
+  contactTypeCreate: { name: 'create_contact_type', title: 'Create contact type', description: 'Add a contact type with a name (1 to 40 characters, unique ignoring case) and a color.' },
+  contactTypeUpdate: { name: 'update_contact_type', title: 'Update contact type', hint: 'idempotent', description: 'Rename or recolor a contact type, also a built-in one. Its id stays the same.' },
+  contactTypeDelete: { name: 'delete_contact_type', title: 'Delete contact type', hint: 'destructive', description: 'Delete a contact type and take it off every contact that has it; the contacts stay. Built-in types cannot be deleted. Tell the officer how many contacts have it (list_contact_types) and ask them to confirm first.' },
 
   // ── members ──
   membersList: { name: 'list_members', title: 'List members', outside: true, hint: 'read', omit: ['removed', 'rows'], description: 'Search club members (the D1 mirror). `major` can hold several majors separated by commas, as in "Art, Design"; never split on "/" or "and". When you count by major, count each of them, ignoring case, once for a member.' },

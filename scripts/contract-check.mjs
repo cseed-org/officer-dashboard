@@ -44,7 +44,7 @@ async function check(resources, signal) {
 const bundle = join(work, 'contracts.mjs');
 await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { ENDPOINTS as DEV_ENDPOINTS } from './src/core/dev-contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
 signal.throwIfAborted();
-const { ApiError, LINK_ICONS, ...contracts } = await import(pathToFileURL(bundle).href);
+const { ApiError, LINK_ICONS, TAG_HUES, ...contracts } = await import(pathToFileURL(bundle).href);
 const ENDPOINTS = { ...contracts.ENDPOINTS, ...contracts.DEV_ENDPOINTS };
 // M-012: every code the server emits must fit the published ApiError schema.
 for (const dir of ['server/internal/api', 'server/internal/live']) for (const name of readdirSync(join(root, dir)).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
@@ -719,7 +719,7 @@ must((await call('search', { who: officer, query: { q: 'tentative mixer' } })).j
 must((await call('officerActivity', { who: officer, params: { id: 'user-priya' } })).json.items.some((i) => i.id === tentativeId && i.at === '' && i.status === 'tentative'), 'tentative events are in person activity');
 await call('meStats', { who: officer });
 await call('calendarFeed', { who: officer, query: { start: '2026-11-01', end: '2026-12-31' } });
-const tentativeContact = await call('contactCreate', { who: officer, body: { name: 'Tentative speaker', type: 'both', eventIds: [tentativeId] } });
+const tentativeContact = await call('contactCreate', { who: officer, body: { name: 'Tentative speaker', types: ['speaker', 'mentor'], eventIds: [tentativeId] } });
 must(tentativeContact.json.contact.events[0]?.tentativeTo === '2026-12-05', 'contact events carry the tentative range', tentativeContact.json.contact);
 await call('contactsList', { who: officer });
 // V0.3: a draft with the handoff fields, a cover, the pasted Luma link, then delete.
@@ -902,7 +902,7 @@ await call('meStats', { who: officer });
   const tok = await (await fetch(`${base}/oauth/token`, { signal, method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code: back.searchParams.get('code'), code_verifier: verifier, client_id: client.client_id, redirect_uri: 'http://127.0.0.1:9/callback' }) })).json();
   must(typeof tok.access_token === 'string' && typeof tok.refresh_token === 'string', 'code exchanges for tokens');
   const rpc = (body, bearer = tok.access_token) => fetch(`${base}/mcp`, { signal, method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) });
-  const created = await (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_contact', arguments: { body: { name: 'Agent Contact', type: 'speaker' } } } })).json();
+  const created = await (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_contact', arguments: { body: { name: 'Agent Contact', types: ['speaker'] } } } })).json();
   must(created.result && created.result.isError === false, 'MCP tool call creates a contact as the officer', created);
   const agents = await call('agentsList', { who: officer });
   const agent = agents.json.agents.find((a) => a.clientName === 'Contract agent');
@@ -1238,16 +1238,36 @@ await call('cloudflareSync',{who:directorA});
 await call('cloudflareSync',{who:officer,expect:403});
 
 // Speakers CRM: all writes as an officer, dated outreach independent of profile edits.
-const contact = await call('contactCreate', { who: officer, body: { name: 'Contract speaker', org: 'CSEED example', type: 'both', topics: ['Climate tech'], eventIds: [eventId] } });
+const contact = await call('contactCreate', { who: officer, body: { name: 'Contract speaker', org: 'CSEED example', types: ['mentor', 'speaker'], topics: ['Climate tech'], eventIds: [eventId] } });
 const contactParams = { id: contact.json.contact.id };
-await call('contactsList', { who: officer, query: { q: 'contract', type: 'mentor', topic: 'Climate tech' } });
+must(contact.json.contact.types.join() === 'speaker,mentor', 'a contact has its types in their order', contact.json.contact);
+must((await call('contactsList', { who: officer, query: { q: 'contract', type: 'mentor', topic: 'Climate tech' } })).json.items.length === 1, 'the type filter finds a contact with several types');
+await call('contactsList', { who: officer, query: { type: 'both' }, expect: 400 });
+// Contact types: made, recolored and deleted by an officer. Deleting one only takes the tag off.
+{
+  const { type } = (await call('contactTypeCreate', { who: officer, body: { name: ' Contract donor ', hue: 'pink' } })).json;
+  const params = { id: type.id };
+  must(type.name === 'Contract donor' && !type.builtin && type.contacts === 0, 'a new contact type', type);
+  await call('contactTypeCreate', { who: officer, body: { name: 'contract DONOR', hue: 'blue' }, expect: 409 });
+  await call('contactTypeCreate', { who: officer, body: { name: 'x'.repeat(41), hue: 'blue' }, expect: 400 });
+  await call('contactTypeCreate', { who: officer, body: { name: 'Contract other', hue: '#ff0000' }, expect: 400 });
+  for (const hue of TAG_HUES) await call('contactTypeUpdate', { who: officer, params, body: { hue } });
+  await call('contactTypeUpdate', { who: officer, params: { id: 'missing' }, body: { name: 'Nobody' }, expect: 404 });
+  await call('contactUpdate', { who: officer, params: contactParams, body: { types: [type.id, 'speaker'] } });
+  await call('contactUpdate', { who: officer, params: contactParams, body: { types: ['missing'] }, expect: 400 });
+  const types = (await call('contactTypesList', { who: officer })).json.items;
+  must(types.map((t) => t.id).join() === ['speaker', 'mentor', 'club_support', type.id].join() && types[3].contacts === 1, 'contact types come in order, with their contacts', types);
+  await call('contactTypeDelete', { who: officer, params: { id: 'mentor' }, expect: 409 });
+  await call('contactTypeDelete', { who: officer, params });
+  must((await call('contactDetail', { who: officer, params: contactParams })).json.contact.types.join() === 'speaker', 'deleting a type keeps its contacts');
+}
 await call('contactDetail', { who: officer, params: contactParams });
 await call('contactUpdate', { who: officer, params: contactParams, body: { notes: 'General context', email: 'speaker@example.org' } });
 await call('contactOutreachCreate', { who: officer, params: contactParams, body: { date: '2026-10-30T12:00:00-07:00', channel: 'email', outcome: 'interested', note: 'Send the outline' } });
 const backdated = await call('contactOutreachCreate', { who: directorA, params: contactParams, body: { date: '2026-10-29T12:00:00Z', channel: 'linkedin', outcome: 'awaiting_reply' } });
 must(backdated.json.contact.lastOutreach.officerId === 'user-priya', 'backdated outreach does not replace latest contact');
 await call('search', { who: officer, query: { q: 'Contract speaker' } });
-await call('contactCreate', { who: officer, body: { name: '', type: 'speaker' }, expect: 400 });
+await call('contactCreate', { who: officer, body: { name: '', types: ['speaker'] }, expect: 400 });
 await call('contactUpdate', { who: officer, params: contactParams, body: { eventIds: ['missing'] }, expect: 400 });
 await call('contactDelete', { who: officer, params: contactParams });
 await call('contactDetail', { who: officer, params: contactParams, expect: 404 });

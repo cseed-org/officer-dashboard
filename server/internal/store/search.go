@@ -12,7 +12,7 @@ import (
 //	request: Primary=title, A=number, B=vendor, C=status
 //	user:    Primary=name, A=title, C=email
 //	account: Primary=name, A=code, B=type
-//	contact: Primary=name, A=org, B=role, C=type
+//	contact: Primary=name, A=org, B=role, C=names of its types
 //	meeting: Primary=title, A=status, Sort=when it started (ms)
 type SearchHit struct {
 	Kind    string
@@ -107,7 +107,7 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, scope Sear
 		return nil, err
 	}
 
-	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,type,updated_at FROM contacts WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("org")+` LIKE ?1 ESCAPE '\' OR `+folded("role")+` LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE `+folded("value")+` LIKE ?1 ESCAPE '\') OR `+folded("email")+` LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
+	if err := iter(q.q.QueryContext(ctx, `SELECT id,name,org,role,COALESCE((SELECT group_concat(t.name,', ' ORDER BY t.position,t.id) FROM contact_type_links l JOIN contact_types t ON t.id=l.type_id WHERE l.contact_id=contacts.id),''),updated_at FROM contacts WHERE `+folded("name")+` LIKE ?1 ESCAPE '\' OR `+folded("org")+` LIKE ?1 ESCAPE '\' OR `+folded("role")+` LIKE ?1 ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(contacts.topics) WHERE `+folded("value")+` LIKE ?1 ESCAPE '\') OR `+folded("email")+` LIKE ?1 ESCAPE '\' ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)).each(func(rows *sql.Rows) error {
 		var h SearchHit
 		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C, &h.Sort); err != nil {
 			return err

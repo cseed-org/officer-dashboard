@@ -16,7 +16,7 @@ const tag = () => Date.now().toString(36);
 const editorIn = (scope: ReturnType<Page['locator']>, label: RegExp | string) => scope.getByRole('textbox', { name: label });
 
 async function newContact(page: Page) {
-  const r = await page.request.post('/api/contacts', { data: { name: `Live typing ${tag()}`, type: 'speaker' } });
+  const r = await page.request.post('/api/contacts', { data: { name: `Live typing ${tag()}`, types: ['speaker'] } });
   expect(r.ok(), `create contact → ${r.status()}`).toBe(true);
   return (await r.json()).contact as { id: string };
 }

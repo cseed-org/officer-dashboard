@@ -345,7 +345,7 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 		t.Fatalf("whoami: %s", text)
 	}
 	// A write lands as the officer, via the agent, in the audit log.
-	text, isErr = toolCall(e, ot, "create_contact", map[string]any{"body": map[string]any{"name": "Grace Agent", "type": "speaker"}})
+	text, isErr = toolCall(e, ot, "create_contact", map[string]any{"body": map[string]any{"name": "Grace Agent", "types": []string{"speaker"}}})
 	if isErr {
 		t.Fatalf("create_contact: %s", text)
 	}
@@ -371,7 +371,7 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 	if isErr || !strings.Contains(text, created.Contact.ID) {
 		t.Fatalf("list_contacts: %s", text)
 	}
-	if text, isErr = toolCall(e, ot, "create_contact", map[string]any{"body": map[string]any{"type": "speaker"}}); !isErr || !strings.Contains(text, "HTTP 400") {
+	if text, isErr = toolCall(e, ot, "create_contact", map[string]any{"body": map[string]any{"types": []string{"speaker"}}}); !isErr || !strings.Contains(text, "HTTP 400") {
 		t.Fatalf("validation error: %s", text)
 	}
 	if text, isErr = toolCall(e, ot, "get_contact", map[string]any{}); !isErr || !strings.Contains(text, "id") {

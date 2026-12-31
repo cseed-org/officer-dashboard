@@ -10,7 +10,7 @@ func TestContactLifecycleAndOutreach(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	expectStatus(t, "anonymous", e.get("/api/contacts", actor{}), 401)
-	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "org": "Climate Lab", "type": "both", "topics": []string{"Climate tech", " climate TECH ", "R&D"}, "notes": "General context"}, e.officer()))
+	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "org": "Climate Lab", "types": []string{"speaker", "mentor"}, "topics": []string{"Climate tech", " climate TECH ", "R&D"}, "notes": "General context"}, e.officer()))
 	var body struct {
 		Contact struct {
 			ID string `json:"id"`
@@ -62,7 +62,7 @@ func TestContactLifecycleAndOutreach(t *testing.T) {
 	if r := e.mustOK(e.get(path, e.officer())); strings.Contains(string(r.Raw), "Should rollback") {
 		t.Fatal("partial update escaped rollback")
 	}
-	for _, b := range []map[string]any{{"name": " "}, {"type": "other"}, {"email": "bad"}, {"topics": []string{" "}}, {"topics": nil}, {"linkedin": "javascript:alert(1)"}} {
+	for _, b := range []map[string]any{{"name": " "}, {"types": []string{"other"}}, {"type": "speaker"}, {"clubSupport": true}, {"email": "bad"}, {"topics": []string{" "}}, {"topics": nil}, {"linkedin": "javascript:alert(1)"}} {
 
 		expectStatus(t, "invalid patch", e.do("PATCH", path, b, e.officer()), 400)
 	}
@@ -81,7 +81,7 @@ func TestContactLifecycleAndOutreach(t *testing.T) {
 func TestContactSpeakingHistory(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Spoken contact", "type": "speaker", "hasSpokenForUs": true}, e.officer()))
+	created := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Spoken contact", "types": []string{"speaker"}, "hasSpokenForUs": true}, e.officer()))
 	var v struct {
 		Contact struct {
 			ID        string `json:"id"`
@@ -124,7 +124,7 @@ func TestContactSpeakingHistory(t *testing.T) {
 	if !strings.Contains(before, `"hasSpokenForUs":true`) || !strings.Contains(after, `"hasSpokenForUs":false`) {
 		t.Fatalf("audit history: %s %s", before, after)
 	}
-	created = e.mustOK(e.post("/api/contacts", map[string]any{"name": "New contact", "type": "mentor"}, e.officer()))
+	created = e.mustOK(e.post("/api/contacts", map[string]any{"name": "New contact", "types": []string{"mentor"}}, e.officer()))
 	if !strings.Contains(string(created.Raw), `"hasSpokenForUs":false`) {
 		t.Fatal("new default not false")
 	}
@@ -142,42 +142,13 @@ func TestLegacySpeakersRedirect(t *testing.T) {
 	}
 }
 
-func TestContactClubSupportFlagAndFilter(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	post := func(name string, extra map[string]any) string {
-		b := map[string]any{"name": name, "type": "mentor"}
-		for k, v := range extra {
-			b[k] = v
-		}
-		r := e.mustOK(e.post("/api/contacts", b, e.officer()))
-		return r.at("contact", "id").(string)
-	}
-	plain := post("Plain Person", nil)
-	support := post("Dana Advisor", map[string]any{"clubSupport": true})
-	if r := e.mustOK(e.get("/api/contacts/"+plain, e.officer())); r.at("contact", "clubSupport") != false {
-		t.Fatalf("default should be false: %s", r.Raw)
-	}
-	r := e.mustOK(e.get("/api/contacts?clubSupport=true", e.officer()))
-	if s := string(r.Raw); !strings.Contains(s, support) || strings.Contains(s, plain) {
-		t.Fatalf("filter true: %s", s)
-	}
-	e.mustOK(e.do("PATCH", "/api/contacts/"+plain, map[string]any{"clubSupport": true}, e.officer()))
-	e.mustOK(e.do("PATCH", "/api/contacts/"+support, map[string]any{"clubSupport": false}, e.officer()))
-	r = e.mustOK(e.get("/api/contacts?clubSupport=true", e.officer()))
-	if s := string(r.Raw); !strings.Contains(s, plain) || strings.Contains(s, support) {
-		t.Fatalf("after toggle: %s", s)
-	}
-	expectStatus(t, "bad filter", e.get("/api/contacts?clubSupport=maybe", e.officer()), 400)
-}
-
 const contactMentors = "/api/buildspace-launchpad/mentors/"
 
 // mentorWithAccount is a mentor contact with roster settings, an active portal account and a portal session.
 func mentorWithAccount(t *testing.T, e *testEnv, name, discordID string) (contactID, accountID string) {
 	t.Helper()
 	email := strings.ToLower(strings.ReplaceAll(name, " ", ".")) + "@example.org"
-	contactID = e.mustOK(e.post("/api/contacts", map[string]any{"name": name, "type": "mentor", "email": email}, e.officer())).str("contact", "id")
+	contactID = e.mustOK(e.post("/api/contacts", map[string]any{"name": name, "types": []string{"mentor"}, "email": email}, e.officer())).str("contact", "id")
 	e.mustOK(e.do("PUT", contactMentors+contactID+"/settings", map[string]any{"available": true, "maxProjects": 2}, e.director()))
 	accountID = e.mustOK(e.post(contactMentors+contactID+"/invite", map[string]any{"method": "link"}, e.director())).str("account", "id")
 	e.activate(accountID, discordID)
@@ -239,7 +210,7 @@ func TestContactDeleteWithPortalAccountNeedsManageLaunchpad(t *testing.T) {
 func TestContactDeleteWithoutPortalAccount(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Omar Mentor", "type": "mentor"}, e.officer())).str("contact", "id")
+	id := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Omar Mentor", "types": []string{"mentor"}}, e.officer())).str("contact", "id")
 	e.mustOK(e.do("PUT", contactMentors+id+"/settings", map[string]any{"available": false, "maxProjects": nil}, e.director()))
 	e.mustOK(e.do("DELETE", "/api/contacts/"+id, nil, e.officer()))
 	if n := contactRows(e, id, ""); n != 0 {

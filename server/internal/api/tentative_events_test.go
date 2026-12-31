@@ -77,7 +77,7 @@ func TestTentativeEventOnContact(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
-	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "both", "eventIds": []string{id}}, e.officer()))
+	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "types": []string{"speaker", "mentor"}, "eventIds": []string{id}}, e.officer()))
 	cid := c.str("contact", "id")
 	for _, path := range []string{"/api/contacts/" + cid, "/api/contacts"} {
 		r := e.mustOK(e.get(path, e.officer()))
@@ -109,7 +109,7 @@ func TestTentativeEventSweepAllGetRoutes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	id := tentativeEvent(t, e)
-	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "type": "both", "eventIds": []string{id}}, e.officer()))
+	c := e.mustOK(e.post("/api/contacts", map[string]any{"name": "Ada Example", "types": []string{"speaker", "mentor"}, "eventIds": []string{id}}, e.officer()))
 	src, err := os.ReadFile("routes.go")
 	if err != nil {
 		t.Fatal(err)
