@@ -88,6 +88,9 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const ask = useAsk();
 
   const supportList = useApi('contactsList', { query: { type: 'club_support' } });
+  // Officers can rename the type; its id stays.
+  const types = useApi('contactTypesList').data?.items ?? [];
+  const supportName = types.find((t) => t.id === 'club_support')?.name ?? 'Club Support';
   const loaded = useLastData(list);
   const officers = loaded?.officers ?? [];
   const needle = q.trim().toLowerCase();
@@ -186,15 +189,15 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
             </section>
             <section class="tidy-card" data-people-card="support" data-section="club-support" aria-labelledby="support-title">
               <div class="support-head">
-                <h2 id="support-title">Club support contacts <span class="tab-count">{support.length}</span></h2>
+                <h2 id="support-title">{supportName} contacts <span class="tab-count">{support.length}</span></h2>
                 <a href="/contacts?tab=support">Manage in Contacts</a>
               </div>
               {support.length ? (
-                <DataTable<Contact> compact="people" caption="Club support contacts" rows={support} columns={supportColumns(person.open)} rowKey={(c) => c.id}
+                <DataTable<Contact> compact="people" caption={`${supportName} contacts`} rows={support} columns={supportColumns(person.open)} rowKey={(c) => c.id}
                   rowData={(c) => ({ 'data-person-row': c.id, 'data-support': c.id })} onOpen={(c) => person.open(c.id)} />
               ) : supportList.status === 'loading' ? <Loading label="Loading support contacts" />
                 : supportList.status === 'error' ? <ErrorState error={supportList.error} onRetry={supportList.reload} />
-                : <p class="support-none">{filtering ? 'No club support contacts match.' : <>Mark a club support contact in <a href="/contacts?tab=support">External Contacts</a>.</>}</p>}
+                : <p class="support-none">{filtering ? `No ${supportName} contacts match.` : <>Give a contact the type {supportName} in <a href="/contacts?tab=support">External Contacts</a>.</>}</p>}
             </section>
           </div>
         </div>
@@ -218,7 +221,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
       )}
 
       {currentSupport ? (
-        <SupportDrawer contact={currentSupport} onClose={person.close} />
+        <SupportDrawer contact={currentSupport} types={types} typeName={supportName} onClose={person.close} />
       ) : (
         <OfficerDrawer
           officer={section === 'directory' ? current : null}

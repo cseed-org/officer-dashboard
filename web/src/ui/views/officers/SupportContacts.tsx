@@ -1,5 +1,4 @@
-import type { Contact } from '../../../lib/contracts';
-import { useApi } from '../../../lib/api/useApi';
+import type { Contact, ContactType } from '../../../lib/contracts';
 import { PersonDrawer, PersonFacts, PersonSection } from '../../components/PersonDrawer';
 import { ContactLinks, PersonCell } from '../../components/PeopleTable';
 import { safeUrl } from '../../../lib/format';
@@ -14,13 +13,8 @@ export const supportColumns = (open: (id: string) => void): Column<Contact>[] =>
   { key: 'contact', label: 'Contact', width: '92px', render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
 ];
 
-function Types({ ids }: { ids: string[] }) {
-  const types = useApi('contactTypesList');
-  return <TypeChips ids={ids} types={types.data?.items ?? []} />;
-}
-
 /** A Club Support Contact opened from Officers: read-only here, edited on Contacts. */
-export function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose: () => void }) {
+export function SupportDrawer({ contact, types, typeName, onClose }: { contact: Contact | null; types: ContactType[]; typeName: string; onClose: () => void }) {
   if (!contact) return <PersonDrawer open={false} onClose={onClose} personKey="" name="" tabs={[]} />;
   const c = contact;
   const linkedin = safeUrl(c.linkedin);
@@ -31,9 +25,9 @@ export function SupportDrawer({ contact, onClose }: { contact: Contact | null; o
       onClose={onClose}
       personKey={c.id}
       name={c.name}
-      eyebrow="club support contact"
+      eyebrow={`${typeName} contact`}
       subtitle={[c.role, c.org].filter(Boolean).join(' · ') || undefined}
-      chips={<Types ids={c.types} />}
+      chips={<TypeChips ids={c.types} types={types} />}
       actions={[
         ...(c.email ? [{ label: 'Email', icon: 'mail' as const, href: `mailto:${c.email}`, primary: true }] : []),
         ...(linkedin ? [{ label: 'LinkedIn', icon: 'link' as const, href: linkedin, external: true }] : []),

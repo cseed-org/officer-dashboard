@@ -10,7 +10,7 @@ import { Icon } from "../../components/Icon";
 import { Async } from "../../components/states";
 import type { ResponseOf } from "../../../lib/api/client";
 import { outcomeLabel, label } from "./labels";
-import { TypeChips, typeOfTab, typesOf, typeTab } from "./types";
+import { TypeChipsLine, typeOfTab, typesOf, typeTab } from "./types";
 
 export function ContactDirectory({ list, loaded, typeList, types: loadedTypes, officers, onAdd, onOpen, onType }: {
   list: ReturnType<typeof useApi<"contactsList">>;
@@ -102,7 +102,7 @@ export function ContactDirectory({ list, loaded, typeList, types: loadedTypes, o
   const columns: Column<Contact>[] = [
     { key: "name", ...sortHeader("name", "Name"), primary: true, width: "20%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => onOpen(c.id)} /> },
     { key: "organization", label: "Organization", width: speakers ? "19%" : "18%", title: organization, render: (c) => organization(c) ? <>{c.org}{c.role && <span class="muted">{c.org && " · "}{c.role}</span>}</> : <Dash /> },
-    { key: "type", label: "Type", width: "190px", hideUnder: 1000, title: (c) => typesOf(c.types, types).map((t) => t.name).join(", "), render: (c) => typesOf(c.types, types).length ? <span class="contact-type-cell"><TypeChips ids={c.types} types={types} max={2} /></span> : <Dash /> },
+    { key: "type", label: "Type", width: "190px", hideUnder: 1000, title: (c) => typesOf(c.types, types).map((t) => t.name).join(", "), render: (c) => typesOf(c.types, types).length ? <TypeChipsLine ids={c.types} types={types} /> : <Dash /> },
     { key: "topics", label: "Topics", width: speakers ? "20%" : "15%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") || <Dash /> },
     { key: "events", label: speakers ? "Spoke at" : "Events with us", width: speakers ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">{c.hasSpokenForUs ? "Has spoken" : "None yet"}</span> },
     { key: "last", ...sortHeader("last", "Last reached out"), width: speakers ? "19%" : "16%", phone: "status", title: lastReached, render: outreachSummary },

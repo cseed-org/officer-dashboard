@@ -72,6 +72,20 @@ for (const [theme, value] of Object.entries(THEMES)) {
   });
 }
 
+test("the check on a contact type's swatch stands out on each colour, in both themes", () => {
+  const sheet = readFileSync(new URL("../web/src/ui/views/contacts/contacts.css", import.meta.url), "utf8");
+  const dot = /\.contact-type-swatch-dot \{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+  assert.match(dot, /background:var\(--hue\)/);
+  const check = /(?:^|;)color:var\((--[\w-]+)\)/.exec(dot)?.[1];
+  assert.ok(check, "the check's colour is a token");
+  const low = [];
+  for (const [theme, value] of Object.entries(THEMES)) for (const hue of HUES) {
+    const r = ratio(channels(value[check] ?? light[check]), channels(value[hue]));
+    if (r < MARK) low.push(`${check} on ${hue} in ${theme}: ${r.toFixed(2)}:1, needs ${MARK}:1`);
+  }
+  assert.deepEqual(low, []);
+});
+
 test("no colour waits for a system theme: the page is always light or dark", () => {
   assert.ok(Object.keys(dark).length > 20);
   assert.deepEqual(tokens(':root[data-theme="system"]'), {});

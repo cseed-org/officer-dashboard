@@ -152,6 +152,7 @@ test('a built-in type is renamed but not deleted, and Officers still lists club 
     await page.goto('/officers');
     await settle(page);
     const support = page.locator('[data-section="club-support"]');
+    await expect(support.getByRole('heading', { name: new RegExp(`^Advisor ${mark} contacts \\d+$`) })).toBeVisible();
     await expect(support).toContainText(`Helper ${mark}`);
     await expect(support).not.toContainText(`Plain ${mark}`);
     await support.getByRole('button', { name: `Helper ${mark}` }).click();
@@ -198,6 +199,129 @@ test('a type deleted elsewhere while the form is open does not block the save', 
     await form.getByRole('button', { name: 'Save contact' }).click();
     await expect(form.getByText('Contact saved.')).toBeVisible();
     expect(await contactTypes(page, contact.id)).toEqual(['speaker', 'mentor']);
+  } finally {
+    await tidyUp(page, mark);
+  }
+});
+
+/** What another officer does between this page's reads. */
+const LATE = {
+  'before the contact is opened': 'open',
+  'before the contact is opened, and the types cannot be read again': 'offline',
+  'after the contact is opened': 'late',
+} as const;
+for (const [when, step] of Object.entries(LATE)) {
+  test(`editing a contact's types keeps a type another officer made: ${when}`, async ({ page }) => {
+    const mark = stamp();
+    await devLogin(page, 'officer');
+    try {
+      const contact = await makeContact(page, `Ada ${mark}`, ['speaker']);
+      await page.goto('/contacts');
+      await settle(page);
+      await expect(row(page, `Ada ${mark}`)).toHaveCount(1);
+      let donor = '';
+      const other = async () => {
+        donor = (await makeType(page, `Donor ${mark}`)).id;
+        expect((await page.request.patch(`/api/contacts/${contact.id}`, { data: { types: ['speaker', donor] } })).ok()).toBe(true);
+      };
+      if (step !== 'late') await other();
+      if (step === 'offline') await page.route('**/api/contact-types', (route) => route.abort());
+      await row(page, `Ada ${mark}`).getByRole('button', { name: `Ada ${mark}` }).click();
+      const panel = page.locator('#contact');
+      await expect(panel.locator('.people-chip')).toHaveText(step === 'open' ? ['Speaker', `Donor ${mark}`] : ['Speaker']);
+      await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+      if (step === 'late') await other();
+      const form = page.locator('#contact-edit');
+      await form.getByRole('checkbox', { name: 'Mentor' }).check();
+      await form.getByRole('checkbox', { name: 'Speaker' }).uncheck();
+      await form.getByRole('button', { name: 'Save contact' }).click();
+      await expect(form.getByText('Contact saved.')).toBeVisible();
+      expect(await contactTypes(page, contact.id)).toEqual(['mentor', donor]);
+    } finally {
+      await tidyUp(page, mark);
+    }
+  });
+}
+
+for (const action of ['saving', 'deleting', 'confirming the delete of'] as const) {
+  test(`${action} a type that someone else deleted closes the editor and says so`, async ({ page }) => {
+    const mark = stamp();
+    const name = `Gone ${mark}`;
+    await devLogin(page, 'officer');
+    try {
+      const type = await makeType(page, name);
+      await page.goto(`/contacts?tab=${type.id}`);
+      await settle(page);
+      await page.getByRole('button', { name: `Edit type ${name}` }).click();
+      const gone = async () => expect((await page.request.delete(`/api/contact-types/${type.id}`)).ok()).toBe(true);
+      if (action === 'confirming the delete of') {
+        await editor(page).getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(question(page)).toBeVisible();
+        await gone();
+        await question(page).getByRole('button', { name: 'Delete type' }).click();
+      } else {
+        await gone();
+        if (action === 'saving') await editor(page).getByLabel('Name').fill(`Kept ${mark}`);
+        await editor(page).getByRole('button', { name: action === 'saving' ? 'Save type' : 'Delete', exact: true }).click();
+      }
+      await expect(editor(page)).toBeHidden();
+      await expect(page.getByText(`Someone else already deleted the type ${name}.`)).toBeVisible();
+      await expect(tab(page, name)).toHaveCount(0);
+      await expect(tab(page, 'Everyone')).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      await tidyUp(page, mark);
+    }
+  });
+}
+
+test('the Type column shows whole chips and counts the others', async ({ page }) => {
+  test.skip((page.viewportSize()?.width ?? 0) < 1200, 'the column shows on a wide screen');
+  const mark = stamp();
+  await devLogin(page, 'officer');
+  try {
+    const long = `${mark} is as long as a type can ever be here`.slice(0, 40); // the mark first: tidyUp looks for it
+    const { id } = await makeType(page, long);
+    const people: [string, string[]][] = [
+      ['Two', ['speaker', 'mentor']],
+      ['All', ['speaker', 'mentor', 'club_support', id]],
+      ['Help', ['mentor', 'club_support']],
+      ['Support', ['club_support', id]],
+      ['Long', [id]],
+    ];
+    for (const [name, types] of people) await makeContact(page, `${name} ${mark}`, types);
+    await page.goto('/contacts');
+    await settle(page);
+    for (const [name, types] of people) {
+      const all = types.map((t) => ({ speaker: 'Speaker', mentor: 'Mentor', club_support: 'Club Support' })[t] ?? long);
+      const cell = row(page, `${name} ${mark}`).locator('.contact-type-line');
+      await expect(cell).toBeVisible();
+      const drawn = await cell.evaluate((el) => {
+        const chips = [...el.querySelectorAll('.people-chip:not([data-over])')];
+        const rest = el.querySelector('[data-type-rest]');
+        const right = Math.max(...[...chips, ...(rest ? [rest] : [])].map((c) => c.getBoundingClientRect().right));
+        return {
+          names: chips.map((c) => c.textContent),
+          cut: chips.map((c) => c.lastElementChild!.scrollWidth > c.lastElementChild!.clientWidth),
+          rest: rest?.querySelector('[aria-hidden]')?.textContent ?? '',
+          restNames: rest?.querySelector('.visually-hidden')?.textContent ?? '',
+          inside: right <= el.getBoundingClientRect().right + 0.5,
+        };
+      });
+      // How many fit depends on the font; whatever it is, the names are whole and the others are counted.
+      const shown = drawn.names.length;
+      const rest = all.slice(shown);
+      expect(shown, name).toBeGreaterThan(0);
+      expect(drawn, name).toEqual({
+        names: all.slice(0, shown),
+        cut: all.slice(0, shown).map((n) => n === long),
+        rest: rest.length ? `+${rest.length}` : '',
+        restNames: rest.join(', '),
+        inside: true,
+      });
+      if (name === 'Two') expect(shown).toBe(2);
+      if (name === 'All' || name === 'Support') expect(rest).toContain(long);
+      await expect(row(page, `${name} ${mark}`).locator('td').filter({ has: page.locator('.contact-type-line') })).toHaveAttribute('title', all.join(', '));
+    }
   } finally {
     await tidyUp(page, mark);
   }

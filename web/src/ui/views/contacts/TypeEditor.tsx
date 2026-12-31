@@ -14,6 +14,8 @@ import { errorMessage } from "../../components/states";
 interface Outcome {
   onSaved: (type: ContactType, created: boolean) => void;
   onDeleted: (type: ContactType) => void;
+  /** Another officer had deleted it before this save or delete. */
+  onGone: (type: ContactType) => void;
 }
 
 /** A contact type's name and color. `editing` is the type, "new", or null while closed. */
@@ -26,10 +28,12 @@ export function TypeEditor({ editing, types, onClose, ...outcome }: Outcome & { 
   );
 }
 
+const notFound = (e: unknown) => e instanceof ApiCallError && e.status === 404;
+
 const counted = (n: number) =>
   n === 0 ? "No contacts have this type." : `${n === 1 ? "1 contact has" : `${n} contacts have`} this type. It is taken off ${n === 1 ? "that contact" : "them"}; no contact is deleted.`;
 
-function TypeForm({ type, types, onSaved, onDeleted }: Outcome & { type: ContactType | null; types: ContactType[] }) {
+function TypeForm({ type, types, onSaved, onDeleted, onGone }: Outcome & { type: ContactType | null; types: ContactType[] }) {
   const [start] = useState(() => ({ name: type?.name ?? "", hue: type?.hue ?? freeTagHue(types) }));
   const [name, setName] = useState(start.name);
   const [hue, setHue] = useState(start.hue);
@@ -57,6 +61,7 @@ function TypeForm({ type, types, onSaved, onDeleted }: Outcome & { type: Contact
         const saved = type ? await api("contactTypeUpdate", { params: { id: type.id }, body }) : await api("contactTypeCreate", { body });
         onSaved(saved.type, !type);
       } catch (e) {
+        if (type && notFound(e)) return onGone(type);
         const problem = fieldErrors(e).name ?? (e instanceof ApiCallError && e.status === 409 ? errorMessage(e) : "");
         if (problem) refuse(problem);
         else setError(errorMessage(e));
@@ -65,22 +70,27 @@ function TypeForm({ type, types, onSaved, onDeleted }: Outcome & { type: Contact
   }
   async function remove(gone: ContactType) {
     setError("");
-    let contacts = gone.contacts;
+    let now: ContactType | undefined;
     try {
-      // As it is now: another officer may have tagged more since the page loaded.
-      contacts = (await api("contactTypesList")).items.find((t) => t.id === gone.id)?.contacts ?? 0;
+      // As it is now: another officer may have tagged more since the page loaded, or deleted it.
+      now = (await api("contactTypesList")).items.find((t) => t.id === gone.id);
     } catch (e) {
       setError(errorMessage(e));
       return;
     }
+    if (!now) return onGone(gone);
+    let late = false;
     if (await ask({
       title: `Delete the type ${gone.name}?`,
-      body: counted(contacts),
+      body: counted(now.contacts),
       confirm: "Delete type",
       cancel: "Keep type",
       danger: true,
-      run: () => api("contactTypeDelete", { params: { id: gone.id } }),
-    })) onDeleted(gone);
+      run: () => api("contactTypeDelete", { params: { id: gone.id } }).catch((e) => {
+        if (!notFound(e)) throw e;
+        late = true;
+      }),
+    })) (late ? onGone : onDeleted)(gone);
   }
   return (
     <form class="drawer-form" ref={form} onSubmit={save} noValidate>

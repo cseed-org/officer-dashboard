@@ -290,7 +290,7 @@ menu sheet and have no handle.
 ## People pages
 
 **Directory.** Officers (`/officers`) has three groups under one search: *Officers* (active accounts), *Club
-Support Contacts* (external contacts with the type `club_support`, managed from `/contacts`) and *Former officers*
+Support Contacts* (external contacts with the type `club_support`, under the name that type has now, managed from `/contacts`) and *Former officers*
 (one line per person whose account is off, was [made former](api.md#former-officers), or whose member record has
 the former officer mark, with the reason on the line; only for **Edit officers**). A marked member without an
 account opens in Members. Members (`/members`) also

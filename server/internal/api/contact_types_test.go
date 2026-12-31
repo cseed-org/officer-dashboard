@@ -190,6 +190,9 @@ func TestContactTypeWritesReloadTheOfficerAtCommit(t *testing.T) {
 		on()
 	}
 	if n := e.scalar(`SELECT count(*) FROM contact_types WHERE name='Donor'`); n != int64(1) {
-		t.Errorf("a refused write changed the type")
+		t.Errorf("a refused write changed or deleted the type")
+	}
+	if n := e.scalar(`SELECT count(*) FROM contact_types WHERE name='Vendor'`); n != int64(0) {
+		t.Errorf("a refused write made or renamed a type: %v named Vendor", n)
 	}
 }

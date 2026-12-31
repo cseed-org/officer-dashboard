@@ -14,6 +14,8 @@ export function TypePicker({ id, list, types, value, onChange, onCreate }: {
   onChange: (ids: string[]) => void;
   onCreate: () => void;
 }) {
+  // An id that is not in the list may be a type another officer just made: it stays.
+  const pick = (ids: string[], known: ContactType[]) => onChange([...typesOf(ids, known).map((t) => t.id), ...ids.filter((id) => !known.some((t) => t.id === id))]);
   return (
     <fieldset class="fieldset" id={id} data-type-picker>
       <legend class="field-label">Type</legend>
@@ -22,7 +24,7 @@ export function TypePicker({ id, list, types, value, onChange, onCreate }: {
           {types.map((t) => (
             <label class="team-chip contact-type-option" key={t.id} data-hue={t.hue}>
               <input type="checkbox" checked={value.includes(t.id)}
-                onChange={(e) => onChange(typesOf(e.currentTarget.checked ? [...value, t.id] : value.filter((v) => v !== t.id), types).map((v) => v.id))}
+                onChange={(e) => pick(e.currentTarget.checked ? [...value, t.id] : value.filter((v) => v !== t.id), types)}
               />
               <span class="cat-dot" aria-hidden="true" />
               <span>{t.name}</span>

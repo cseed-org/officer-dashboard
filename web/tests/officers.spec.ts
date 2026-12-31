@@ -185,7 +185,7 @@ test('The Officers page shows Officers, Club Support Contacts and Ex-Officers', 
     await expect(officers.getByRole('button', { name: /^Officers/ })).toBeVisible();
     await expect(officers).toContainText('Sam Rivera');
     await expect(officers).not.toContainText('Priya Shah');
-    await expect(support.getByRole('heading', { name: /^Club support contacts \d+$/ })).toBeVisible();
+    await expect(support.getByRole('heading', { name: /^Club Support contacts \d+$/ })).toBeVisible();
     await expect(support).toContainText(name);
     await expect(support).not.toContainText('Plain ');
     // The contact links sit in a column that phones fold into the drawer, so check presence.
