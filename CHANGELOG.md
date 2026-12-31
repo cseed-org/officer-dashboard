@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0](https://github.com/cseed-org/officer-dashboard/compare/v1.6.1...v1.7.0) (2026-12-31)
+
+
+### Features
+
+* **contacts:** custom contact types with colors ([#545](https://github.com/cseed-org/officer-dashboard/issues/545)) ([5e2681c](https://github.com/cseed-org/officer-dashboard/commit/5e2681cf07223879baeea6136d1e0028d1aac359))
+* **meetings:** record a meeting with Dobby from Meeting Notes ([#539](https://github.com/cseed-org/officer-dashboard/issues/539)) ([fae510a](https://github.com/cseed-org/officer-dashboard/commit/fae510a048359248a8245e4fe5f91ab8a9665d7e))
+
+
+### Dependencies
+
+* update ws in the backup sink ([#546](https://github.com/cseed-org/officer-dashboard/issues/546)) ([d049463](https://github.com/cseed-org/officer-dashboard/commit/d0494633f2abe200dd366de6c529868c0db0b135))
+
 ## [1.6.1](https://github.com/cseed-org/officer-dashboard/compare/v1.6.0...v1.6.1) (2026-12-28)
 
 
