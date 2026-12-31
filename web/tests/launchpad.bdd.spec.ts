@@ -363,7 +363,7 @@ Feature('Launchpad cohorts, invites, portals and mentor assignment', { shots: SH
     const errors = watchErrors(page);
     await Given('a new mentor contact exists with no portal account', async () => {
       await officer(page, 'coordinator', `/buildspace-launchpad?cohort=${S.cohortId}&tab=mentors`);
-      const c = await page.request.post('/api/contacts', { data: { name: MENTOR.name, type: 'mentor', org: 'BDD Labs', topics: ['Software'], email: MENTOR.email } });
+      const c = await page.request.post('/api/contacts', { data: { name: MENTOR.name, types: ['mentor'], org: 'BDD Labs', topics: ['Software'], email: MENTOR.email } });
       expect(c.ok()).toBe(true);
       S.mentorId = (await c.json()).contact.id;
       // Earlier runs' mentors step aside so this run's auto-assign is deterministic.

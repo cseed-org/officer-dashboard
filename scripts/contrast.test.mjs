@@ -17,7 +17,7 @@ function tokens(selector) {
 const light = tokens(":root");
 const dark = tokens(':root[data-theme="dark"]');
 const THEMES = { light, dark: { ...light, ...dark } };
-const HUES = ["blue", "amber", "teal", "coral", "violet", "green"].map((hue) => `--c-${hue}`);
+const HUES = ["blue", "amber", "teal", "coral", "violet", "green", "pink", "brown", "olive", "slate"].map((hue) => `--c-${hue}`);
 
 const channels = (hex) => {
   assert.match(hex ?? "", /^#[0-9a-f]{6}$/i, "a colour written as #rrggbb");
@@ -44,6 +44,7 @@ const PAIRS = [
   ["--info", ["--surface"], TEXT],
   ["--bg", ["--text"], TEXT],
   ["--control", ["--surface"], MARK],
+  ...HUES.map((hue) => [hue, ["--surface"], MARK]),
   // The focus ring, the current page and the meter. On a light surface yellow is 1.5:1: the ring around
   // it in --text, the weight or the words have to say it there.
   ["--brand", ["--bg", "--surface", "--sunken", "--line"], MARK, "dark"],

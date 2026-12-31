@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { devLogin, devSignIn, isPhone, openDialog, settle } from './helpers';
 
-test('Contacts has a Speakers view and keeps both-type contacts in Mentors', async ({ page }) => {
+test('Contacts has a Speakers view and keeps a contact with both types in Mentor', async ({ page }) => {
   await devLogin(page, 'officer');
-  const made = await page.request.post('/api/contacts', { data: { name: 'Tidy directory example', type: 'both' } });
+  const made = await page.request.post('/api/contacts', { data: { name: 'Tidy directory example', types: ['speaker', 'mentor'] } });
   expect(made.ok()).toBe(true);
   const { contact } = await made.json();
   try {
@@ -13,13 +13,13 @@ test('Contacts has a Speakers view and keeps both-type contacts in Mentors', asy
     await expect(page.getByRole('heading', { level: 1, name: 'External Contacts' })).toBeVisible();
     await expect(openDialog(page).getByRole('heading', { name: contact.name })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('tab', { name: /^Speakers/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: /^Speaker/ })).toHaveAttribute('aria-selected', 'true');
     const directory = page.getByRole('table');
     if ((page.viewportSize()?.width ?? 0) >= 768) {
       await expect(directory.locator('th').filter({ hasText: 'Spoke at' })).toBeAttached();
       await expect(directory.getByRole('columnheader', { name: 'Type' })).toHaveCount(0);
     }
-    await page.getByRole('tab', { name: /^Mentors/ }).click();
+    await page.getByRole('tab', { name: /^Mentor/ }).click();
     await expect(directory.getByRole('button', { name: contact.name })).toBeVisible();
   } finally {
     await page.request.delete(`/api/contacts/${contact.id}`);
@@ -35,7 +35,7 @@ test('Contacts names the past events someone came to, and says who has spoken wi
     return (await r.json()).event as { id: string; name: string };
   };
   const contact = async (name: string, data: object) => {
-    const r = await page.request.post('/api/contacts', { data: { name: `${name} ${stamp}`, type: 'speaker', ...data } });
+    const r = await page.request.post('/api/contacts', { data: { name: `${name} ${stamp}`, types: ['speaker'], ...data } });
     expect(r.ok()).toBe(true);
     return (await r.json()).contact as { id: string };
   };
@@ -65,7 +65,7 @@ test('Contacts names the past events someone came to, and says who has spoken wi
 
 test('on a phone, a contact nobody has reached says what has not happened', async ({ page }, info) => {
   await devLogin(page, 'officer');
-  const made = await page.request.post('/api/contacts', { data: { name: `Unreached ${Date.now()}`, type: 'mentor' } });
+  const made = await page.request.post('/api/contacts', { data: { name: `Unreached ${Date.now()}`, types: ['mentor'] } });
   const { contact } = await made.json();
   try {
     await page.goto('/contacts');
@@ -126,13 +126,13 @@ test('an empty tab is the card itself: no box inside it, and no blank band under
   await page.route('**/api/contacts', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    await route.fulfill({ response, json: { ...json, items: json.items.map((c: object) => ({ ...c, type: 'mentor', topics: ['A very long topic name that nobody would ever pick '.repeat(3).trim()] })) } });
+    await route.fulfill({ response, json: { ...json, items: json.items.map((c: object) => ({ ...c, types: ['mentor'], topics: ['A very long topic name that nobody would ever pick '.repeat(3).trim()] })) } });
   });
   await devLogin(page, 'officer');
   await page.goto('/contacts?tab=speakers');
   await settle(page);
   const empty = page.locator('.people-empty');
-  await expect(empty).toContainText('No speakers yet');
+  await expect(empty).toContainText('No Speaker contacts yet');
   await expect(empty).toHaveCSS('border-top-width', '0px');
   const gap = () => page.evaluate(() => document.querySelector('[data-people-card="contacts"]')!.getBoundingClientRect().bottom - document.querySelector('.people-empty')!.getBoundingClientRect().bottom);
   await expect.poll(gap).toBeLessThan(4);
@@ -149,16 +149,18 @@ test('an empty tab is the card itself: no box inside it, and no blank band under
   })).toBe(true);
 });
 
-test('a phone shows all four tabs of External Contacts', async ({ page }, info) => {
+test('a phone reaches every tab of External Contacts, with Add type always in view', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone');
   await devLogin(page, 'officer');
   await page.goto('/contacts');
   const tabs = page.getByRole('tablist', { name: 'Contacts' }).getByRole('tab');
-  await expect(tabs).toHaveText([/^Everyone/, /^Speakers/, /^Mentors/, /^Club support\s*\d/]);
+  await expect(tabs.filter({ hasText: /^(Everyone|Speaker|Mentor|Club Support)\s*\d/ })).toHaveCount(4);
+  const add = (await page.getByRole('button', { name: 'Add type' }).boundingBox())!;
+  expect(add.x + add.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   for (const tab of await tabs.all()) {
-    const box = (await tab.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => { const box = (await tab.boundingBox())!; return box.x >= 0 && box.x + box.width <= page.viewportSize()!.width; }).toBe(true);
   }
 });
 
@@ -167,13 +169,14 @@ test('the tabs on Officers and Contacts run from edge to edge on a phone', async
   await devSignIn(page, { as: 'owner' });
   for (const path of ['/officers', '/contacts']) {
     await page.goto(path);
-    const tabs = page.getByRole('main').getByRole('tablist').first();
+    // On Contacts the bar also holds the buttons for the types.
+    const tabs = path === '/contacts' ? page.locator('.contact-types-bar') : page.getByRole('main').getByRole('tablist').first();
     await expect(tabs).toBeVisible();
     await expect.poll(async () => { const b = (await tabs.boundingBox())!; return [b.x, b.width]; }).toEqual([0, page.viewportSize()!.width]);
   }
   // On the narrowest phones the last count still fits.
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const path of ['/contacts', '/buildspace-launchpad']) {
+  for (const path of ['/buildspace-launchpad']) {
     await page.goto(path);
     const last = page.getByRole('main').getByRole('tab').last();
     await expect(last).toBeVisible();

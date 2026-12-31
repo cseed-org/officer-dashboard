@@ -96,7 +96,7 @@ func TestBuildspaceMembershipActivityAndValidation(t *testing.T) {
 		}
 	}
 	// A contact retyped away from mentor keeps the project it already mentors but can't be newly assigned.
-	e.mustOK(e.do("PATCH", "/api/contacts/bs-mentor-maya", map[string]any{"type": "speaker"}, officer))
+	e.mustOK(e.do("PATCH", "/api/contacts/bs-mentor-maya", map[string]any{"types": []string{"speaker"}}, officer))
 	p["links"] = []string{"https://example.org"}
 	p["mentorIds"] = []string{"bs-mentor-maya"}
 	e.mustOK(e.do("PUT", "/api/buildspace-launchpad/projects/test-project", p, officer))

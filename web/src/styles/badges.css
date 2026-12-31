@@ -8,6 +8,10 @@
 [data-hue="coral"] {--hue:var(--c-coral);}
 [data-hue="violet"] {--hue:var(--c-violet);}
 [data-hue="green"] {--hue:var(--c-green);}
+[data-hue="pink"] {--hue:var(--c-pink);}
+[data-hue="brown"] {--hue:var(--c-brown);}
+[data-hue="olive"] {--hue:var(--c-olive);}
+[data-hue="slate"] {--hue:var(--c-slate);}
 
 /* Status: coloured dot + label in text colour. Tones map to hues; StatusBadge sets its own. */
 .badge--positive {--hue:var(--c-green);}

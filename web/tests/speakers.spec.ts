@@ -34,13 +34,13 @@ async function editContact(page: Page) {
   await expect(openDialog(page).getByRole('heading', { name: 'Edit contact', exact: true })).toBeFocused();
 }
 
-async function addContact(page: Page, c: { name: string; org?: string; type?: string; topics?: string; email?: string; spoken?: boolean }) {
+async function addContact(page: Page, c: { name: string; org?: string; types?: string[]; topics?: string; email?: string; spoken?: boolean }) {
   await addButton(page).click();
   const d = openDialog(page);
   await expect(d.getByRole('heading', { level: 2, name: 'Add contact' })).toBeFocused();
   await d.getByLabel('Name').fill(c.name);
   if (c.org) await d.getByLabel('Organization').fill(c.org);
-  if (c.type) await d.getByLabel('Type', { exact: true }).selectOption(c.type);
+  if (c.types) for (const type of ['Speaker', 'Mentor']) await d.getByRole('checkbox', { name: type, exact: true }).setChecked(c.types.includes(type));
   if (c.topics) await d.getByLabel('Topics').fill(c.topics);
   if (c.email) await d.getByLabel('Email').fill(c.email);
   if (c.spoken) {
@@ -68,7 +68,7 @@ test('M-141: contacts loads the event picker only when an editor opens', async (
   expect(eventReads).toBe(1);
   await page.keyboard.press('Escape');
 
-  const made = await page.request.post('/api/contacts', { data: { name: `Read only ${Date.now()}`, type: 'speaker' } });
+  const made = await page.request.post('/api/contacts', { data: { name: `Read only ${Date.now()}`, types: ['speaker'] } });
   const { contact } = await made.json();
   try {
     eventReads = 0;
@@ -160,7 +160,7 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
   await page.keyboard.press('Escape');
   await expect(openDialog(page)).toHaveCount(0);
 
-  await addContact(page, { name, org: 'North Shore', type: 'both', topics: `Fundraising, ${m}-topic`, email: `priya.${m}@example.com`, spoken: true });
+  await addContact(page, { name, org: 'North Shore', types: ['Speaker', 'Mentor'], topics: `Fundraising, ${m}-topic`, email: `priya.${m}@example.com`, spoken: true });
   await expect(openDialog(page).getByRole('status').filter({ hasText: 'Contact added.' })).toBeVisible();
   d = openDialog(page);
   // The message lines up with the header as a panel, a pop-up and a full page.
@@ -269,7 +269,7 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
 
   // Filters: a mentor with another topic, then type/topic/search narrowing.
   const mentor = `Sofia ${m}`;
-  await addContact(page, { name: mentor, type: 'mentor', topics: `Climate ${m}` });
+  await addContact(page, { name: mentor, types: ['Mentor'], topics: `Climate ${m}` });
   await page.keyboard.press('Escape');
   await page.getByLabel('Find a contact').fill(m);
   await expect(entry(page, name)).toHaveCount(1);
@@ -283,8 +283,8 @@ test('contacts: add, edit, nested outreach, latest outreach, filters, errors, de
   await expect(entry(page, mentor)).toHaveCount(1);
   await expect(entry(page, mentor)).toContainText('None yet');
   await page.getByLabel('Speaking history').selectOption('');
-  await page.getByRole('tab', { name: /^Speakers/ }).click();
-  await expect(entry(page, name)).toHaveCount(1); // "both" counts as a speaker
+  await page.getByRole('tab', { name: /^Speaker/ }).click();
+  await expect(entry(page, name)).toHaveCount(1); // also a mentor
   await expect(entry(page, mentor)).toHaveCount(0);
   await page.getByRole('tab', { name: /^Everyone/ }).click();
   await page.getByLabel('Topic', { exact: true }).selectOption(`Climate ${m}`);
@@ -327,7 +327,7 @@ test('contacts: two officers with one first name are told apart by the last one'
     await route.fulfill({ response, json: data });
   });
   const name = `Same name ${Date.now().toString(36)}`;
-  const { contact } = await (await page.request.post('/api/contacts', { data: { name, type: 'speaker' } })).json();
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name, types: ['speaker'] } })).json();
   try {
     const logged = await page.request.post(`/api/contacts/${contact.id}/outreach`, { data: { date: '2026-10-30T10:00:00-07:00', channel: 'linkedin', outcome: 'interested' } });
     expect(logged.ok()).toBe(true);
@@ -341,7 +341,7 @@ test('contacts: two officers with one first name are told apart by the last one'
 
 test('contacts: a contact that loads late does not pull the focus back to its heading', async ({ page }) => {
   await devLogin(page, 'officer');
-  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Late ${Date.now().toString(36)}`, type: 'speaker' } })).json();
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Late ${Date.now().toString(36)}`, types: ['speaker'] } })).json();
   try {
     let answer = () => {};
     const held = new Promise<void>((done) => (answer = done));
@@ -366,7 +366,7 @@ test('contacts: a contact that loads late does not pull the focus back to its he
 test('contacts: the list, the edit form and the outreach form fit in dark', async ({ page }) => {
   await useTheme(page, 'dark');
   await devLogin(page, 'officer');
-  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Dark ${Date.now().toString(36)}`, type: 'both' } })).json();
+  const { contact } = await (await page.request.post('/api/contacts', { data: { name: `Dark ${Date.now().toString(36)}`, types: ['speaker', 'mentor'] } })).json();
   try {
     await page.goto('/contacts');
     await settle(page);
@@ -384,7 +384,7 @@ test('contacts: the list, the edit form and the outreach form fit in dark', asyn
 
 test('contacts: Has spoken for CSEED before is saved both ways', async ({ page }) => {
   await devLogin(page, 'officer');
-  const response = await page.request.post('/api/contacts', { data: { name: 'Has spoken', type: 'speaker' } });
+  const response = await page.request.post('/api/contacts', { data: { name: 'Has spoken', types: ['speaker'] } });
   const { contact } = await response.json();
   await page.goto(`/contacts?person=${contact.id}`);
   await editContact(page);
@@ -415,8 +415,7 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
   await addButton(page).click();
   let d = openDialog(page);
   await d.getByLabel('Name').fill(name);
-  await history(page);
-  await d.getByLabel('Club support contact (shown under Officers)').check();
+  await d.getByRole('checkbox', { name: 'Club Support' }).check();
   await d.getByRole('button', { name: 'Add contact' }).click();
   await expect(page).toHaveURL(/\/contacts\?person=/);
   const id = new URL(page.url()).searchParams.get('person')!;
@@ -424,9 +423,9 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
     await expect(page.locator('#contact').getByRole('heading', { level: 2, name })).toBeVisible();
     await escapeSaved(page, '#contact');
     await entry(page, name).getByRole('button', { name, exact: true }).click();
-    await expect(openDialog(page).getByText('Club support', { exact: true })).toBeVisible();
+    await expect(openDialog(page).getByText('Club Support', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: /^Club support/ }).click();
+    await page.getByRole('tab', { name: /^Club Support/ }).click();
     await expect(entry(page, name)).toHaveCount(1);
     await expect(page.locator('main [data-contact-row]').filter({ visible: true })).not.toHaveCount(0);
     await page.goto('/officers');
@@ -436,8 +435,7 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
     await page.goto(`/contacts?id=${id}`);
     d = openDialog(page);
     await editContact(page);
-    await history(page);
-    await d.getByLabel('Club support contact (shown under Officers)').uncheck();
+    await d.getByRole('checkbox', { name: 'Club Support' }).uncheck();
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
     await page.goto('/officers');

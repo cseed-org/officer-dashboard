@@ -435,15 +435,33 @@ CREATE TABLE contact_outreach (
 
 CREATE INDEX contact_outreach_latest ON contact_outreach(contact_id,date DESC,created_at DESC,id DESC);
 
+CREATE TABLE contact_type_links (
+ contact_id TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+ type_id TEXT NOT NULL REFERENCES contact_types(id) ON DELETE CASCADE,
+ PRIMARY KEY(contact_id,type_id)
+) WITHOUT ROWID;
+
+CREATE INDEX contact_type_links_type ON contact_type_links(type_id);
+
+CREATE TABLE contact_types (
+ id TEXT PRIMARY KEY NOT NULL,
+ name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 1 AND 40),
+ hue TEXT NOT NULL,
+ builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+ position INTEGER NOT NULL,
+ created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX contact_types_name ON contact_types(name COLLATE NOCASE);
+
 CREATE TABLE contacts (
  id TEXT PRIMARY KEY NOT NULL,
  name TEXT NOT NULL CHECK(length(trim(name)) > 0),
  org TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '',
- type TEXT NOT NULL CHECK(type IN ('speaker','mentor','both')),
  topics TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(topics) AND json_type(topics) = 'array'),
  email TEXT NOT NULL DEFAULT '', linkedin TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-, has_spoken_for_us INTEGER NOT NULL DEFAULT 0 CHECK(has_spoken_for_us IN (0,1)), club_support INTEGER NOT NULL DEFAULT 0 CHECK(club_support IN (0,1)));
+, has_spoken_for_us INTEGER NOT NULL DEFAULT 0 CHECK(has_spoken_for_us IN (0,1)));
 
 CREATE TABLE `contributions` (
 	`id` text PRIMARY KEY NOT NULL,

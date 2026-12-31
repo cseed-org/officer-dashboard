@@ -21,7 +21,7 @@ func TestSearchKeepsBestMatchPastWeakMatches(t *testing.T) {
 		if err := run(`INSERT INTO events (id, name, starts_at, location) VALUES ('ev-best', 'S3needle summit', '2020-01-01T10:00:00Z', 'Hall')`); err != nil {
 			return err
 		}
-		if err := run(`INSERT INTO contacts (id, name, type, created_at, updated_at) VALUES ('ct-best', 'C3needle Zed', 'speaker', 1, 1)`); err != nil {
+		if err := run(`INSERT INTO contacts (id, name, created_at, updated_at) VALUES ('ct-best', 'C3needle Zed', 1, 1)`); err != nil {
 			return err
 		}
 		if err := run(`INSERT INTO users (id, discord_id, name, role) VALUES ('u-best', '900000000000000999', 'U3needle Zed', 'officer')`); err != nil {
@@ -34,7 +34,7 @@ func TestSearchKeepsBestMatchPastWeakMatches(t *testing.T) {
 			if err := run(`INSERT INTO events (id, name, starts_at, location) VALUES (?, ?, ?, 'The s3needle hall')`, fmt.Sprintf("ev-weak-%02d", i), fmt.Sprintf("Meetup %02d", i), fmt.Sprintf("2027-01-%02dT10:00:00Z", i+1)); err != nil {
 				return err
 			}
-			if err := run(`INSERT INTO contacts (id, name, org, type, created_at, updated_at) VALUES (?, ?, 'c3needle corp', 'speaker', 1, 1)`, fmt.Sprintf("ct-weak-%02d", i), fmt.Sprintf("Aa %02d", i)); err != nil {
+			if err := run(`INSERT INTO contacts (id, name, org, created_at, updated_at) VALUES (?, ?, 'c3needle corp', 1, 1)`, fmt.Sprintf("ct-weak-%02d", i), fmt.Sprintf("Aa %02d", i)); err != nil {
 				return err
 			}
 			if err := run(`INSERT INTO users (id, discord_id, name, title, role) VALUES (?, ?, ?, 'u3needle lead', 'officer')`, fmt.Sprintf("u-weak-%02d", i), fmt.Sprintf("9000000000000001%02d", i), fmt.Sprintf("Aa %02d", i)); err != nil {

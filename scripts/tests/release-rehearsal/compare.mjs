@@ -88,6 +88,11 @@ export function afterUpgrade(before, actual) {
     columns.push(column);
     for (const row of rows) row[column] = value(row);
   };
+  const drop = (table, column) => {
+    const { columns, rows } = expected[table];
+    columns.splice(columns.indexOf(column), 1);
+    for (const row of rows) delete row[column];
+  };
   const history = expected.schema_migrations.rows;
   const old = new Set(history.map(row => row.name));
   for (const row of actual.schema_migrations.rows) {
@@ -113,6 +118,26 @@ export function afterUpgrade(before, actual) {
         // Retain the plan but keep older servers from publishing private notes.
         add('luma_settings', 'plan_in_use', settings => settings.plan);
         for (const settings of expected.luma_settings.rows) settings.plan = 'none';
+        break;
+      }
+      case '0078_contact_types.sql': {
+        // type and club_support become links to three built-in types. Each contact keeps what it was.
+        const links = [];
+        for (const { id, type, club_support } of expected.contacts.rows) {
+          if (type !== 'mentor') links.push({ contact_id: id, type_id: 'speaker' });
+          if (type !== 'speaker') links.push({ contact_id: id, type_id: 'mentor' });
+          if (club_support === 1n) links.push({ contact_id: id, type_id: 'club_support' });
+        }
+        drop('contacts', 'type');
+        drop('contacts', 'club_support');
+        const types = actual.contact_types;
+        for (const { created_at, updated_at } of types.rows) {
+          if (typeof created_at !== 'bigint' || created_at <= 0n || updated_at !== created_at) throw Error('contact_types invalid creation time');
+        }
+        const at = types.rows[0]?.created_at;
+        expected.contact_types = { columns: types.columns, keys: types.keys, rows: [['speaker', 'Speaker', 'blue'], ['mentor', 'Mentor', 'teal'], ['club_support', 'Club Support', 'amber']]
+          .map(([id, name, hue], i) => ({ __rowid: BigInt(i + 1), id, name, hue, builtin: 1n, position: BigInt(i + 1), created_at: at, updated_at: at })) };
+        expected.contact_type_links = { columns: ['contact_id', 'type_id'], keys: ['contact_id', 'type_id'], rows: links };
         break;
       }
     }

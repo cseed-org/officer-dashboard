@@ -306,9 +306,9 @@ export function Tabs<K extends string>({
       removeEventListener('resize', place);
       ro?.disconnect();
     };
-    // Counts that arrive later (the Buildspace Programs tab draws before the register loads)
-    // change the tabs' widths, so they re-place the underline too.
-  }, [active, tabs.length, tabs.map((t) => t.count ?? '').join()]);
+    // Counts that arrive later (the Buildspace Programs tab draws before the register loads) and
+    // new names change the tabs' widths, so they re-place the underline too.
+  }, [active, tabs.length, tabs.map((t) => `${typeof t.label === 'string' ? t.label : ''}${t.count ?? ''}`).join()]);
   const onKey = tabKeys(tabs.map((t) => t.key), active, onChange);
   return (
     <div class="tabs" role="tablist" aria-label={label} ref={ref}>

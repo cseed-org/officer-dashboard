@@ -3,11 +3,10 @@ import { contactDraftKey } from "../../../lib/drafts";
 
 export const blank = {
   hasSpokenForUs: false,
-  clubSupport: false,
   name: "",
   org: "",
   role: "",
-  type: "speaker" as Contact["type"],
+  types: ["speaker"],
   topics: "",
   email: "",
   linkedin: "",
@@ -17,11 +16,10 @@ export const blank = {
 export type Draft = typeof blank;
 export const draftOf = (c: Contact): Draft => ({
   hasSpokenForUs: c.hasSpokenForUs,
-  clubSupport: c.clubSupport,
   name: c.name,
   org: c.org,
   role: c.role,
-  type: c.type,
+  types: c.types,
   topics: c.topics.join(", "),
   email: c.email,
   linkedin: c.linkedin,
@@ -31,11 +29,19 @@ export const draftOf = (c: Contact): Draft => ({
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A draft kept before contacts had several types has one `type` ("both" was two) and a club support mark. */
+function typesOfOld({ type, clubSupport }: { type?: string; clubSupport?: boolean }): string[] {
+  const types = type === "both" ? ["speaker", "mentor"] : type ? [type] : blank.types;
+  return clubSupport ? [...types, "club_support"] : types;
+}
+
 /** A new contact set aside with Keep draft: in this tab only, per person, as design requests do. */
 export const readDraft = (userId: string): Draft | null => {
   try {
     const raw = sessionStorage.getItem(contactDraftKey(userId));
-    return raw ? { ...blank, ...(JSON.parse(raw) as Partial<Draft>) } : null;
+    if (!raw) return null;
+    const { type, clubSupport, ...kept } = JSON.parse(raw) as Partial<Draft> & { type?: string; clubSupport?: boolean };
+    return { ...blank, types: typesOfOld({ type, clubSupport }), ...kept };
   } catch {
     return null;
   }

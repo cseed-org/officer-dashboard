@@ -1,6 +1,6 @@
 import { fromLocalInput, toLocalInput } from "../../../lib/calendar";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Contact, CurrentUser } from "../../../lib/contracts";
+import type { Contact, ContactType, CurrentUser } from "../../../lib/contracts";
 import { api, fieldErrors } from "../../../lib/api/client";
 import { useApi, useLastData } from "../../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, type PersonTab } from "../../components/PersonDrawer";
@@ -17,6 +17,8 @@ import { ContactEditor, ContactFields } from "./ContactEditor";
 import { blank, type Draft, draftOf, same, readDraft, writeDraft } from "./draft";
 import { label } from "./labels";
 import { ContactOverview, OutreachLog } from "./ContactDetails";
+import { TypeEditor } from "./TypeEditor";
+import { typeTab } from "./types";
 import { type OutreachDraft, blankOutreach, OutreachForm, useEditBehindOutreach } from "./OutreachForm";
 import "./contacts.css";
 
@@ -30,6 +32,9 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
   const openId = person.personId;
   const list = useApi("contactsList");
   const officers = useApi("officersList");
+  const typeList = useApi("contactTypesList");
+  const types = useLastData(typeList)?.items;
+  const [editingType, setEditingType] = useState<ContactType | "new" | null>(null);
   const search = useSearch();
   // In the address, so a search result, a link or Back asks before it takes the form away.
   const adding = search.get("new") === "1";
@@ -162,7 +167,8 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
       return;
     }
     setBusy(true);
-    const body = { ...draft, topics: draft.topics.split(",").map((t) => t.trim()).filter(Boolean) };
+    // A type deleted while the form was open is no longer sent.
+    const body = { ...draft, types: draft.types.filter((id) => !types || types.some((t) => t.id === id)), topics: draft.topics.split(",").map((t) => t.trim()).filter(Boolean) };
     // An edit sends only what changed: another officer may have saved the rest since it was loaded. Notes go too when they differ from what a save that crossed left there.
     const before = contact && draftOf(contact);
     const changed = Object.fromEntries(Object.entries(body).filter(([key]) => !same(draft[key as keyof Draft], before?.[key as keyof Draft]) || (key === "notes" && ((notesLive?.ownSave()?.asks ?? notesLive?.ownSave())?.text ?? draft.notes) !== draft.notes))) as Partial<typeof body>;
@@ -182,6 +188,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
         setNotice(null);
       }
     } catch (e) {
+      typeList.reload(); // one of them may be gone
       const fields = fieldErrors(e);
       const first = Object.keys(fields).find((key) => form.elements.namedItem(key));
       if (first) {
@@ -204,6 +211,25 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
     list.reload();
     setNotice({ on: "page", text: "Contact deleted." });
     person.close();
+  }
+  function typeSaved(type: ContactType, created: boolean) {
+    typeList.set(({ items }) => ({ items: created ? [...items, type] : items.map((t) => (t.id === type.id ? type : t)) }));
+    typeList.reload();
+    setEditingType(null);
+    if (adding || editing) setDraft((d) => ({ ...d, types: [...d.types, type.id] }));
+    else {
+      setNotice({ on: "page", text: created ? "Contact type added." : "Contact type saved." });
+      if (created) setParams({ tab: typeTab(type.id) }, { replace: true });
+    }
+  }
+  function typeDeleted() {
+    typeList.reload();
+    list.reload();
+    setEditingType(null);
+    setNotice({ on: "page", text: "Contact type deleted." });
+    setParams({ tab: null }, { replace: true });
+    // The button that opened the editor went with the type.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("contacts-tab-all")?.focus()));
   }
   async function log(e: SubmitEvent) {
     e.preventDefault();
@@ -234,7 +260,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
     .map((c) => ({ id: c.id, name: c.name, href: `/contacts?person=${encodeURIComponent(c.id)}`, as: "their email" }));
   const loaded = useLastData(list);
   const fields = (
-    <ContactFields form={{ id: editorId, adding, draft, setDraft, validation, setValidation }} contact={contact} emailInUse={emailInUse} busy={busy} presence={notesLive} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} />
+    <ContactFields form={{ id: editorId, adding, draft, setDraft, validation, setValidation }} contact={contact} types={{ list: typeList, types, onCreate: () => setEditingType("new") }} emailInUse={emailInUse} busy={busy} presence={notesLive} onAdopt={(notes) => setContact((c) => c && { ...c, notes })} />
   );
   const openLog = () => {
     setError("");
@@ -252,7 +278,7 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
         {
           key: "overview",
           label: "Overview",
-          render: () => <ContactOverview contact={contact} presence={notesLive} showNotes={notesBeingWritten} />,
+          render: () => <ContactOverview contact={contact} types={types ?? []} presence={notesLive} showNotes={notesBeingWritten} />,
         },
         {
           key: "activity",
@@ -275,7 +301,8 @@ export default function ContactsView({ me }: { me: CurrentUser }) {
             <button type="button" class="btn btn--small" onClick={list.reload}>Try again</button>
           </Notice>
         )}
-        <ContactDirectory list={list} loaded={loaded} officers={officers} onAdd={add} onOpen={person.open} />
+        <ContactDirectory list={list} loaded={loaded} typeList={typeList} types={types} officers={officers} onAdd={add} onOpen={person.open} onType={setEditingType} />
+      <TypeEditor editing={editingType} types={types ?? []} onClose={() => setEditingType(null)} onSaved={typeSaved} onDeleted={typeDeleted} />
       <Drawer popup flush dismissible={!busy} id="contact-new" open={adding} title="Add contact" onClose={closeAdd}>
         <ContactEditor dirty={!same(newDraft, blank)} busy={busy} onSubmit={save} submit="Add contact" error={error} onKeepDraft={keepAddDraft}
           note={<p class="drawer-foot-note">Everyone on the board can see contacts.</p>}

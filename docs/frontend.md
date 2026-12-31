@@ -73,7 +73,7 @@ and `404.html` for anything else (status 404).
 | `/dobby` | `dobby/index.html` | [Dobby's page](integrations.md#dobbys-page) in a frame. Only with `DOBBY_URL`: without it the server answers 404 and the menu has no link |
 | `/officers` | `officers/index.html` | Officers: the directory for everyone (Officers, Club support contacts, Former officers) and `?tab=invites` (needs **Invite and add officers**). `?invite=new` opens the invite form, `?invite=<inviteId>` fills it from that invite, `?group=new` opens Invite a group, `?group=<groupId>` a group invite, `?profile=me` opens My profile. `?tab=access\|tokens\|audit` go to the Settings panels. With **Approve sign-in changes**, a notice names who gets no sign-in code and whose sign-in email needs a look, and one red line links to Settings → Sign-in list while the sync is paused, waiting for approval, failing or its token expires within 30 days |
 | `/officers?person=<userId\|contactId>` · `/contacts?person=<contactId>` | (same pages) | person drawer; old `?id=` detail links on Members and Contacts are rewritten to `?person=` |
-| `/contacts` | `contacts/index.html` | External Contacts: `?tab=speakers\|mentors\|support` (else Everyone), speaking history and outreach. `?new=1` opens the Add contact form |
+| `/contacts` | `contacts/index.html` | External Contacts: `?tab=speakers\|mentors\|support` for the built-in types, `?tab=<typeId>` for the others (else Everyone), speaking history and outreach. `?new=1` opens the Add contact form |
 | `/meeting-notes` | `meeting-notes/index.html` | [Meeting notes](meeting-notes.md): the meetings, or `?tab=events` for the latest on each event. `?new=1` opens the form, `?id=<id>` the notes |
 | `/design` | `design/index.html` | Design board; query parameters select views, filters, requests and the new-request form |
 | `/onboarding` | `onboarding/index.html` | Officer welcome, four steps and a review |
@@ -290,7 +290,7 @@ menu sheet and have no handle.
 ## People pages
 
 **Directory.** Officers (`/officers`) has three groups under one search: *Officers* (active accounts), *Club
-Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`) and *Former officers*
+Support Contacts* (external contacts with the type `club_support`, managed from `/contacts`) and *Former officers*
 (one line per person whose account is off, was [made former](api.md#former-officers), or whose member record has
 the former officer mark, with the reason on the line; only for **Edit officers**). A marked member without an
 account opens in Members. Members (`/members`) also
@@ -298,8 +298,9 @@ lists officers without a member record, first and paged together with the member
 rows of current officers, with their number when one member has several accounts. An officer whose emails
 name two different members keeps a line of their own. Display only: no member record is written.
 
-**External Contacts** (`/contacts`) has Everyone, Speakers, Mentors and Club support tabs, speaking-history
-and topic filters, and an editable "Has spoken for CSEED before" checkbox.
+**External Contacts** (`/contacts`) has Everyone and a tab for each contact type (`views/contacts/`). The bar
+scrolls when they don't fit. Beside it, a pencil edits the open type and `+` adds one (`TypeEditor.tsx`); the
+contact form's Type field can also make one. The page has speaking-history and topic filters, and an editable "Has spoken for CSEED before" checkbox.
 
 **Tables and drawer.** The three pages share `DataTable compact="people"` (`styles/people-list.css`,
 `components/PeopleTable.tsx`). Clicking a person opens `components/PersonDrawer.tsx`: a modal `Drawer` in

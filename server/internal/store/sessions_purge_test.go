@@ -16,7 +16,7 @@ func TestPurgeExpiredSessionsIncludesPortalSessions(t *testing.T) {
 	ctx := context.Background()
 	const now = int64(1_800_000_000_000)
 	err = db.Write(ctx, func(w *Queries) error {
-		if err := w.Exec(ctx, `INSERT INTO contacts(id,name,type,created_at,updated_at) VALUES('m','Mentor','mentor',1,1)`); err != nil {
+		if err := w.Exec(ctx, `INSERT INTO contacts(id,name,created_at,updated_at) VALUES('m','Mentor',1,1)`); err != nil {
 			return err
 		}
 		contact := "m"

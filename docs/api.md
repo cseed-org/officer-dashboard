@@ -180,6 +180,10 @@ Names are exports of `src/core/contracts.ts`. `{ … }` lists the fields of a sc
 | POST | `/api/club/welcome-pictures` | `organization_settings` | multipart | `WelcomePicturesResponse` |  |
 | PUT | `/api/club/welcome-pictures` | `organization_settings` | `WelcomePicturesPut` | `WelcomePicturesResponse` |  |
 | GET | `/api/club/welcome-pictures/:id` | officer |  | binary |  |
+| GET | `/api/contact-types` | officer |  | `{ items }` |  |
+| POST | `/api/contact-types` | officer | `ContactTypeCreateRequest` | `ContactTypeResponse` |  |
+| PATCH | `/api/contact-types/:id` | officer | `ContactTypePatchRequest` | `ContactTypeResponse` |  |
+| DELETE | `/api/contact-types/:id` | officer |  | `OkResponse` |  |
 | GET | `/api/contacts` | officer | query `ContactsQuery` | `{ items }` |  |
 | POST | `/api/contacts` | officer | `ContactCreateRequest` | `ContactResponse` |  |
 | GET | `/api/contacts/:id` | officer |  | `ContactResponse` |  |
@@ -424,7 +428,7 @@ case-insensitively as a literal substring:
 | --- | --- | --- | --- | --- |
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` (`Tentative <from> – <to>` without a date) | `/events?id=<id>` |
 | `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
-| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?person=<id>` |
+| `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type names>` | `/contacts?person=<id>` |
 | `meeting` | who may read the [meeting notes](meeting-notes.md); never an agent | title, summary, items | title / `<date>`, with `Draft` or `Private` | `/meeting-notes?id=<id>` |
 | `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
 | `account` | `approve_purchases` | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
@@ -1231,15 +1235,23 @@ through a list of people writes `members.paged`, as on Members.
 
 Every active officer may read and edit the shared directory.
 
-- **List.** `q` covers name, organization, role, email and topics. `type=speaker` or `mentor` includes
-  `both`; `both` matches only `both`. `topic` is a case-insensitive exact match. `hasSpokenForUs` and
-  `clubSupport` take `true` or `false`.
-- **Fields.** `name` (1–200) and `type` (`speaker`, `mentor`, `both`) are required on create. `org` and
+- **List.** `q` covers name, organization, role, email and topics. `type` is one contact type id; an
+  unknown one is a 400. `topic` is a case-insensitive exact match. `hasSpokenForUs` takes `true` or `false`.
+- **Fields.** `name` (1–200) is required on create. `types` holds the ids of the contact's types, none or
+  many: it replaces the ones the contact had, and comes back in the order of the types. `org` and
   `role` (≤ 200), `email`, `linkedin` (http/https) and `notes` (≤ 10,000) clear with an empty string; null
   is a 400. `topics` holds up to 30, deduplicated ignoring case. `eventIds` (≤ 100) replaces the event
-  links. `hasSpokenForUs` is set by hand: linking an event doesn't change it. `clubSupport` puts the contact
-  in the club support list on Officers.
+  links. `hasSpokenForUs` is set by hand: linking an event doesn't change it.
+- **Older clients.** `type` and `clubSupport` in a body, and the `clubSupport` filter, are a 400 that names
+  `types`. An agent connected before this change must reload its tools.
 - **PATCH** keeps the fields it leaves out.
+- **Types.** `/api/contact-types` lists them in order, each with `contacts`, the number of contacts that have
+  it. Any officer may add, edit and delete one. `name` is 1–40 characters after trimming and unique ignoring
+  case (409); `hue` is one of `TAG_HUES` in `src/core/constants.ts`. A new type goes last. `speaker`, `mentor`
+  and `club_support` are built in: they can be renamed and recolored, but deleting one is a 409. Launchpad's
+  mentors are the contacts with `mentor`, and the club support list on Officers those with `club_support`,
+  whatever the names. Deleting a type takes it off its contacts and deletes no contact; the audit entry lists
+  them.
 - **Delete** also removes event links and outreach; the audit log keeps the record. 409 for a mentor with a
   project or check-ins. A contact with a Launchpad portal account also needs `manage_launchpad` (403,
   nothing deleted): the account and its sessions go too, with their own audit entry.

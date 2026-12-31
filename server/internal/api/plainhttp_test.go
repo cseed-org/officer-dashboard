@@ -79,7 +79,7 @@ func TestMCPBatchStopsWhenDisconnected(t *testing.T) {
 	_, tok := connectAgent(t, e, "user-priya", "Agent")
 	add := func(id int) map[string]any {
 		return map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": map[string]any{"name": "create_contact",
-			"arguments": map[string]any{"body": map[string]any{"name": "Batch Contact", "type": "speaker"}}}}
+			"arguments": map[string]any{"body": map[string]any{"name": "Batch Contact", "types": []string{"speaker"}}}}}
 	}
 	before := e.scalar("SELECT count(*) FROM contacts").(int64)
 	e.exec("CREATE TRIGGER disconnect AFTER INSERT ON contacts BEGIN UPDATE oauth_grants SET revoked_at = 1; END")

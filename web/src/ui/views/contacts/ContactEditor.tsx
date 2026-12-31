@@ -3,7 +3,6 @@ import { useEffect, type Dispatch, type StateUpdater } from "preact/hooks";
 import type { Contact } from "../../../lib/contracts";
 import { EmailInUse } from "../../components/EmailInUse";
 import { navigate } from "../../../lib/nav";
-import { CONTACT_TYPE_LABEL } from "../../../lib/format";
 import { Fold, Folds } from "../../components/Fold";
 import { DrawerBody, DrawerFoot, useDrawerForm } from "../../components/Drawer";
 import { FootError } from "../../components/FormNote";
@@ -11,6 +10,7 @@ import { LinkedEvents } from "./LinkedEvents";
 import type { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
 import type { Draft } from "./draft";
+import { TypePicker } from "./TypePicker";
 
 export interface FormProps {
   dirty: boolean;
@@ -53,7 +53,7 @@ export function ContactEditor({ dirty, busy, onSubmit, note, error, start, child
   );
 }
 
-export function ContactFields({ form: { id: editorId, adding, draft, setDraft, validation, setValidation }, contact, emailInUse, busy, presence, onAdopt }: {
+export function ContactFields({ form: { id: editorId, adding, draft, setDraft, validation, setValidation }, contact, types, emailInUse, busy, presence, onAdopt }: {
   form: {
     id: string;
     adding: boolean;
@@ -63,6 +63,7 @@ export function ContactFields({ form: { id: editorId, adding, draft, setDraft, v
     setValidation: (problems: Record<string, string>) => void;
   };
   contact: Contact | null;
+  types: Pick<Parameters<typeof TypePicker>[0], "list" | "types" | "onCreate">;
   emailInUse: Parameters<typeof EmailInUse>[0]["people"];
   busy: boolean;
   presence: ReturnType<typeof usePresence>;
@@ -96,24 +97,13 @@ export function ContactFields({ form: { id: editorId, adding, draft, setDraft, v
     <fieldset disabled={busy} class="speakers-fieldset fields">
       {field("name", "Name")}
       <div class="fields-2">{field("org", "Organization")}{field("role", "Role")}</div>
-      <div class="fields-2">
-        <div class="field">
-          <label class="field-label" for={editorId + "-type"}>Type</label>
-          <select id={editorId + "-type"} class="select" name="type" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.currentTarget.value as Contact["type"] })}>
-            {Object.entries(CONTACT_TYPE_LABEL).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-          </select>
-        </div>
-        {field("topics", "Topics")}
-      </div>
+      <TypePicker id={editorId + "-types"} {...types} value={draft.types} onChange={(ids) => setDraft({ ...draft, types: ids })} />
+      {field("topics", "Topics")}
       <div class="fields-2">{field("email", "Email", "email")}{field("linkedin", "LinkedIn", "url")}</div>
       <Folds>
         <Fold id={editorId + "-history"} title="History with us"
           summary={draft.eventIds.length ? draft.eventIds.length + (draft.eventIds.length === 1 ? " event" : " events") : "None yet"}>
           <div class="fields">
-            <label class="choice">
-              <input type="checkbox" checked={draft.clubSupport} onChange={(e) => setDraft({ ...draft, clubSupport: e.currentTarget.checked })} data-club-support-input />
-              <span>Club support contact (shown under Officers)</span>
-            </label>
             <label class="choice">
               <input type="checkbox" checked={draft.hasSpokenForUs} onChange={(e) => setDraft({ ...draft, hasSpokenForUs: e.currentTarget.checked })} />
               <span>Has spoken for CSEED before</span>

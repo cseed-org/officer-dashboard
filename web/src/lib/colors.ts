@@ -3,7 +3,7 @@
  * (--c-<hue>); markup carries `data-hue="<hue>"` and CSS paints the mark. Text never
  * takes the hue: it stays in text tokens beside a coloured dot or bar.
  */
-import type { Contact } from './contracts';
+import { TAG_HUES } from './contracts';
 import type { PurchaseStatus } from './domain';
 
 export const HUES = ['blue', 'amber', 'teal', 'coral', 'violet', 'green'] as const;
@@ -52,9 +52,17 @@ export function personHue(key: string): Hue {
   return HUES[h % HUES.length]!;
 }
 
-
-/** A contact's type: the chip on Contacts and in the club support panel. */
-export const CONTACT_TYPE_HUE: Record<Contact['type'], Hue> = { speaker: 'blue', mentor: 'teal', both: 'violet' };
+/**
+ * What officers color themselves, such as contact types: HUES and four more. They are not in HUES,
+ * because personHue counts it: people's avatars would change color.
+ */
+export type TagHue = (typeof TAG_HUES)[number];
+export const TAG_HUE_LABEL: Record<TagHue, string> = {
+  blue: 'Blue', amber: 'Amber', teal: 'Teal', coral: 'Coral', violet: 'Violet',
+  green: 'Green', pink: 'Pink', brown: 'Brown', olive: 'Olive', slate: 'Slate',
+};
+/** The first color that no tag has yet, else the first. */
+export const freeTagHue = (tags: { hue: TagHue }[]): TagHue => TAG_HUES.find((hue) => !tags.some((t) => t.hue === hue)) ?? TAG_HUES[0];
 
 /** Service-token scopes as small coloured dot-labels. */
 export const SCOPE_HUE: Record<string, Hue> = { 'ingest:buildspace': 'blue', 'bot:launchpad-roles': 'coral', 'bot:settings': 'coral', 'ingest:luma': 'teal', 'agent:jobs': 'amber', 'calendar:read': 'violet', 'calendar:write': 'green', 'dobby:read': 'violet', 'dobby:write': 'green', 'dobby:requests': 'amber' };

@@ -47,7 +47,9 @@
 }
 .people-chip::before {content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--hue, var(--control));}
 .people-chip--ghost {background: transparent; padding: 0 2px; color: var(--muted);}
-.people-chips {display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center;}
+.people-chips {display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; max-width: 100%;}
+.people-chips > .people-chip {min-width: 0; max-width: 100%;}
+.people-chip > span {overflow: hidden; text-overflow: ellipsis;}
 
 /* Contact icon links */
 .people-contact {display: flex; gap: 2px; align-items: center;}

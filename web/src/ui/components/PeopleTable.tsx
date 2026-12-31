@@ -1,6 +1,6 @@
 /** The pieces the lists of people share: the name cell, chips, contact links and sorting. The table is DataTable `compact="people"`. */
 import type { ComponentChildren } from 'preact';
-import type { Hue } from '../../lib/colors';
+import type { TagHue } from '../../lib/colors';
 import { Icon } from './Icon';
 import { Avatar } from './people';
 
@@ -37,7 +37,7 @@ export function sortBy<T, K extends string>(rows: T[], sort: Sort<K> | null, val
 }
 
 /** A tinted chip with a dot (role, contact type, status). */
-export function PeopleChip({ hue, children, ghost, data }: { hue?: Hue | null; children: ComponentChildren; ghost?: boolean; data?: Record<string, string> }) {
+export function PeopleChip({ hue, children, ghost, data }: { hue?: TagHue | null; children: ComponentChildren; ghost?: boolean; data?: Record<string, string> }) {
   return (
     <span class={`people-chip${ghost ? ' people-chip--ghost' : ''}`} data-hue={hue ?? undefined} {...data}>
       {children}

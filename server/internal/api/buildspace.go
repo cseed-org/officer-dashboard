@@ -244,9 +244,9 @@ func (c *Ctx) saveProject(p store.BuildspaceProject, change func(p *store.Builds
 			}
 			seen[id] = true
 			// The mentor list also carries contacts already assigned somewhere (so a retyped
-			// contact still shows), but a new assignment needs a mentor or both contact.
-			if kept := old != nil && slices.Contains(old.MentorIDs, id); !kept && !m.IsMentorType() {
-				return badRequest("Mentors must be External Contacts of type mentor or both")
+			// contact still shows), but a new assignment needs the Mentor type.
+			if kept := old != nil && slices.Contains(old.MentorIDs, id); !kept && !m.MentorType {
+				return badRequest("Mentors must be External Contacts with the Mentor type")
 			}
 		}
 		var before any

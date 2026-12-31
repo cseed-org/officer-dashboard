@@ -163,9 +163,9 @@ test('an unknown account from an invite link sees the unavailable screen', async
 test('The Officers page shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const name = `Support ${Date.now()}`;
-  const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
+  const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', types: ['mentor', 'club_support'], email: 'adviser@example.org' } });
   expect(made.ok()).toBe(true);
-  const plain = await page.request.post('/api/contacts', { data: { name: `Plain ${Date.now()}`, type: 'speaker' } });
+  const plain = await page.request.post('/api/contacts', { data: { name: `Plain ${Date.now()}`, types: ['speaker'] } });
   const ids = [(await made.json()).contact.id as string, (await plain.json()).contact.id as string];
   try {
     // Ex-officers are the deactivated accounts; show one without touching shared seed data.
@@ -205,7 +205,7 @@ test('The Officers page shows Officers, Club Support Contacts and Ex-Officers', 
 test('a single officer account still shows its Club Support Contacts', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const name = `Solo ${Date.now()}`;
-  const made = await page.request.post('/api/contacts', { data: { name, type: 'mentor', clubSupport: true } });
+  const made = await page.request.post('/api/contacts', { data: { name, types: ['mentor', 'club_support'] } });
   const id = (await made.json()).contact.id as string;
   try {
     await page.route('**/api/officers', async (route) => {
@@ -227,7 +227,7 @@ test('support contacts sit beside the officers at 1920, and under them at 1280',
   test.skip(info.project.name !== 'desktop', 'one browser covers both widths');
   await devLogin(page, 'coordinator');
   const name = `Beside ${Date.now()}`;
-  const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
+  const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', types: ['mentor', 'club_support'], email: 'adviser@example.org' } });
   const id = (await made.json()).contact.id as string;
   try {
     // Still boxes: without this the first reading is taken while the page slides in.

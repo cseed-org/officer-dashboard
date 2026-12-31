@@ -267,7 +267,7 @@ test('audit log: agent actions read "Name via Agent", the who filter keeps them,
   desktopOnly();
   const errors = watchErrors(page);
   const a = await connectAgent(baseURL!, 'coordinator', 'Audit Agent');
-  const created = await tool(a.browser, a.access, 'create_contact', { body: { name: `Audit contact ${Date.now()}`, type: 'speaker' } });
+  const created = await tool(a.browser, a.access, 'create_contact', { body: { name: `Audit contact ${Date.now()}`, types: ['speaker'] } });
   expect(created.isError, created.text).toBe(false);
   const who = await tool(a.browser, a.access, 'whoami');
   await devSignIn(page, { as: 'coordinator' }, '/settings#audit-log');
@@ -579,7 +579,7 @@ async function sweep(baseURL: string, api: APIRequestContext, token: string, rol
   await call('delete_design_request', { id: dfe.json?.request?.id });
   await call('list_contacts', { q: 'Maya' });
   await call('get_contact', { id: 'bs-mentor-maya' });
-  const c = await call('create_contact', { body: { name: `Sweep Contact ${stamp}`, type: 'mentor', topics: ['x'] } });
+  const c = await call('create_contact', { body: { name: `Sweep Contact ${stamp}`, types: ['mentor'], topics: ['x'] } });
   await call('update_contact', { id: c.json?.contact?.id, body: { org: 'Org' } });
   await call('log_outreach', { id: c.json?.contact?.id, body: { date: '2026-11-15T09:00:00-08:00', channel: 'email', outcome: 'interested' } });
   await call('delete_contact', { id: c.json?.contact?.id });
@@ -707,7 +707,7 @@ test('concurrency and rate limit: four in flight and a separate budget per agent
     const rs: Awaited<ReturnType<typeof tool>>[] = [];
     for (let i = 0; i < 30; i++) {
       rs.push(...await Promise.all([
-        tool(a.browser, a.access, 'create_contact', { body: { name: `${tag} ${i}`, type: 'speaker' } }),
+        tool(a.browser, a.access, 'create_contact', { body: { name: `${tag} ${i}`, types: ['speaker'] } }),
         tool(a.browser, a.access, 'whoami'),
         tool(a.browser, a.access, 'search', { q: 'hack' }),
         tool(a.browser, a.access, 'list_design_requests'),

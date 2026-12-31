@@ -28,6 +28,7 @@ import {
   DESIGN_STAGES,
   DESIGN_TYPES,
   SEARCH_KINDS,
+  TAG_HUES,
   FINANCE_REPORTS,
   FISCAL_PERIOD_STATUSES,
   FORM990_PARTS,
@@ -2362,23 +2363,28 @@ export const CloudflareWidget = z.object({id:z.string(),connected:z.boolean(),la
 export const CloudflareWidgetsResponse = z.object({widgets:z.array(CloudflareWidget)});
 
 // External Contacts
-export const ContactType = z.enum(['speaker', 'mentor', 'both']);
+/** A tag on contacts, with how many contacts have it. The built-in ids are speaker, mentor and club_support. */
+export const ContactType = z.object({ id: Id, name: z.string(), hue: z.enum(TAG_HUES), builtin: z.boolean(), contacts: z.number().int().nonnegative() });
+export type ContactType = z.infer<typeof ContactType>;
+export const ContactTypeCreateRequest = z.object({ name: z.string().trim().min(1).max(40), hue: z.enum(TAG_HUES) });
+export const ContactTypePatchRequest = ContactTypeCreateRequest.partial();
+export const ContactTypeResponse = z.object({ type: ContactType });
 export const OutreachChannel = z.enum(['email', 'linkedin', 'discord', 'phone', 'in_person']);
 export const OutreachOutcome = z.enum(['awaiting_reply', 'interested', 'confirmed', 'declined', 'follow_up']);
 export const ContactOutreach = z.object({ id: Id, officerId: Id, officerName: z.string(), date: IsoDateTime, channel: OutreachChannel, outcome: OutreachOutcome, note: z.string(), createdAt: z.number().int() });
 export const Contact = z.object({
- id: Id, name: z.string(), org: z.string(), role: z.string(), type: ContactType, hasSpokenForUs: z.boolean(), clubSupport: z.boolean(),
+ id: Id, name: z.string(), org: z.string(), role: z.string(), types: z.array(Id), hasSpokenForUs: z.boolean(),
  topics: z.array(z.string()), email: z.string(), linkedin: z.string(), notes: z.string(),
  createdAt: z.number().int(), updatedAt: z.number().int(),
  events: z.array(z.object({ id: Id, name: z.string(), startsAt: z.union([IsoDateTime, z.literal('')]), tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable() })),
  outreach: z.array(ContactOutreach), lastOutreach: ContactOutreach.nullable(),
 });
 export type Contact = z.infer<typeof Contact>;
-export const ContactCreateRequest = z.object({ hasSpokenForUs: z.boolean().optional(), clubSupport: z.boolean().optional(), name: z.string().trim().min(1).max(200), org: z.string().trim().max(200).optional(), role: z.string().trim().max(200).optional(), type: ContactType,
+export const ContactCreateRequest = z.object({ hasSpokenForUs: z.boolean().optional(), name: z.string().trim().min(1).max(200), org: z.string().trim().max(200).optional(), role: z.string().trim().max(200).optional(), types: z.array(Id).max(100).optional(),
  topics: z.array(z.string().trim().min(1).max(100)).max(30).optional(), email: z.union([z.string().trim().pipe(z.email().max(254)), z.literal('')]).optional(), linkedin: z.union([z.string().trim().pipe(z.url({ protocol: /^https?$/ }).max(2000)), z.literal('')]).optional(), notes: z.string().max(10000).optional(), eventIds: z.array(Id).max(100).optional() });
 export const ContactPatchRequest = ContactCreateRequest.partial();
 export const ContactResponse = z.object({ contact: Contact });
-export const ContactsQuery = z.object({ hasSpokenForUs: z.enum(['true', 'false']).optional(), clubSupport: z.enum(['true', 'false']).optional(), q: z.string().trim().max(100).optional(), type: ContactType.optional(), topic: z.string().trim().max(100).optional() });
+export const ContactsQuery = z.object({ hasSpokenForUs: z.enum(['true', 'false']).optional(), q: z.string().trim().max(100).optional(), type: Id.optional(), topic: z.string().trim().max(100).optional() });
 export const OutreachCreateRequest = z.object({ date: IsoDateTime, channel: OutreachChannel, outcome: OutreachOutcome, note: z.string().max(10000).optional() });
 
 export const BuildspaceProjectBody = z.object({
@@ -3126,6 +3132,10 @@ export const ENDPOINTS = {
  contactDetail: { method: 'GET', path: '/api/contacts/:id', auth: 'officer', response: ContactResponse },
  contactUpdate: { method: 'PATCH', path: '/api/contacts/:id', auth: 'officer', body: ContactPatchRequest, response: ContactResponse },
  contactDelete: { method: 'DELETE', path: '/api/contacts/:id', auth: 'officer', response: OkResponse },
+ contactTypesList: { method: 'GET', path: '/api/contact-types', auth: 'officer', response: z.object({ items: z.array(ContactType) }) },
+ contactTypeCreate: { method: 'POST', path: '/api/contact-types', auth: 'officer', body: ContactTypeCreateRequest, response: ContactTypeResponse },
+ contactTypeUpdate: { method: 'PATCH', path: '/api/contact-types/:id', auth: 'officer', body: ContactTypePatchRequest, response: ContactTypeResponse },
+ contactTypeDelete: { method: 'DELETE', path: '/api/contact-types/:id', auth: 'officer', response: OkResponse },
  contactOutreachCreate: { method: 'POST', path: '/api/contacts/:id/outreach', auth: 'officer', body: OutreachCreateRequest, response: ContactResponse },
   ownerAdd: { method: 'POST', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },

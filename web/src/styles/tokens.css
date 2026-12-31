@@ -34,6 +34,11 @@
   --c-coral: #d9634a;
   --c-violet: #7a5bd0;
   --c-green: #3d8f3f;
+  /* Four more for what officers color themselves (TAG_HUES), such as contact types. */
+  --c-pink: #c2458f;
+  --c-brown: #8a5a3a;
+  --c-olive: #75800f;
+  --c-slate: #5f6f84;
   --sapling-leaf: #82c61b; /* the cseed sapling mark (src/ui/brand) */
   --sapling-stem: #358b20;
   --tint: 11%;
@@ -82,6 +87,10 @@
   --c-coral: #d96d52;
   --c-violet: #8f78e0;
   --c-green: #4fa156;
+  --c-pink: #dc6cae;
+  --c-brown: #ad7a56;
+  --c-olive: #98a32c;
+  --c-slate: #8696ad;
   --sapling-leaf: #8ccf24;
   --sapling-stem: #5fae3c;
   --tint: 18%;

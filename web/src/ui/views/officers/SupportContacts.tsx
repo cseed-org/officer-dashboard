@@ -1,9 +1,10 @@
 import type { Contact } from '../../../lib/contracts';
-import { CONTACT_TYPE_HUE } from '../../../lib/colors';
+import { useApi } from '../../../lib/api/useApi';
 import { PersonDrawer, PersonFacts, PersonSection } from '../../components/PersonDrawer';
-import { ContactLinks, PeopleChip, PersonCell } from '../../components/PeopleTable';
-import { CONTACT_TYPE_LABEL, safeUrl } from '../../../lib/format';
+import { ContactLinks, PersonCell } from '../../components/PeopleTable';
+import { safeUrl } from '../../../lib/format';
 import { Dash, type Column } from '../../components/kit';
+import { TypeChips } from '../contacts/types';
 
 /** Beside the officers only the name and the contact links have a column; the role and organization then sit under the name. */
 export const supportColumns = (open: (id: string) => void): Column<Contact>[] => [
@@ -12,6 +13,11 @@ export const supportColumns = (open: (id: string) => void): Column<Contact>[] =>
   { key: 'org', label: 'Organization', width: '28%', hideUnder: 620, title: (c) => c.org || undefined, render: (c) => c.org || <Dash /> },
   { key: 'contact', label: 'Contact', width: '92px', render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
 ];
+
+function Types({ ids }: { ids: string[] }) {
+  const types = useApi('contactTypesList');
+  return <TypeChips ids={ids} types={types.data?.items ?? []} />;
+}
 
 /** A Club Support Contact opened from Officers: read-only here, edited on Contacts. */
 export function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose: () => void }) {
@@ -27,7 +33,7 @@ export function SupportDrawer({ contact, onClose }: { contact: Contact | null; o
       name={c.name}
       eyebrow="club support contact"
       subtitle={[c.role, c.org].filter(Boolean).join(' · ') || undefined}
-      chips={<PeopleChip hue={CONTACT_TYPE_HUE[c.type]}>{CONTACT_TYPE_LABEL[c.type]}</PeopleChip>}
+      chips={<Types ids={c.types} />}
       actions={[
         ...(c.email ? [{ label: 'Email', icon: 'mail' as const, href: `mailto:${c.email}`, primary: true }] : []),
         ...(linkedin ? [{ label: 'LinkedIn', icon: 'link' as const, href: linkedin, external: true }] : []),

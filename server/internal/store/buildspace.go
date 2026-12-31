@@ -50,12 +50,14 @@ type BuildspacePerson struct {
 // BuildspaceMentor is a roster row: a mentor contact with availability, cap, current load
 // (non-archived projects in active cohorts) and portal account state.
 type BuildspaceMentor struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Org         string            `json:"org"`
-	Topics      []string          `json:"topics"`
-	Email       string            `json:"email"`
-	Type        string            `json:"-"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Org    string   `json:"org"`
+	Topics []string `json:"topics"`
+	Email  string   `json:"email"`
+	// MentorType is whether the contact has the Mentor type. Contacts without it that mentor a
+	// project still appear in the roster, so their assignments stay visible.
+	MentorType  bool              `json:"-"`
 	Available   bool              `json:"available"`
 	MaxProjects *int              `json:"maxProjects"`
 	Load        int               `json:"load"`
@@ -68,10 +70,6 @@ type MentorAccountRef struct {
 	LastLoginAt     *int64 `json:"lastLoginAt"`
 	InviteExpiresAt *int64 `json:"-"`
 }
-
-// IsMentorType reports whether the contact is a mentor by type (assigned non-mentor
-// contacts still appear in the roster so their assignments stay visible).
-func (m BuildspaceMentor) IsMentorType() bool { return m.Type == "mentor" || m.Type == "both" }
 
 type BuildspaceActivity struct {
 	ID             string  `json:"id"`
@@ -321,12 +319,12 @@ func (q *Queries) buildspace(ctx context.Context, cohortID *string, page *Builds
 			mentorAccounts[*a.ContactID] = a
 		}
 	}
-	err = iter(q.query(ctx, `SELECT c.id,c.name,c.org,c.topics,c.email,c.type,COALESCE(s.available,1),s.max_projects FROM contacts c
+	err = iter(q.query(ctx, `SELECT c.id,c.name,c.org,c.topics,c.email,l.type_id IS NOT NULL,COALESCE(s.available,1),s.max_projects FROM contacts c LEFT JOIN contact_type_links l ON l.contact_id=c.id AND l.type_id=?
  LEFT JOIN buildspace_launchpad_mentor_settings s ON s.contact_id=c.id
- WHERE c.type IN ('mentor','both') OR c.id IN (SELECT contact_id FROM buildspace_launchpad_mentors) ORDER BY c.name`)).each(func(rows *sql.Rows) error {
+ WHERE l.type_id IS NOT NULL OR c.id IN (SELECT contact_id FROM buildspace_launchpad_mentors) ORDER BY c.name`, ContactMentor)).each(func(rows *sql.Rows) error {
 		var m BuildspaceMentor
 		var topics string
-		if err := rows.Scan(&m.ID, &m.Name, &m.Org, &topics, &m.Email, &m.Type, &m.Available, &m.MaxProjects); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Org, &topics, &m.Email, &m.MentorType, &m.Available, &m.MaxProjects); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(topics), &m.Topics); err != nil {

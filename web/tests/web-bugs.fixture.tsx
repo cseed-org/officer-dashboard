@@ -61,7 +61,7 @@ function Sidebar() {
 }
 function Write() {
   const [status, setStatus] = useState('idle');
-  return <><button onClick={() => { void api('contactCreate', { body: { name: 'Saved once', type: 'speaker' } as never }).then(() => setStatus('saved'), () => setStatus('failed')); }}>Save</button><p>{status}</p></>;
+  return <><button onClick={() => { void api('contactCreate', { body: { name: 'Saved once', types: ['speaker'] } as never }).then(() => setStatus('saved'), () => setStatus('failed')); }}>Save</button><p>{status}</p></>;
 }
 const components: Record<string, ComponentType<any>> = {
   Hook, Drawers, Sidebar, Write, Finance, Events, Officers, Admin, Buildspace, Request,

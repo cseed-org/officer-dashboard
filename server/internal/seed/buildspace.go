@@ -29,7 +29,10 @@ func seedBuildspace(ctx context.Context, q *store.Queries) error {
 	}
 	mentors := []struct{ id, name, org, topics, email string }{{"bs-mentor-maya", "Maya Chen", "Microsoft", "[\"Product engineering\",\"Accessibility\"]", "maya.chen@example.org"}, {"bs-mentor-jordan", "Jordan Ellis", "UW CoMotion", "[\"Prototyping\",\"Hardware\"]", "jordan.ellis@example.org"}, {"bs-mentor-amara", "Amara Okafor", "Independent designer", "[\"Storytelling\",\"Creative coding\"]", "amara@example.org"}}
 	for _, m := range mentors {
-		if err := insert(ctx, q, "contacts", "id,name,org,role,type,topics,email,linkedin,notes,created_at,updated_at", m.id, m.name, m.org, "Buildspace + Launchpad mentor", "mentor", m.topics, m.email, "", "", now, now); err != nil {
+		if err := insert(ctx, q, "contacts", "id,name,org,role,topics,email,linkedin,notes,created_at,updated_at", m.id, m.name, m.org, "Buildspace + Launchpad mentor", m.topics, m.email, "", "", now, now); err != nil {
+			return err
+		}
+		if err := q.SetContactTypes(ctx, m.id, []string{store.ContactMentor}); err != nil {
 			return err
 		}
 	}

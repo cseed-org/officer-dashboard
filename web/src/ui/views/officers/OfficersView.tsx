@@ -87,7 +87,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   };
   const ask = useAsk();
 
-  const supportList = useApi('contactsList', { query: { clubSupport: 'true' } });
+  const supportList = useApi('contactsList', { query: { type: 'club_support' } });
   const loaded = useLastData(list);
   const officers = loaded?.officers ?? [];
   const needle = q.trim().toLowerCase();

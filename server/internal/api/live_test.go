@@ -318,7 +318,7 @@ func TestLiveDraftsOfOneTabAreBounded(t *testing.T) {
 	for i := range 16 {
 		id := "live-" + string(rune('a'+i))
 		if err := e.db.Write(context.Background(), func(q *store.Queries) error {
-			return q.SaveContact(context.Background(), store.Contact{ID: id, Name: id, Type: "speaker", Topics: []string{}})
+			return q.SaveContact(context.Background(), store.Contact{ID: id, Name: id, Topics: []string{}})
 		}); err != nil {
 			t.Fatal(err)
 		}
